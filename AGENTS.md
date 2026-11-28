@@ -1,0 +1,39 @@
+# AGENTS.md — 项目开发规范
+
+本项目 (`astrbot_plugin_game_radar` / `game-pulse-radar`) 采用**双模式共用内核**架构：既可作为 **AstrBot 插件**安装运行，也可独立通过 **GitHub Actions** 更新仓库内的 `data/latest.json` 与 `README.md`。所有改动必须同时保证两种模式正常。
+
+## 1. 核心架构红线
+
+1. **相对导入铁律**：`src/` 下所有跨模块导入**必须使用相对导入**（`from .xxx` / `from ..xxx`），严禁改回 `from src.xxx`，防止在 AstrBot 环境中与其他插件的 `src/` 目录产生命名空间冲突。
+2. **依赖同步与隔离**：运行依赖必须在 `pyproject.toml` 与 `requirements.txt` 保持一致；**严禁将 `astrbot` 加入任何依赖清单**，确保非 AstrBot 用户独立可用。根目录 `__init__.py` 必须保留。
+3. **AstrBot 插件规范（v3.5 / v4）**：
+   - 根目录 `main.py` 中的插件类继承 `Star`，**不要使用已废弃的 `@register` 装饰器**。
+   - 运行期缓存与订阅数据只能写入 `StarTools.get_data_dir()`（`cache.json`、`subscriptions.json`），禁止写入插件源码目录。
+   - 后台异步任务与资源必须在 `terminate()` 中取消清理；新增或修改配置项需同步更新 `_conf_schema.json`。
+4. **数据安全与幂等**：
+   - 严禁向 `data/latest.json` 写入编造或测试假数据；本地手工补录请使用 `data/manual_override.json`。
+   - 严禁破坏 `README.md` 中的 `<!-- RADAR_START -->` 与 `<!-- RADAR_END -->` 占位符；内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交。
+5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余游戏与主流程退出码。
+6. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
+
+## 2. 新增游戏适配器
+
+1. 在 `src/adapters/` 下新建单个 `.py` 文件，继承 `BaseGameAdapter` 并设置类属性 `game_id` 与 `display_name`，实现 `fetch_codes()` 与 `fetch_maintenance()`（`discover_adapters()` 会自动扫描 `src.adapters.*` 注册，**无需修改 `src/main.py`**）。
+2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`。
+3. 可在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称（`game_id` 与 `display_name` 本身已支持自动匹配）。
+4. 在 `tests/fixtures/` 添加脱敏模拟响应，并在 `tests/test_adapters.py` 中使用 `respx` 覆盖正常解析与部分源失败容错测试。
+
+## 3. Windows 与运行环境约定
+
+- **时区**：统一使用 `src/config.py` 中的 `CN_TZ = timezone(timedelta(hours=8))`，**禁止使用 `zoneinfo("Asia/Shanghai")`**（Windows 默认缺少 `tzdata`）。
+- **编码与换行**：所有文本与 JSON 文件统一使用 UTF-8 + LF（遵循 `.gitattributes`）。
+- **命令执行**：本机系统 `python`/`py` 为 WindowsApps 存根，统一使用 `.venv\Scripts\python.exe` 或 `uv run`；Windows PowerShell 5.1 不支持 `&&`，请使用 `;` 配合 `$LASTEXITCODE` 或分步执行。
+
+## 4. 改动后必跑校验
+
+```powershell
+.venv\Scripts\python.exe -m ruff check .
+.venv\Scripts\python.exe -m pytest -q
+# 涉及适配器或解析逻辑改动时，额外执行一次线上联调（dry-run 不改写仓库文件）：
+.venv\Scripts\python.exe -m src.main --dry-run
+```
