@@ -1,0 +1,357 @@
+from __future__ import annotations
+
+import html
+import re
+import unicodedata
+from datetime import datetime, timedelta
+
+from .config import CN_TZ
+
+_TAG_NEWLINE_RE = re.compile(r"<(?:br\s*/?|/p|/div|/li|/h[1-6]|tr)[^>]*>", re.IGNORECASE)
+_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_MULTI_SPACE_RE = re.compile(r"[ \t\r\f\v]+")
+_MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
+
+# Full datetime patterns with optional weekday / period of day
+_WEEKDAY_OPT = r"(?:\s*[（(]?\s*(?:周|星期)[一二三四五六日天]\s*[）)]?)?"
+_PERIOD_OPT = r"(?:\s*(?P<period>凌晨|上午|中午|下午|晚上|晚间))?"
+_TIME_PART = r"(?P<hour>\d{1,2})\s*[:：]\s*(?P<minute>\d{2})(?:\s*[:：]\s*(?P<second>\d{2}))?"
+
+_FULL_DT_RE = re.compile(
+    r"(?P<year>20\d{2})\s*(?:年|[/-])\s*(?P<month>\d{1,2})\s*(?:月|[/-])\s*(?P<day>\d{1,2})\s*日?"
+    + _WEEKDAY_OPT
+    + _PERIOD_OPT
+    + r"\s*"
+    + _TIME_PART
+)
+_MD_DT_RE = re.compile(
+    r"(?<!\d)(?P<month>\d{1,2})\s*月\s*(?P<day>\d{1,2})\s*日"
+    + _WEEKDAY_OPT
+    + _PERIOD_OPT
+    + r"\s*"
+    + _TIME_PART
+)
+_FULL_DATE_ONLY_RE = re.compile(
+    r"(?P<year>20\d{2})\s*(?:年|[/-])\s*(?P<month>\d{1,2})\s*(?:月|[/-])\s*(?P<day>\d{1,2})\s*日?"
+)
+_MD_DATE_ONLY_RE = re.compile(r"(?<!\d)(?P<month>\d{1,2})\s*月\s*(?P<day>\d{1,2})\s*日")
+_TIME_ONLY_RE = re.compile(_PERIOD_OPT + r"\s*" + _TIME_PART)
+
+# Any single datetime token for range detection
+_DT_EXPR = (
+    r"(?:20\d{2}\s*(?:年|[/-])\s*\d{1,2}\s*(?:月|[/-])\s*\d{1,2}\s*日?"
+    r"|\d{1,2}\s*月\s*\d{1,2}\s*日)"
+    + _WEEKDAY_OPT
+    + r"(?:\s*(?:凌晨|上午|中午|下午|晚上|晚间))?"
+    + r"\s*\d{1,2}\s*[:：]\s*\d{2}(?:\s*[:：]\s*\d{2})?"
+)
+_END_EXPR = (
+    r"(?:"
+    + _DT_EXPR
+    + r"|(?:凌晨|上午|中午|下午|晚上|晚间)?\s*\d{1,2}\s*[:：]\s*\d{2}(?:\s*[:：]\s*\d{2})?"
+    + r")"
+)
+_RANGE_RE = re.compile(
+    rf"(?P<start>{_DT_EXPR})\s*(?:~|～|-|—|–|至|到)\s*(?P<end>{_END_EXPR})"
+)
+_MAINT_CONTEXT_RE = re.compile(
+    r"(?:维护时间|更新时间|停服时间|维护时段|停服维护|更新开始时间|维护开始时间)"
+)
+
+_DURATION_RE = re.compile(
+    r"预计(?:维护|停服|更新)?(?:时间|时长)?(?:约|为|需要)?\s*(\d+(?:\.\d+)?)\s*个?小时"
+)
+_VERSION_RE = re.compile(r"(?:(?<!\d)(\d+\.\d+)\s*版本|版本\s*(\d+\.\d+)(?!\d))")
+_COMPENSATION_RE = re.compile(
+    r"(?:停服|更新)?(?:维护)?补偿(?:内容|说明)?\s*[：:]\s*([^\n]+(?:\n(?![\n【■◆●✦])[^\n]+){0,3})"
+)
+
+# Redeem code extraction
+_CODE_KEYWORD_RE = re.compile(r"(?:兑换码|礼包码|激活码|福利码|兑奖码|兑换|code)", re.IGNORECASE)
+_CODE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z0-9]{6,20}(?![A-Za-z0-9])")
+_CODE_REWARD_AFTER_RE = re.compile(r"^\s*[：:—\-|]?\s*(.+)$")
+_CODE_BLACKLIST = {
+    "HTTP",
+    "HTTPS",
+    "WWW",
+    "COM",
+    "HTML",
+    "JSON",
+    "CODE",
+    "CODES",
+    "UID",
+    "IOS",
+    "ANDROID",
+    "PC",
+    "PS5",
+    "MAC",
+    "APP",
+    "VERSION",
+    "UPDATE",
+    "SERVER",
+    "GLOBAL",
+    "BILIBILI",
+    "MIHOYO",
+    "HOYOVERSE",
+    "HOYOLAB",
+    "MIYOUSHE",
+    "KUROGAME",
+    "KUROBBS",
+    "OFFICIAL",
+    "SPECIAL",
+    "PROGRAM",
+    "REDEEM",
+}
+
+# Expiry extraction patterns
+_DATE_OR_DT_EXPR = (
+    r"(?:20\d{2}\s*(?:年|[/-])\s*\d{1,2}\s*(?:月|[/-])\s*\d{1,2}\s*日?|\d{1,2}\s*月\s*\d{1,2}\s*日)"
+    + _WEEKDAY_OPT
+    + r"(?:\s*(?:凌晨|上午|中午|下午|晚上|晚间)?\s*\d{1,2}\s*[:：]\s*\d{2}(?:\s*[:：]\s*\d{2})?)?"
+)
+_EXPIRE_PATTERNS = [
+    re.compile(
+        rf"有效期(?:至|到|截止|截至)?\s*[：:]?\s*(?:即日起)?\s*(?:至|到|~|～|-|—)?\s*({_DATE_OR_DT_EXPR})"
+    ),
+    re.compile(
+        rf"(?:截止|截至|过期|失效)(?:时间|日期)?\s*[：:]?\s*({_DATE_OR_DT_EXPR})"
+    ),
+    re.compile(
+        rf"({_DATE_OR_DT_EXPR})\s*(?:(?:前|之前)\s*(?:兑换|领取|使用|失效|过期|截止)|(?:失效|过期|截止))"
+    ),
+    re.compile(
+        rf"兑换(?:有效)?期[限间]?\s*[：:]?[^\n]{{0,25}}?(?:至|到|~|～|-|—)\s*({_DATE_OR_DT_EXPR})"
+    ),
+]
+
+
+def html_to_text(raw: str) -> str:
+    """Convert HTML announcement content into clean normalized plain text."""
+    if not raw:
+        return ""
+    text = _TAG_NEWLINE_RE.sub("\n", raw)
+    text = _TAG_STRIP_RE.sub("", text)
+    text = html.unescape(text)
+    text = unicodedata.normalize("NFKC", text)
+    lines = [_MULTI_SPACE_RE.sub(" ", line).strip() for line in text.splitlines()]
+    cleaned = "\n".join(lines)
+    return _MULTI_NEWLINE_RE.sub("\n\n", cleaned).strip()
+
+
+def _apply_period(hour: int, period: str | None) -> int:
+    if period in {"下午", "晚上", "晚间"} and hour < 12:
+        return hour + 12
+    if period == "中午" and 1 <= hour <= 11:
+        return hour + 12
+    if period == "凌晨" and hour == 12:
+        return 0
+    return hour
+
+
+def _pick_closest_year(
+    month: int, day: int, hour: int, minute: int, second: int, ref: datetime
+) -> datetime | None:
+    candidates: list[datetime] = []
+    for yr in (ref.year - 1, ref.year, ref.year + 1):
+        try:
+            candidates.append(datetime(yr, month, day, hour, minute, second, tzinfo=CN_TZ))
+        except ValueError:
+            continue
+    if not candidates:
+        return None
+    return min(candidates, key=lambda dt: abs((dt - ref).total_seconds()))
+
+
+def parse_cn_datetime(
+    s: str, ref: datetime, *, default_end_of_day: bool = False
+) -> datetime | None:
+    """Parse Chinese datetime or date string into +08:00 datetime."""
+    if not s:
+        return None
+    text = unicodedata.normalize("NFKC", s).strip()
+
+    if m := _FULL_DT_RE.search(text):
+        hour = _apply_period(int(m.group("hour")), m.group("period"))
+        minute = int(m.group("minute"))
+        second = int(m.group("second") or 0)
+        try:
+            return datetime(
+                int(m.group("year")),
+                int(m.group("month")),
+                int(m.group("day")),
+                hour,
+                minute,
+                second,
+                tzinfo=CN_TZ,
+            )
+        except ValueError:
+            return None
+
+    if m := _MD_DT_RE.search(text):
+        hour = _apply_period(int(m.group("hour")), m.group("period"))
+        minute = int(m.group("minute"))
+        second = int(m.group("second") or 0)
+        return _pick_closest_year(
+            int(m.group("month")), int(m.group("day")), hour, minute, second, ref
+        )
+
+    if default_end_of_day:
+        if m := _FULL_DATE_ONLY_RE.search(text):
+            try:
+                return datetime(
+                    int(m.group("year")),
+                    int(m.group("month")),
+                    int(m.group("day")),
+                    23,
+                    59,
+                    59,
+                    tzinfo=CN_TZ,
+                )
+            except ValueError:
+                return None
+        if m := _MD_DATE_ONLY_RE.search(text):
+            return _pick_closest_year(int(m.group("month")), int(m.group("day")), 23, 59, 59, ref)
+
+    return None
+
+
+def extract_time_range(text: str, ref: datetime) -> tuple[datetime | None, datetime | None]:
+    """Extract maintenance start and optional end datetime from announcement text."""
+    normalized = unicodedata.normalize("NFKC", text)
+    matches = list(_RANGE_RE.finditer(normalized))
+    if not matches:
+        # Fallback: single datetime near maintenance keyword
+        if kw := _MAINT_CONTEXT_RE.search(normalized):
+            window = normalized[kw.start() : kw.start() + 120]
+            dt = parse_cn_datetime(window, ref)
+            if dt is not None:
+                return dt, None
+        return None, None
+
+    # Prefer range near a maintenance keyword if multiple ranges exist
+    chosen = matches[0]
+    for kw in _MAINT_CONTEXT_RE.finditer(normalized):
+        nearby = [m for m in matches if 0 <= m.start() - kw.start() <= 160]
+        if nearby:
+            chosen = nearby[0]
+            break
+
+    start = parse_cn_datetime(chosen.group("start"), ref)
+    if start is None:
+        return None, None
+
+    end_raw = chosen.group("end")
+    end = parse_cn_datetime(end_raw, start)
+    if end is None:
+        if tm := _TIME_ONLY_RE.fullmatch(end_raw.strip()):
+            hour = _apply_period(int(tm.group("hour")), tm.group("period"))
+            minute = int(tm.group("minute"))
+            second = int(tm.group("second") or 0)
+            try:
+                end = start.replace(hour=hour, minute=minute, second=second)
+                if end <= start:
+                    end += timedelta(days=1)
+            except ValueError:
+                end = None
+    return start, end
+
+
+def extract_duration_hours(text: str) -> float | None:
+    normalized = unicodedata.normalize("NFKC", text)
+    if m := _DURATION_RE.search(normalized):
+        try:
+            val = float(m.group(1))
+            if 0.5 <= val <= 48:
+                return val
+        except ValueError:
+            return None
+    return None
+
+
+def extract_version(text: str) -> str | None:
+    normalized = unicodedata.normalize("NFKC", text)
+    if m := _VERSION_RE.search(normalized):
+        return m.group(1) or m.group(2)
+    return None
+
+
+def extract_compensation(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text)
+    if m := _COMPENSATION_RE.search(normalized):
+        comp = " ".join(line.strip() for line in m.group(1).splitlines() if line.strip())
+        return comp[:300]
+    for line in normalized.splitlines():
+        if "补偿" in line and len(line.strip()) > 4:
+            return line.strip()[:300]
+    return ""
+
+
+def _is_valid_code_token(token: str, line: str, start: int, end: int) -> bool:
+    if token in _CODE_BLACKLIST:
+        return False
+    # Must contain at least one uppercase ASCII letter (exclude pure digits)
+    if not any("A" <= ch <= "Z" for ch in token):
+        return False
+    # Exclude tokens that are part of URLs or version strings
+    prefix = line[max(0, start - 8) : start].lower()
+    suffix = line[end : end + 4].lower()
+    # Exclude tokens that are part of URLs or version strings
+    return not ("://" in prefix or prefix.endswith("/") or suffix.startswith("."))
+
+
+def extract_codes(text: str) -> list[tuple[str, str | None]]:
+    """Extract candidate redeem codes and optional reward descriptions from text."""
+    normalized = unicodedata.normalize("NFKC", text)
+    lines = normalized.splitlines()
+    results: list[tuple[str, str | None]] = []
+    seen: set[str] = set()
+    active_window = 0
+
+    for line in lines:
+        if _CODE_KEYWORD_RE.search(line):
+            active_window = 4
+        if active_window <= 0:
+            continue
+        active_window -= 1
+
+        tokens = list(_CODE_TOKEN_RE.finditer(line))
+        for idx, m in enumerate(tokens):
+            token = m.group(0)
+            if not _is_valid_code_token(token, line, m.start(), m.end()):
+                continue
+            if token in seen:
+                continue
+            seen.add(token)
+
+            reward: str | None = None
+            # Only grab trailing text as reward if there are no more code tokens on the same line
+            if idx == len(tokens) - 1:
+                tail = line[m.end() :].strip()
+                if rm := _CODE_REWARD_AFTER_RE.match(tail):
+                    candidate = rm.group(1).strip(" ：:—-|()（）")
+                    if candidate and not _CODE_TOKEN_RE.search(candidate):
+                        reward = candidate[:120]
+            results.append((token, reward))
+
+    return results
+
+
+def extract_expire_at(text: str, ref: datetime) -> datetime | None:
+    """Extract code expiration datetime from announcement text, or None if not stated."""
+    normalized = unicodedata.normalize("NFKC", text)
+    for pattern in _EXPIRE_PATTERNS:
+        if m := pattern.search(normalized):
+            dt = parse_cn_datetime(m.group(1), ref, default_end_of_day=True)
+            if dt is not None:
+                return dt
+    return None
+
+
+def is_maintenance_title(title: str) -> bool:
+    t = unicodedata.normalize("NFKC", title)
+    return "维护" in t and any(kw in t for kw in ("更新", "版本", "停服", "预告", "说明"))
+
+
+def is_code_related(text: str) -> bool:
+    t = unicodedata.normalize("NFKC", text)
+    return any(kw in t for kw in ("兑换码", "礼包码", "前瞻", "特别节目"))

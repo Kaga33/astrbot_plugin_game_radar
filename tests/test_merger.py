@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from src.adapters.base import BaseGameAdapter
+from src.config import CN_TZ
+from src.merger import ScrapeResult, merge
+from src.models import (
+    GameData,
+    MaintenanceInfo,
+    ManualCode,
+    ManualMaintenance,
+    ManualOverride,
+    RadarData,
+    RedeemCode,
+)
+
+
+class _DummyWW(BaseGameAdapter):
+    game_id = "wuthering_waves"
+    display_name = "鸣潮"
+
+    async def fetch_codes(self) -> list[RedeemCode]:
+        return []
+
+    async def fetch_maintenance(self) -> list[MaintenanceInfo]:
+        return []
+
+
+class _DummyZZZ(BaseGameAdapter):
+    game_id = "zzz"
+    display_name = "绝区零"
+
+    async def fetch_codes(self) -> list[RedeemCode]:
+        return []
+
+    async def fetch_maintenance(self) -> list[MaintenanceInfo]:
+        return []
+
+
+ADAPTERS = [_DummyWW, _DummyZZZ]
+
+
+def test_merge_dedup_manual_override_and_suppress() -> None:
+    now = datetime(2026, 11, 28, 22, 0, tzinfo=CN_TZ)
+    scraped = {
+        "zzz": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="zzzcode1",
+                    game_id="zzz",
+                    server="cn",
+                    rewards="爬虫奖励",
+                    source_title="直播",
+                    source_url="https://example.com/live",
+                    expire_at=datetime(2026, 12, 1, 23, 59, tzinfo=CN_TZ),
+                    status="active",
+                    first_seen_at=now,
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="BADCODE99",
+                    game_id="zzz",
+                    server="cn",
+                    rewards="误抓",
+                    first_seen_at=now,
+                    updated_at=now,
+                ),
+            ],
+            maintenance=[],
+        )
+    }
+    manual = ManualOverride(
+        codes=[
+            ManualCode(
+                code="ZZZCODE1",
+                game_id="zzz",
+                rewards="人工修正奖励",
+            )
+        ],
+        suppress_codes=["badcode99"],
+    )
+    out = merge(history=None, scraped=scraped, manual=manual, adapters=ADAPTERS, now=now)
+    codes = out.games["zzz"].codes
+    assert len(codes) == 1
+    assert codes[0].code == "ZZZCODE1"
+    assert codes[0].rewards == "人工修正奖励"
+    # Scraped expire_at is preserved when manual omits expire_at
+    assert codes[0].expire_at == datetime(2026, 12, 1, 23, 59, tzinfo=CN_TZ)
+
+
+def test_merge_keeps_known_expiry_and_transitions_ttl_and_prune() -> None:
+    t0 = datetime(2026, 10, 1, 10, 0, tzinfo=CN_TZ)
+    t_now = datetime(2026, 11, 28, 22, 0, tzinfo=CN_TZ)
+    history = RadarData(
+        generated_at=t0,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    # Known expiry -> must NOT be overwritten by None from new scrape
+                    RedeemCode(
+                        code="KEEPEXPIRY",
+                        game_id="zzz",
+                        server="cn",
+                        expire_at=datetime(2026, 12, 5, 23, 59, tzinfo=CN_TZ),
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    # No expiry, seen > 14 days ago (< 14+30 days ago) -> expired, kept
+                    RedeemCode(
+                        code="TTLEXPIRED",
+                        game_id="zzz",
+                        server="cn",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t_now - timedelta(days=16),
+                        updated_at=t_now - timedelta(days=16),
+                    ),
+                    # Expired > 30 days ago -> pruned
+                    RedeemCode(
+                        code="OLDPRUNED",
+                        game_id="zzz",
+                        server="cn",
+                        expire_at=t_now - timedelta(days=35),
+                        status="expired",
+                        first_seen_at=t_now - timedelta(days=40),
+                        updated_at=t_now - timedelta(days=35),
+                    ),
+                ],
+                maintenance=[],
+            )
+        },
+    )
+    scraped = {
+        "zzz": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="KEEPEXPIRY",
+                    game_id="zzz",
+                    server="cn",
+                    expire_at=None,
+                    first_seen_at=t_now,
+                    updated_at=t_now,
+                )
+            ],
+            maintenance=None,  # simulate failure -> history kept
+        )
+    }
+    out = merge(
+        history=history, scraped=scraped, manual=ManualOverride(), adapters=ADAPTERS, now=t_now
+    )
+    by_code = {c.code: c for c in out.games["zzz"].codes}
+    assert "OLDPRUNED" not in by_code
+    assert by_code["KEEPEXPIRY"].expire_at == datetime(2026, 12, 5, 23, 59, tzinfo=CN_TZ)
+    assert by_code["KEEPEXPIRY"].status == "active"
+    assert by_code["TTLEXPIRED"].status == "expired"
+
+
+def test_maintenance_status_boundaries_and_stable_timestamps() -> None:
+    t_base = datetime(2026, 11, 28, 6, 0, tzinfo=CN_TZ)
+    manual = ManualOverride(
+        maintenance=[
+            ManualMaintenance(
+                game_id="wuthering_waves",
+                version="3.5",
+                title="3.5维护",
+                start_time=t_base,
+                end_time=None,  # should estimate +5h -> 11:00
+            )
+        ]
+    )
+
+    # Upcoming
+    out1 = merge(None, {}, manual, ADAPTERS, t_base - timedelta(minutes=1))
+    m1 = out1.games["wuthering_waves"].maintenance[0]
+    assert m1.status == "upcoming"
+    assert m1.end_time_estimated is True
+    assert m1.end_time == datetime(2026, 11, 28, 11, 0, tzinfo=CN_TZ)
+
+    # Ongoing
+    out2 = merge(out1, {}, manual, ADAPTERS, t_base)
+    assert out2.games["wuthering_waves"].maintenance[0].status == "ongoing"
+
+    # Completed
+    out3 = merge(out2, {}, manual, ADAPTERS, datetime(2026, 11, 28, 11, 0, tzinfo=CN_TZ))
+    assert out3.games["wuthering_waves"].maintenance[0].status == "completed"
+
+    # Re-run with unchanged content -> generated_at and updated_at stay identical!
+    out4 = merge(out3, {}, manual, ADAPTERS, datetime(2026, 11, 28, 12, 0, tzinfo=CN_TZ))
+    assert out4.generated_at == out3.generated_at
+    m3 = out3.games["wuthering_waves"].maintenance[0]
+    m4 = out4.games["wuthering_waves"].maintenance[0]
+    assert m4.updated_at == m3.updated_at

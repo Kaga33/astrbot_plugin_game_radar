@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+import logging
+from abc import ABC, abstractmethod
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import ClassVar, Literal
+
+import httpx
+
+from ..config import get_default_maintenance_hours
+from ..extractors import (
+    extract_codes,
+    extract_compensation,
+    extract_duration_hours,
+    extract_expire_at,
+    extract_time_range,
+    extract_version,
+)
+from ..llm_parser import LLMAnnouncement, LLMParser
+from ..models import MaintenanceInfo, RedeemCode
+
+logger = logging.getLogger(__name__)
+
+
+def compute_maintenance_status(
+    now: datetime,
+    start_time: datetime,
+    end_time: datetime,
+) -> Literal["upcoming", "ongoing", "completed"]:
+    if now < start_time:
+        return "upcoming"
+    if now < end_time:
+        return "ongoing"
+    return "completed"
+
+
+class BaseGameAdapter(ABC):
+    """Base class for game-specific adapters."""
+
+    game_id: ClassVar[str]
+    display_name: ClassVar[str]
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        llm: LLMParser | None,
+        now: datetime,
+    ) -> None:
+        self.client = client
+        self.llm = llm
+        self.now = now
+        self._llm_cache: dict[str, LLMAnnouncement | None] = {}
+
+    @abstractmethod
+    async def fetch_codes(self) -> list[RedeemCode]:
+        """Fetch redeem codes for this game."""
+
+    @abstractmethod
+    async def fetch_maintenance(self) -> list[MaintenanceInfo]:
+        """Fetch version maintenance announcements for this game."""
+
+    async def _parse_with_llm(self, text: str) -> LLMAnnouncement | None:
+        if self.llm is None or not text.strip():
+            return None
+        key = text[:4000]
+        if key not in self._llm_cache:
+            self._llm_cache[key] = await self.llm.parse(self.client, text, self.now)
+        return self._llm_cache[key]
+
+    async def build_maintenance_from_text(
+        self,
+        *,
+        title: str,
+        text: str,
+        source_url: str,
+        version_hint: str | None = None,
+    ) -> MaintenanceInfo | None:
+        """Extract MaintenanceInfo using regex first, supplemented by optional LLM."""
+        start, end = extract_time_range(text, self.now)
+        duration = extract_duration_hours(text)
+        version = version_hint or extract_version(title) or extract_version(text)
+        compensation = extract_compensation(text)
+
+        if self.llm is not None and (
+            start is None or end is None or not compensation or version is None
+        ):
+            llm_res = await self._parse_with_llm(f"{title}\n{text}")
+            if llm_res is not None:
+                if start is None and llm_res.start_time is not None:
+                    start = llm_res.start_time
+                if end is None and llm_res.end_time is not None:
+                    end = llm_res.end_time
+                if duration is None and llm_res.duration_hours is not None:
+                    duration = llm_res.duration_hours
+                if not compensation and llm_res.compensation:
+                    compensation = llm_res.compensation
+                if version is None and llm_res.version:
+                    version = llm_res.version
+
+        if start is None:
+            return None
+
+        end_estimated = False
+        if end is None:
+            if duration is not None:
+                end = start + timedelta(hours=duration)
+            else:
+                end = start + timedelta(hours=get_default_maintenance_hours())
+                end_estimated = True
+
+        if end <= start:
+            end = start + timedelta(hours=get_default_maintenance_hours())
+            end_estimated = True
+
+        status = compute_maintenance_status(self.now, start, end)
+        return MaintenanceInfo(
+            game_id=self.game_id,
+            version=version,
+            title=title,
+            start_time=start,
+            end_time=end,
+            end_time_estimated=end_estimated,
+            compensation=compensation,
+            status=status,
+            source_url=source_url,
+            updated_at=self.now,
+        )
+
+    async def build_codes_from_text(
+        self,
+        *,
+        title: str,
+        text: str,
+        source_url: str,
+        server: Literal["cn", "global"] = "cn",
+        extra_expiry_texts: Sequence[str] = (),
+        structured_codes: Sequence[tuple[str, str, datetime | None]] | None = None,
+    ) -> list[RedeemCode]:
+        """Extract RedeemCode entries and run the 4-layer expiry confirmation chain."""
+        items: list[tuple[str, str, datetime | None]] = []
+        if structured_codes is not None:
+            items = list(structured_codes)
+        else:
+            for code, reward in extract_codes(text):
+                items.append((code, reward or "", None))
+
+        if not items:
+            return []
+
+        # Layer 2: regex on primary text
+        primary_expiry = extract_expire_at(text, self.now)
+
+        # Layer 3: regex on related posts
+        related_expiry: datetime | None = None
+        if primary_expiry is None:
+            for extra in extra_expiry_texts:
+                related_expiry = extract_expire_at(extra, self.now)
+                if related_expiry is not None:
+                    break
+
+        llm_res: LLMAnnouncement | None = None
+        llm_checked = False
+
+        results: list[RedeemCode] = []
+        for raw_code, reward, api_expiry in items:
+            code = raw_code.strip().upper()
+            if not code:
+                continue
+
+            expire_at = api_expiry or primary_expiry or related_expiry
+            final_reward = reward
+
+            # Layer 4: optional LLM fallback
+            if (expire_at is None or not final_reward) and self.llm is not None:
+                if not llm_checked:
+                    combined = "\n\n".join([f"{title}\n{text}", *extra_expiry_texts])
+                    llm_res = await self._parse_with_llm(combined)
+                    llm_checked = True
+                if llm_res is not None:
+                    for llm_item in llm_res.codes:
+                        if llm_item.code == code:
+                            if expire_at is None and llm_item.expire_at is not None:
+                                expire_at = llm_item.expire_at
+                            if not final_reward and llm_item.rewards:
+                                final_reward = llm_item.rewards
+                            break
+
+            if expire_at is None:
+                logger.info(
+                    "%s (%s): no expiry found (checked: api, regex, related posts, llm=%s)",
+                    code,
+                    self.game_id,
+                    "on" if self.llm is not None else "off",
+                )
+
+            status: Literal["active", "expired"] = (
+                "expired" if (expire_at is not None and self.now >= expire_at) else "active"
+            )
+            results.append(
+                RedeemCode(
+                    code=code,
+                    game_id=self.game_id,
+                    server=server,
+                    rewards=final_reward,
+                    source_title=title,
+                    source_url=source_url,
+                    expire_at=expire_at,
+                    status=status,
+                    first_seen_at=self.now,
+                    updated_at=self.now,
+                )
+            )
+        return results

@@ -1,0 +1,56 @@
+{
+  "fetch_mode": {
+    "description": "数据获取模式（auto=优先拉取仓库 latest.json 失败再直连官方接口；direct=每次直连官方接口；remote=仅拉取远程仓库 JSON）",
+    "type": "string",
+    "options": ["auto", "direct", "remote"],
+    "default": "auto"
+  },
+  "data_url": {
+    "description": "远程仓库 latest.json 地址（remote 与 auto 模式下使用）",
+    "type": "string",
+    "default": "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"
+  },
+  "cache_ttl_minutes": {
+    "description": "本地查询缓存有效期（分钟），0 表示每次指令都实时刷新",
+    "type": "int",
+    "default": 15
+  },
+  "enable_push": {
+    "description": "是否开启后台定时检查并向已订阅会话主动推送新兑换码与维护状态变化",
+    "type": "bool",
+    "default": false
+  },
+  "push_interval_minutes": {
+    "description": "定时推送检查间隔（分钟，最低 5 分钟）",
+    "type": "int",
+    "default": 30
+  },
+  "default_games": {
+    "description": "执行 /radar sub 不指定游戏时默认订阅的游戏 ID 列表",
+    "type": "list",
+    "items": {
+      "type": "string"
+    },
+    "default": ["wuthering_waves", "zzz"]
+  },
+  "enable_llm_fallback": {
+    "description": "直连抓取时是否启用 OpenAI 兼容大模型补全非标准公告字段（不开启则使用纯正则模式）",
+    "type": "bool",
+    "default": false
+  },
+  "llm_api_key": {
+    "description": "可选：大模型 API Key（仅 enable_llm_fallback 为 true 时使用）",
+    "type": "string",
+    "default": ""
+  },
+  "llm_base_url": {
+    "description": "可选：OpenAI 兼容接口 Base URL",
+    "type": "string",
+    "default": "https://api.openai.com/v1"
+  },
+  "llm_model": {
+    "description": "可选：模型名称",
+    "type": "string",
+    "default": "gpt-4o-mini"
+  }
+}

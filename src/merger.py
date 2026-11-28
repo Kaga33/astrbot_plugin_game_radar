@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from .adapters.base import BaseGameAdapter, compute_maintenance_status
+from .config import (
+    get_code_ttl_days,
+    get_default_maintenance_hours,
+    get_expired_retention_days,
+)
+from .models import (
+    GameData,
+    MaintenanceInfo,
+    ManualOverride,
+    RadarData,
+    RedeemCode,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ScrapeResult:
+    codes: list[RedeemCode] | None = None
+    maintenance: list[MaintenanceInfo] | None = None
+
+
+def load_history(path: Path) -> RadarData | None:
+    """Load existing latest.json if present and valid; return None on error."""
+    if not path.exists():
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8")
+        return RadarData.model_validate_json(raw)
+    except (OSError, ValidationError, ValueError) as exc:
+        logger.warning("读取历史数据 %s 失败，将按空白历史重建：%s", path, exc)
+        return None
+
+
+def load_manual(path: Path) -> ManualOverride:
+    """Load manual_override.json. Missing -> empty; invalid -> raise ValueError."""
+    if not path.exists():
+        return ManualOverride()
+    try:
+        raw = path.read_text(encoding="utf-8")
+        return ManualOverride.model_validate_json(raw)
+    except (OSError, ValidationError, ValueError) as exc:
+        raise ValueError(f"人工兜底文件 {path} 格式或字段校验失败：{exc}") from exc
+
+
+def dump_json(data: RadarData, path: Path) -> bool:
+    """Write RadarData to JSON with UTF-8/LF only when content actually changed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rendered = json.dumps(data.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
+    if path.exists():
+        try:
+            existing = path.read_text(encoding="utf-8")
+            if existing == rendered:
+                return False
+        except OSError:
+            pass
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(rendered)
+    return True
+
+
+def _maint_key(item: MaintenanceInfo) -> str:
+    if item.version:
+        return f"ver:{item.version}"
+    return f"start:{item.start_time.isoformat()}"
+
+
+def _merge_code(existing: RedeemCode | None, incoming: RedeemCode) -> RedeemCode:
+    if existing is None:
+        return incoming
+    return RedeemCode(
+        code=incoming.code,
+        game_id=incoming.game_id,
+        server=incoming.server or existing.server,
+        rewards=incoming.rewards or existing.rewards,
+        source_title=incoming.source_title or existing.source_title,
+        source_url=incoming.source_url or existing.source_url,
+        # Known expire_at is never overwritten by None
+        expire_at=incoming.expire_at if incoming.expire_at is not None else existing.expire_at,
+        status=incoming.status,
+        first_seen_at=min(existing.first_seen_at, incoming.first_seen_at),
+        updated_at=incoming.updated_at,
+    )
+
+
+def _merge_maintenance(
+    existing: MaintenanceInfo | None,
+    incoming: MaintenanceInfo,
+) -> MaintenanceInfo:
+    if existing is None:
+        return incoming
+    end_time = incoming.end_time if incoming.end_time is not None else existing.end_time
+    end_estimated = incoming.end_time_estimated
+    if incoming.end_time is None and existing.end_time is not None:
+        end_estimated = existing.end_time_estimated
+    return MaintenanceInfo(
+        game_id=incoming.game_id,
+        version=incoming.version or existing.version,
+        title=incoming.title or existing.title,
+        start_time=incoming.start_time,
+        end_time=end_time,
+        end_time_estimated=end_estimated,
+        compensation=incoming.compensation or existing.compensation,
+        status=incoming.status,
+        source_url=incoming.source_url or existing.source_url,
+        updated_at=incoming.updated_at,
+    )
+
+
+def merge(
+    history: RadarData | None,
+    scraped: dict[str, ScrapeResult],
+    manual: ManualOverride,
+    adapters: Sequence[type[BaseGameAdapter]],
+    now: datetime,
+) -> RadarData:
+    """Merge historical, scraped, and manual override data with status transitions."""
+    ttl_delta = timedelta(days=get_code_ttl_days())
+    retention_delta = timedelta(days=get_expired_retention_days())
+    default_hours = get_default_maintenance_hours()
+    suppress_set = {c.strip().upper() for c in manual.suppress_codes if c.strip()}
+
+    manual_codes_by_game: dict[str, list] = {}
+    for mc in manual.codes:
+        manual_codes_by_game.setdefault(mc.game_id, []).append(mc)
+
+    manual_maint_by_game: dict[str, list] = {}
+    for mm in manual.maintenance:
+        manual_maint_by_game.setdefault(mm.game_id, []).append(mm)
+
+    games_out: dict[str, GameData] = {}
+
+    for adapter_cls in adapters:
+        gid = adapter_cls.game_id
+        hist_game = history.games.get(gid) if history else None
+        hist_codes_map: dict[str, RedeemCode] = (
+            {c.code: c for c in hist_game.codes} if hist_game else {}
+        )
+        hist_maint_map: dict[str, MaintenanceInfo] = (
+            {_maint_key(m): m for m in hist_game.maintenance} if hist_game else {}
+        )
+
+        # --- Codes ---
+        code_map: dict[str, RedeemCode] = dict(hist_codes_map)
+        scrape_res = scraped.get(gid)
+        if scrape_res is not None and scrape_res.codes is not None:
+            for item in scrape_res.codes:
+                code_map[item.code] = _merge_code(code_map.get(item.code), item)
+
+        manual_forced_status: dict[str, str] = {}
+        for mc in manual_codes_by_game.get(gid, []):
+            prev = code_map.get(mc.code)
+            if mc.status is not None:
+                manual_forced_status[mc.code] = mc.status
+            merged = RedeemCode(
+                code=mc.code,
+                game_id=gid,
+                server=mc.server,
+                rewards=mc.rewards or (prev.rewards if prev else ""),
+                source_title=mc.source_title or (prev.source_title if prev else "人工录入"),
+                source_url=mc.source_url or (prev.source_url if prev else ""),
+                expire_at=(
+                    mc.expire_at
+                    if mc.expire_at is not None
+                    else (prev.expire_at if prev else None)
+                ),
+                status=mc.status or (prev.status if prev else "active"),
+                first_seen_at=(
+                    mc.first_seen_at
+                    if mc.first_seen_at is not None
+                    else (prev.first_seen_at if prev else now)
+                ),
+                updated_at=(
+                    mc.updated_at
+                    if mc.updated_at is not None
+                    else (prev.updated_at if prev else now)
+                ),
+            )
+            code_map[mc.code] = merged
+
+        # Filter suppressed & compute status & prune expired
+        final_codes: list[RedeemCode] = []
+        for code_str, item in code_map.items():
+            if code_str in suppress_set:
+                continue
+
+            forced = manual_forced_status.get(code_str)
+            if forced == "expired":
+                status = "expired"
+            elif item.expire_at is not None:
+                status = "expired" if now >= item.expire_at else "active"
+            else:
+                status = "expired" if (now - item.first_seen_at) > ttl_delta else "active"
+
+            expiry_point = (
+                item.expire_at
+                if item.expire_at is not None
+                else (item.first_seen_at + ttl_delta)
+            )
+            if status == "expired" and expiry_point < (now - retention_delta):
+                continue
+
+            candidate = item.model_copy(update={"status": status})
+            prev_hist = hist_codes_map.get(code_str)
+            if prev_hist is not None and candidate.model_dump(
+                exclude={"updated_at"}
+            ) == prev_hist.model_dump(exclude={"updated_at"}):
+                candidate = candidate.model_copy(update={"updated_at": prev_hist.updated_at})
+            else:
+                candidate = candidate.model_copy(update={"updated_at": now})
+            final_codes.append(candidate)
+
+        final_codes.sort(
+            key=lambda c: (
+                0 if c.status == "active" else 1,
+                -c.first_seen_at.timestamp(),
+                c.code,
+            )
+        )
+
+        # --- Maintenance ---
+        maint_map: dict[str, MaintenanceInfo] = dict(hist_maint_map)
+        if scrape_res is not None and scrape_res.maintenance is not None:
+            for m_item in scrape_res.maintenance:
+                k = _maint_key(m_item)
+                maint_map[k] = _merge_maintenance(maint_map.get(k), m_item)
+
+        manual_maint_forced_status: dict[str, str] = {}
+        for mm in manual_maint_by_game.get(gid, []):
+            tmp_key = f"ver:{mm.version}" if mm.version else f"start:{mm.start_time.isoformat()}"
+            prev_m = maint_map.get(tmp_key)
+            if mm.status is not None:
+                manual_maint_forced_status[tmp_key] = mm.status
+            end_time = (
+                mm.end_time
+                if mm.end_time is not None
+                else (prev_m.end_time if prev_m else None)
+            )
+            end_est = (
+                mm.end_time_estimated
+                if mm.end_time_estimated is not None
+                else (prev_m.end_time_estimated if prev_m else False)
+            )
+            if end_time is None:
+                end_time = mm.start_time + timedelta(hours=default_hours)
+                end_est = True
+            maint_map[tmp_key] = MaintenanceInfo(
+                game_id=gid,
+                version=mm.version or (prev_m.version if prev_m else None),
+                title=mm.title,
+                start_time=mm.start_time,
+                end_time=end_time,
+                end_time_estimated=end_est,
+                compensation=mm.compensation or (prev_m.compensation if prev_m else ""),
+                status=mm.status or compute_maintenance_status(now, mm.start_time, end_time),
+                source_url=mm.source_url or (prev_m.source_url if prev_m else ""),
+                updated_at=(
+                    mm.updated_at
+                    if mm.updated_at is not None
+                    else (prev_m.updated_at if prev_m else now)
+                ),
+            )
+
+        transitioned_maint: list[MaintenanceInfo] = []
+        for k, m_item in maint_map.items():
+            end_time = m_item.end_time
+            end_est = m_item.end_time_estimated
+            if end_time is None:
+                end_time = m_item.start_time + timedelta(hours=default_hours)
+                end_est = True
+
+            forced_m = manual_maint_forced_status.get(k)
+            m_status = (
+                forced_m
+                if forced_m is not None
+                else compute_maintenance_status(now, m_item.start_time, end_time)
+            )
+            candidate_m = m_item.model_copy(
+                update={
+                    "end_time": end_time,
+                    "end_time_estimated": end_est,
+                    "status": m_status,
+                }
+            )
+            prev_hist_m = hist_maint_map.get(k)
+            if prev_hist_m is not None and candidate_m.model_dump(
+                exclude={"updated_at"}
+            ) == prev_hist_m.model_dump(exclude={"updated_at"}):
+                candidate_m = candidate_m.model_copy(update={"updated_at": prev_hist_m.updated_at})
+            else:
+                candidate_m = candidate_m.model_copy(update={"updated_at": now})
+            transitioned_maint.append(candidate_m)
+
+        transitioned_maint.sort(
+            key=lambda m: (-m.start_time.timestamp(), m.version or "", m.title)
+        )
+
+        # Keep recent maintenance, always retaining at least the latest 1 entry
+        final_maint: list[MaintenanceInfo] = []
+        for idx, m_item in enumerate(transitioned_maint):
+            ref_end = m_item.end_time or m_item.start_time
+            if (
+                idx > 0
+                and m_item.status == "completed"
+                and ref_end < (now - retention_delta)
+            ):
+                continue
+            final_maint.append(m_item)
+
+        games_out[gid] = GameData(
+            name=adapter_cls.display_name,
+            codes=final_codes,
+            maintenance=final_maint,
+        )
+
+    result = RadarData(schema_version=1, generated_at=now, games=games_out)
+    if history is not None and result.model_dump(exclude={"generated_at"}) == history.model_dump(
+        exclude={"generated_at"}
+    ):
+        result = result.model_copy(update={"generated_at": history.generated_at})
+    return result

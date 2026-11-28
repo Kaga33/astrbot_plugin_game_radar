@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+
+from dotenv import load_dotenv
+
+from .adapters import discover_adapters
+from .adapters.base import BaseGameAdapter
+from .config import LATEST_PATH, MANUAL_PATH, README_PATH, get_log_level, now_cn
+from .http_client import build_client
+from .llm_parser import LLMParser
+from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
+from .render_readme import render_dashboard, update_readme
+
+logger = logging.getLogger(__name__)
+
+
+async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
+    codes = None
+    maintenance = None
+    try:
+        codes = await adapter.fetch_codes()
+    except Exception as exc:
+        logger.warning("[%s] 抓取兑换码失败，将沿用历史数据：%s", adapter.game_id, exc)
+
+    try:
+        maintenance = await adapter.fetch_maintenance()
+    except Exception as exc:
+        logger.warning("[%s] 抓取维护公告失败，将沿用历史数据：%s", adapter.game_id, exc)
+
+    return adapter.game_id, ScrapeResult(codes=codes, maintenance=maintenance)
+
+
+async def run_radar(*, dry_run: bool = False, only_game: str | None = None) -> int:
+    load_dotenv()
+    logging.basicConfig(
+        level=getattr(logging, get_log_level(), logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    now = now_cn()
+    all_adapters = discover_adapters()
+    if only_game:
+        selected_adapters = [a for a in all_adapters if a.game_id == only_game]
+        if not selected_adapters:
+            available = ", ".join(a.game_id for a in all_adapters)
+            logger.error("未找到游戏适配器 %r（可用：%s）", only_game, available)
+            return 2
+    else:
+        selected_adapters = all_adapters
+
+    try:
+        manual = load_manual(MANUAL_PATH)
+    except ValueError as exc:
+        logger.error("%s", exc)
+        return 1
+
+    history = load_history(LATEST_PATH)
+    llm = LLMParser.from_env()
+
+    scraped: dict[str, ScrapeResult] = {}
+    async with build_client() as client:
+        instances = [cls(client=client, llm=llm, now=now) for cls in selected_adapters]
+        results = await asyncio.gather(*(_run_adapter(inst) for inst in instances))
+        for gid, res in results:
+            scraped[gid] = res
+
+    merged = merge(
+        history=history,
+        scraped=scraped,
+        manual=manual,
+        adapters=all_adapters,
+        now=now,
+    )
+
+    if dry_run:
+        logger.info("dry-run 模式：跳过写入 latest.json 和 README.md")
+    else:
+        json_changed = dump_json(merged, LATEST_PATH)
+        dashboard = render_dashboard(merged)
+        readme_changed = update_readme(README_PATH, dashboard)
+        logger.info(
+            "输出完成：latest.json %s，README.md %s",
+            "已更新" if json_changed else "无变化",
+            "已更新" if readme_changed else "无变化",
+        )
+
+    # Summary log
+    for gid, gdata in merged.games.items():
+        active_codes = [c for c in gdata.codes if c.status == "active"]
+        no_expiry = [c.code for c in active_codes if c.expire_at is None]
+        latest_maint = gdata.maintenance[0].status if gdata.maintenance else "none"
+        res = scraped.get(gid)
+        code_ok = (
+            "ok"
+            if (res and res.codes is not None)
+            else ("skipped" if res is None else "fail")
+        )
+        maint_ok = (
+            "ok"
+            if (res and res.maintenance is not None)
+            else ("skipped" if res is None else "fail")
+        )
+        logger.info(
+            "摘要 [%s]: 抓取(codes=%s, maint=%s) | 有效码=%d（无过期时间=%s）| 最新维护=%s",
+            gid,
+            code_ok,
+            maint_ok,
+            len(active_codes),
+            ",".join(no_expiry) if no_expiry else "无",
+            latest_maint,
+        )
+
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="game-pulse-radar 数据更新入口")
+    parser.add_argument("--dry-run", action="store_true", help="仅抓取和合并，不写入文件")
+    parser.add_argument("--only", dest="only_game", default=None, help="仅抓取指定 game_id")
+    args = parser.parse_args(argv)
+    return asyncio.run(run_radar(dry_run=args.dry_run, only_game=args.only_game))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
