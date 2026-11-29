@@ -5,7 +5,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from .config import LATEST_PATH, README_PATH
+from .config import LATEST_PATH, README_PATH, atomic_write_text
 from .models import MaintenanceInfo, RadarData, RedeemCode
 
 RADAR_START = "<!-- RADAR_START -->"
@@ -107,8 +107,7 @@ def update_readme(path: Path, dashboard_block: str) -> bool:
     )
     if updated == original:
         return False
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(updated)
+    atomic_write_text(path, updated)
     return True
 
 

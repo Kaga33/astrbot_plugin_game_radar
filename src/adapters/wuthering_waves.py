@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import httpx
 
 from ..config import CN_TZ, is_bilibili_enabled
 from ..extractors import html_to_text, is_code_related, is_maintenance_title
 from ..http_client import request_json
 from ..models import MaintenanceInfo, RedeemCode
 from .base import BaseGameAdapter
+
+if TYPE_CHECKING:
+    from ..llm_parser import LLMParser
 
 logger = logging.getLogger(__name__)
 
@@ -59,32 +65,60 @@ class WutheringWavesAdapter(BaseGameAdapter):
     game_id = "wuthering_waves"
     display_name = "鸣潮"
 
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        llm: LLMParser | None,
+        now: datetime,
+    ) -> None:
+        super().__init__(client, llm, now)
+        self._article_menu_cache: list[dict[str, Any]] | None = None
+        self._kurobbs_posts_cache: list[dict[str, Any]] | None = None
+        self._sem = asyncio.Semaphore(3)
+
     async def _get_article_menu(self) -> list[dict[str, Any]]:
+        if self._article_menu_cache is not None:
+            return self._article_menu_cache
         data = await request_json(self.client, "GET", ARTICLE_MENU_URL)
         if not isinstance(data, list):
             return []
-        return sorted(data, key=lambda x: str(x.get("createTime", "")), reverse=True)
+        sorted_menu = sorted(data, key=lambda x: str(x.get("createTime", "")), reverse=True)
+        self._article_menu_cache = sorted_menu
+        return sorted_menu
 
     async def _get_kurobbs_official_posts(self) -> list[dict[str, Any]]:
+        if self._kurobbs_posts_cache is not None:
+            return self._kurobbs_posts_cache
         seen: set[str] = set()
         results: list[dict[str, Any]] = []
+        ok_forums = 0
+        last_exc: Exception | None = None
         for fid in ("9", "2"):
-            resp = await request_json(
-                self.client,
-                "POST",
-                KUROBBS_LIST_URL,
-                data={
-                    "forumId": fid,
-                    "gameId": "3",
-                    "pageIndex": "1",
-                    "pageSize": "20",
-                    "searchType": "1",
-                    "timeType": "0",
-                },
-                headers=KUROBBS_HEADERS,
-            )
-            if not isinstance(resp, dict) or resp.get("code") != 200:
+            try:
+                resp = await request_json(
+                    self.client,
+                    "POST",
+                    KUROBBS_LIST_URL,
+                    data={
+                        "forumId": fid,
+                        "gameId": "3",
+                        "pageIndex": "1",
+                        "pageSize": "20",
+                        "searchType": "1",
+                        "timeType": "0",
+                    },
+                    headers=KUROBBS_HEADERS,
+                )
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("[wuthering_waves] 库街区版块 %s 列表获取失败：%s", fid, exc)
                 continue
+            if not isinstance(resp, dict) or resp.get("code") != 200:
+                code_val = resp.get("code") if isinstance(resp, dict) else type(resp).__name__
+                last_exc = RuntimeError(f"KuroBBS forum {fid} bad response: {code_val}")
+                logger.warning("[wuthering_waves] 库街区版块 %s 返回异常：%s", fid, code_val)
+                continue
+            ok_forums += 1
             posts = (resp.get("data") or {}).get("postList") or []
             for p in posts:
                 pid = str(p.get("postId", ""))
@@ -95,11 +129,47 @@ class WutheringWavesAdapter(BaseGameAdapter):
                 if uid in KUROBBS_OFFICIAL_UIDS or uname in {"鸣潮", "哒哒情报站"}:
                     seen.add(pid)
                     results.append(p)
+        if ok_forums == 0:
+            raise last_exc or RuntimeError("KuroBBS forum list failed")
+        self._kurobbs_posts_cache = results
         return results
+
+    async def _fetch_article_detail(self, aid: str) -> dict[str, Any] | None:
+        async with self._sem:
+            try:
+                detail = await request_json(
+                    self.client, "GET", ARTICLE_DETAIL_URL.format(aid=aid)
+                )
+                return detail if isinstance(detail, dict) else None
+            except Exception as exc:
+                logger.warning("[wuthering_waves] 官网文章 %s 详情获取失败：%s", aid, exc)
+                return None
+
+    async def _fetch_kurobbs_detail(self, pid: str) -> dict[str, Any] | None:
+        async with self._sem:
+            try:
+                det_resp = await request_json(
+                    self.client,
+                    "POST",
+                    KUROBBS_DETAIL_URL,
+                    data={"postId": pid, "isOnlyPublisher": "0", "showOrderType": "2"},
+                    headers=KUROBBS_HEADERS,
+                )
+                detail = (
+                    (det_resp.get("data") or {}).get("postDetail")
+                    if isinstance(det_resp, dict)
+                    else None
+                )
+                return detail if isinstance(detail, dict) else None
+            except Exception as exc:
+                logger.warning("[wuthering_waves] 库街区帖子 %s 详情获取失败：%s", pid, exc)
+                return None
 
     async def fetch_codes(self) -> list[RedeemCode]:
         cutoff_ts = (self.now - timedelta(days=30)).timestamp()
         codes_by_key: dict[str, RedeemCode] = {}
+        source_success = 0
+        last_exc: Exception | None = None
 
         # Source 1: Official CDN news articles
         try:
@@ -117,11 +187,16 @@ class WutheringWavesAdapter(BaseGameAdapter):
                 if len(candidates) >= 5:
                     break
 
-            for aid, title in candidates:
-                detail = await request_json(
-                    self.client, "GET", ARTICLE_DETAIL_URL.format(aid=aid)
-                )
-                if not isinstance(detail, dict):
+            details = await asyncio.gather(
+                *(self._fetch_article_detail(aid) for aid, _ in candidates)
+            )
+            if not candidates or any(d is not None for d in details):
+                source_success += 1
+            else:
+                last_exc = RuntimeError("官网 CDN 兑换码文章详情全部获取失败")
+
+            for (aid, title), detail in zip(candidates, details, strict=True):
+                if detail is None:
                     continue
                 text = html_to_text(str(detail.get("articleContent", "")))
                 parsed = await self.build_codes_from_text(
@@ -133,12 +208,13 @@ class WutheringWavesAdapter(BaseGameAdapter):
                 for c in parsed:
                     codes_by_key.setdefault(c.code, c)
         except Exception as exc:
+            last_exc = exc
             logger.warning("[wuthering_waves] 官网 CDN 兑换码抓取失败：%s", exc)
 
         # Source 2: KuroBBS official posts
         try:
             posts = await self._get_kurobbs_official_posts()
-            selected: list[tuple[str, str, str]] = []
+            post_candidates: list[tuple[str, str]] = []
             for p in posts:
                 pid = str(p.get("postId", ""))
                 title = str(p.get("postTitle", ""))
@@ -154,23 +230,23 @@ class WutheringWavesAdapter(BaseGameAdapter):
                         pass
                 if not (is_code_related(title) or "福利" in title or "直播" in title):
                     continue
-                det_resp = await request_json(
-                    self.client,
-                    "POST",
-                    KUROBBS_DETAIL_URL,
-                    data={"postId": pid, "isOnlyPublisher": "0", "showOrderType": "2"},
-                    headers=KUROBBS_HEADERS,
-                )
-                detail = (
-                    (det_resp.get("data") or {}).get("postDetail")
-                    if isinstance(det_resp, dict)
-                    else None
-                )
-                if isinstance(detail, dict):
-                    text = _extract_kurobbs_text(detail)
-                    selected.append((pid, title, text))
-                if len(selected) >= 8:
+                if pid:
+                    post_candidates.append((pid, title))
+                if len(post_candidates) >= 8:
                     break
+
+            details = await asyncio.gather(
+                *(self._fetch_kurobbs_detail(pid) for pid, _ in post_candidates)
+            )
+            if not post_candidates or any(d is not None for d in details):
+                source_success += 1
+            else:
+                last_exc = RuntimeError("库街区兑换码帖子详情全部获取失败")
+
+            selected: list[tuple[str, str, str]] = []
+            for (pid, title), detail in zip(post_candidates, details, strict=True):
+                if detail is not None:
+                    selected.append((pid, title, _extract_kurobbs_text(detail)))
 
             all_texts = [t for _, _, t in selected]
             for idx, (pid, title, text) in enumerate(selected):
@@ -185,6 +261,7 @@ class WutheringWavesAdapter(BaseGameAdapter):
                 for c in parsed:
                     codes_by_key.setdefault(c.code, c)
         except Exception as exc:
+            last_exc = exc
             logger.warning("[wuthering_waves] 库街区兑换码抓取失败：%s", exc)
 
         # Source 3: Optional Bilibili (disabled by default)
@@ -193,12 +270,19 @@ class WutheringWavesAdapter(BaseGameAdapter):
                 "[wuthering_waves] ENABLE_BILIBILI=true，但当前适配器未启用 B 站风控接口，已跳过"
             )
 
+        if source_success == 0:
+            raise RuntimeError(
+                f"[wuthering_waves] 所有兑换码数据源均抓取失败：{last_exc}"
+            ) from last_exc
+
         return list(codes_by_key.values())
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
         cutoff_ts = (self.now - timedelta(days=60)).timestamp()
         results: list[MaintenanceInfo] = []
         seen_versions: set[str] = set()
+        source_success = 0
+        last_exc: Exception | None = None
 
         # Source 1: Official CDN news articles
         try:
@@ -216,11 +300,16 @@ class WutheringWavesAdapter(BaseGameAdapter):
                 if len(candidates) >= 3:
                     break
 
-            for aid, title in candidates:
-                detail = await request_json(
-                    self.client, "GET", ARTICLE_DETAIL_URL.format(aid=aid)
-                )
-                if not isinstance(detail, dict):
+            details = await asyncio.gather(
+                *(self._fetch_article_detail(aid) for aid, _ in candidates)
+            )
+            if not candidates or any(d is not None for d in details):
+                source_success += 1
+            else:
+                last_exc = RuntimeError("官网 CDN 维护文章详情全部获取失败")
+
+            for (aid, title), detail in zip(candidates, details, strict=True):
+                if detail is None:
                     continue
                 text = html_to_text(str(detail.get("articleContent", "")))
                 info = await self.build_maintenance_from_text(
@@ -234,30 +323,34 @@ class WutheringWavesAdapter(BaseGameAdapter):
                         seen_versions.add(key)
                         results.append(info)
         except Exception as exc:
+            last_exc = exc
             logger.warning("[wuthering_waves] 官网 CDN 维护公告抓取失败：%s", exc)
 
         # Source 2: KuroBBS official posts backup
         if not results:
             try:
                 posts = await self._get_kurobbs_official_posts()
+                maint_candidates: list[tuple[str, str]] = []
                 for p in posts:
                     title = str(p.get("postTitle", ""))
                     if not is_maintenance_title(title):
                         continue
                     pid = str(p.get("postId", ""))
-                    det_resp = await request_json(
-                        self.client,
-                        "POST",
-                        KUROBBS_DETAIL_URL,
-                        data={"postId": pid, "isOnlyPublisher": "0", "showOrderType": "2"},
-                        headers=KUROBBS_HEADERS,
-                    )
-                    detail = (
-                        (det_resp.get("data") or {}).get("postDetail")
-                        if isinstance(det_resp, dict)
-                        else None
-                    )
-                    if not isinstance(detail, dict):
+                    if pid:
+                        maint_candidates.append((pid, title))
+                    if len(maint_candidates) >= 3:
+                        break
+
+                details = await asyncio.gather(
+                    *(self._fetch_kurobbs_detail(pid) for pid, _ in maint_candidates)
+                )
+                if not maint_candidates or any(d is not None for d in details):
+                    source_success += 1
+                else:
+                    last_exc = RuntimeError("库街区维护帖子详情全部获取失败")
+
+                for (pid, title), detail in zip(maint_candidates, details, strict=True):
+                    if detail is None:
                         continue
                     text = _extract_kurobbs_text(detail)
                     info = await self.build_maintenance_from_text(
@@ -270,9 +363,13 @@ class WutheringWavesAdapter(BaseGameAdapter):
                         if key not in seen_versions:
                             seen_versions.add(key)
                             results.append(info)
-                    if len(results) >= 3:
-                        break
             except Exception as exc:
+                last_exc = exc
                 logger.warning("[wuthering_waves] 库街区维护公告抓取失败：%s", exc)
+
+        if source_success == 0:
+            raise RuntimeError(
+                f"[wuthering_waves] 所有维护公告数据源均抓取失败：{last_exc}"
+            ) from last_exc
 
         return results

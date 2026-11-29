@@ -6,7 +6,7 @@
     "default": "auto"
   },
   "data_url": {
-    "description": "远程仓库 latest.json 地址（remote 与 auto 模式下使用）",
+    "description": "远程仓库 latest.json 地址（remote 与 auto 模式下使用，支持逗号分隔多个候选地址；默认地址失败时会自动回退 jsDelivr 镜像）",
     "type": "string",
     "default": "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"
   },

@@ -10,10 +10,10 @@ import httpx
 
 from ..config import get_default_maintenance_hours
 from ..extractors import (
+    extract_code_expire_at,
     extract_codes,
     extract_compensation,
     extract_duration_hours,
-    extract_expire_at,
     extract_time_range,
     extract_version,
 )
@@ -148,17 +148,6 @@ class BaseGameAdapter(ABC):
         if not items:
             return []
 
-        # Layer 2: regex on primary text
-        primary_expiry = extract_expire_at(text, self.now)
-
-        # Layer 3: regex on related posts
-        related_expiry: datetime | None = None
-        if primary_expiry is None:
-            for extra in extra_expiry_texts:
-                related_expiry = extract_expire_at(extra, self.now)
-                if related_expiry is not None:
-                    break
-
         llm_res: LLMAnnouncement | None = None
         llm_checked = False
 
@@ -168,7 +157,40 @@ class BaseGameAdapter(ABC):
             if not code:
                 continue
 
-            expire_at = api_expiry or primary_expiry or related_expiry
+            # Layer 1 -> Layer 2 (primary text, per-code proximity) -> Layer 3 (related posts)
+            expire_at = api_expiry
+            if expire_at is None and text:
+                expire_at = extract_code_expire_at(
+                    text,
+                    self.now,
+                    code=code,
+                    require_code_context=False,
+                )
+
+            if expire_at is None and extra_expiry_texts:
+                # 3a: prefer related posts that explicitly mention this code
+                for extra in extra_expiry_texts:
+                    if code in extra.upper():
+                        expire_at = extract_code_expire_at(
+                            extra,
+                            self.now,
+                            code=code,
+                            require_code_context=False,
+                        )
+                        if expire_at is not None:
+                            break
+                # 3b: fallback to related posts with explicit redeem-code/livestream context
+                if expire_at is None:
+                    for extra in extra_expiry_texts:
+                        expire_at = extract_code_expire_at(
+                            extra,
+                            self.now,
+                            code=None,
+                            require_code_context=True,
+                        )
+                        if expire_at is not None:
+                            break
+
             final_reward = reward
 
             # Layer 4: optional LLM fallback

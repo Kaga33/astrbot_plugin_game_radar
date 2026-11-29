@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
-from datetime import timedelta
-from typing import Any
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import httpx
 
 from ..extractors import html_to_text, is_code_related, is_maintenance_title
 from ..http_client import request_json
 from ..models import MaintenanceInfo, RedeemCode
 from .base import BaseGameAdapter
+
+if TYPE_CHECKING:
+    from ..llm_parser import LLMParser
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +86,36 @@ class ZZZAdapter(BaseGameAdapter):
     game_id = "zzz"
     display_name = "绝区零"
 
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        llm: LLMParser | None,
+        now: datetime,
+    ) -> None:
+        super().__init__(client, llm, now)
+        self._miyoushe_news_cache: dict[int, list[dict[str, Any]]] = {}
+        self._sem = asyncio.Semaphore(3)
+
+    async def _get_miyoushe_news(self, news_type: int) -> list[dict[str, Any]]:
+        if news_type in self._miyoushe_news_cache:
+            return self._miyoushe_news_cache[news_type]
+        resp = await request_json(
+            self.client,
+            "GET",
+            MIYOUSHE_NEWS_URL,
+            params={"gids": "8", "page_size": "20", "type": str(news_type)},
+            headers=MIYOUSHE_HEADERS,
+        )
+        items = (resp.get("data") or {}).get("list") or [] if isinstance(resp, dict) else []
+        self._miyoushe_news_cache[news_type] = items
+        return items
+
     async def _collect_miyoushe_posts(self) -> list[dict[str, Any]]:
         """Collect recent CN official posts from userPost and painter getNewsList."""
         cutoff_ts = (self.now - timedelta(days=30)).timestamp()
         posts_by_id: dict[str, dict[str, Any]] = {}
+        ok_calls = 0
+        last_exc: Exception | None = None
 
         try:
             resp = await request_json(
@@ -93,6 +125,7 @@ class ZZZAdapter(BaseGameAdapter):
                 params={"uid": MIYOUSHE_OFFICIAL_UID, "size": "20"},
                 headers=MIYOUSHE_HEADERS,
             )
+            ok_calls += 1
             for item in (resp.get("data") or {}).get("list") or []:
                 post = item.get("post") or {}
                 pid = str(post.get("post_id", ""))
@@ -100,34 +133,85 @@ class ZZZAdapter(BaseGameAdapter):
                 if pid and (created == 0 or created >= cutoff_ts):
                     posts_by_id[pid] = post
         except Exception as exc:
+            last_exc = exc
             logger.warning("[zzz] 米游社官号动态获取失败：%s", exc)
 
         for news_type in (1, 2, 3):
             try:
-                resp = await request_json(
-                    self.client,
-                    "GET",
-                    MIYOUSHE_NEWS_URL,
-                    params={"gids": "8", "page_size": "20", "type": str(news_type)},
-                    headers=MIYOUSHE_HEADERS,
-                )
-                for item in (resp.get("data") or {}).get("list") or []:
+                items = await self._get_miyoushe_news(news_type)
+                ok_calls += 1
+                for item in items:
                     post = item.get("post") or {}
                     pid = str(post.get("post_id", ""))
                     created = float(post.get("created_at") or 0)
                     if pid and pid not in posts_by_id and (created == 0 or created >= cutoff_ts):
                         posts_by_id[pid] = post
             except Exception as exc:
+                last_exc = exc
                 logger.warning("[zzz] 米游社资讯 type=%d 获取失败：%s", news_type, exc)
+
+        if ok_calls == 0:
+            raise last_exc or RuntimeError("Miyoushe post list failed")
 
         return list(posts_by_id.values())
 
+    async def _fetch_miyoushe_post_detail(
+        self, p: dict[str, Any]
+    ) -> tuple[str, str, str, str, str | None]:
+        pid = str(p.get("post_id", ""))
+        subj = str(p.get("subject", ""))
+        raw_dump = json.dumps(p, ensure_ascii=False)
+        found_act_id = m.group(1) if (m := _ACT_ID_RE.search(raw_dump)) else None
+
+        async with self._sem:
+            try:
+                full_resp = await request_json(
+                    self.client,
+                    "GET",
+                    MIYOUSHE_POST_FULL_URL,
+                    params={"post_id": pid},
+                    headers=MIYOUSHE_HEADERS,
+                )
+                full_post = ((full_resp.get("data") or {}).get("post") or {}).get("post") or p
+                if found_act_id is None:
+                    full_raw = json.dumps(full_resp, ensure_ascii=False)
+                    if m := _ACT_ID_RE.search(full_raw):
+                        found_act_id = m.group(1)
+                text = _extract_post_text(full_post)
+            except Exception as exc:
+                logger.warning("[zzz] 获取米游社帖子 %s 详情失败：%s", pid, exc)
+                text = _extract_post_text(p)
+
+        return pid, subj, text, MIYOUSHE_POST_WEB_URL.format(pid=pid), found_act_id
+
+    async def _fetch_hoyolab_post_detail(self, p: dict[str, Any]) -> tuple[str, str, str]:
+        pid = str(p.get("post_id", ""))
+        subj = str(p.get("subject", ""))
+        async with self._sem:
+            try:
+                full_resp = await request_json(
+                    self.client,
+                    "GET",
+                    HOYOLAB_POST_FULL_URL,
+                    params={"post_id": pid},
+                    headers=HOYOLAB_HEADERS,
+                )
+                full_post = ((full_resp.get("data") or {}).get("post") or {}).get("post") or p
+                text = _extract_post_text(full_post)
+            except Exception as exc:
+                logger.warning("[zzz] 获取 HoYoLAB 帖子 %s 详情失败：%s", pid, exc)
+                text = _extract_post_text(p)
+        return pid, subj, text
+
     async def fetch_codes(self) -> list[RedeemCode]:
         codes_by_key: dict[str, RedeemCode] = {}
+        source_success = 0
+        last_exc: Exception | None = None
 
         # Source 1 (CN): Miyoushe posts + miyolive structured endpoint
         try:
             posts = await self._collect_miyoushe_posts()
+            source_success += 1
             candidates = [
                 p
                 for p in posts
@@ -138,36 +222,15 @@ class ZZZAdapter(BaseGameAdapter):
                 )
             ][:10]
 
+            detail_results = await asyncio.gather(
+                *(self._fetch_miyoushe_post_detail(p) for p in candidates)
+            )
             fetched_posts: list[tuple[str, str, str, str]] = []
             act_id: str | None = None
-
-            for p in candidates:
-                pid = str(p.get("post_id", ""))
-                subj = str(p.get("subject", ""))
-                raw_dump = json.dumps(p, ensure_ascii=False)
-                if act_id is None:
-                    if m := _ACT_ID_RE.search(raw_dump):
-                        act_id = m.group(1)
-
-                try:
-                    full_resp = await request_json(
-                        self.client,
-                        "GET",
-                        MIYOUSHE_POST_FULL_URL,
-                        params={"post_id": pid},
-                        headers=MIYOUSHE_HEADERS,
-                    )
-                    full_post = ((full_resp.get("data") or {}).get("post") or {}).get("post") or p
-                    full_raw = json.dumps(full_resp, ensure_ascii=False)
-                    if act_id is None:
-                        if m := _ACT_ID_RE.search(full_raw):
-                            act_id = m.group(1)
-                    text = _extract_post_text(full_post)
-                except Exception as exc:
-                    logger.warning("[zzz] 获取米游社帖子 %s 详情失败：%s", pid, exc)
-                    text = _extract_post_text(p)
-
-                fetched_posts.append((pid, subj, text, MIYOUSHE_POST_WEB_URL.format(pid=pid)))
+            for pid, subj, text, url, hit_act_id in detail_results:
+                if act_id is None and hit_act_id is not None:
+                    act_id = hit_act_id
+                fetched_posts.append((pid, subj, text, url))
 
             related_texts = [t for _, _, t, _ in fetched_posts if t]
 
@@ -229,49 +292,47 @@ class ZZZAdapter(BaseGameAdapter):
                 for item in parsed:
                     codes_by_key.setdefault(item.code, item)
         except Exception as exc:
+            last_exc = exc
             logger.warning("[zzz] 国服兑换码抓取失败：%s", exc)
 
         # Source 2 (Global): HoYoLAB news list
         try:
             cutoff_ts = (self.now - timedelta(days=30)).timestamp()
             gl_posts: dict[str, dict[str, Any]] = {}
+            gl_ok = 0
+            gl_exc: Exception | None = None
             for news_type in (1, 2, 3):
-                resp = await request_json(
-                    self.client,
-                    "GET",
-                    HOYOLAB_NEWS_URL,
-                    params={"gids": "8", "page_size": "20", "type": str(news_type)},
-                    headers=HOYOLAB_HEADERS,
-                )
-                for item in (resp.get("data") or {}).get("list") or []:
-                    post = item.get("post") or {}
-                    pid = str(post.get("post_id", ""))
-                    created = float(post.get("created_at") or 0)
-                    subj = str(post.get("subject", ""))
-                    if (
-                        pid
-                        and (created == 0 or created >= cutoff_ts)
-                        and (is_code_related(subj) or "福利" in subj)
-                    ):
-                        gl_posts[pid] = post
-
-            gl_fetched: list[tuple[str, str, str]] = []
-            for pid, p in list(gl_posts.items())[:6]:
-                subj = str(p.get("subject", ""))
                 try:
-                    full_resp = await request_json(
+                    resp = await request_json(
                         self.client,
                         "GET",
-                        HOYOLAB_POST_FULL_URL,
-                        params={"post_id": pid},
+                        HOYOLAB_NEWS_URL,
+                        params={"gids": "8", "page_size": "20", "type": str(news_type)},
                         headers=HOYOLAB_HEADERS,
                     )
-                    full_post = ((full_resp.get("data") or {}).get("post") or {}).get("post") or p
-                    text = _extract_post_text(full_post)
-                except Exception:
-                    text = _extract_post_text(p)
-                gl_fetched.append((pid, subj, text))
+                    gl_ok += 1
+                    for item in (resp.get("data") or {}).get("list") or []:
+                        post = item.get("post") or {}
+                        pid = str(post.get("post_id", ""))
+                        created = float(post.get("created_at") or 0)
+                        subj = str(post.get("subject", ""))
+                        if (
+                            pid
+                            and (created == 0 or created >= cutoff_ts)
+                            and (is_code_related(subj) or "福利" in subj)
+                        ):
+                            gl_posts[pid] = post
+                except Exception as exc:
+                    gl_exc = exc
+                    logger.warning("[zzz] HoYoLAB 资讯 type=%d 获取失败：%s", news_type, exc)
 
+            if gl_ok == 0:
+                raise gl_exc or RuntimeError("HoYoLAB news list failed")
+            source_success += 1
+
+            gl_fetched = await asyncio.gather(
+                *(self._fetch_hoyolab_post_detail(p) for p in list(gl_posts.values())[:6])
+            )
             gl_texts = [t for _, _, t in gl_fetched if t]
             for idx, (pid, subj, text) in enumerate(gl_fetched):
                 others = [t for j, t in enumerate(gl_texts) if j != idx]
@@ -285,9 +346,12 @@ class ZZZAdapter(BaseGameAdapter):
                 for item in parsed:
                     codes_by_key.setdefault(f"global:{item.code}", item)
         except Exception as exc:
+            last_exc = exc
             logger.warning("[zzz] HoYoLAB 国际服兑换码抓取失败：%s", exc)
 
-        # Deduplicate keeping cn & global entries cleanly if same code appears in both?
+        if source_success == 0:
+            raise RuntimeError(f"[zzz] 所有兑换码数据源均抓取失败：{last_exc}") from last_exc
+
         # Model key in merger is (game_id, CODE), so keep unique CODE (CN preferred).
         deduped: dict[str, RedeemCode] = {}
         for item in codes_by_key.values():
@@ -296,8 +360,9 @@ class ZZZAdapter(BaseGameAdapter):
         return list(deduped.values())
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
-        results: list[MaintenanceInfo] = []
-        seen_keys: set[str] = set()
+        results_by_key: dict[str, MaintenanceInfo] = {}
+        source_success = 0
+        last_exc: Exception | None = None
 
         # Source 1: In-game announcement API (primary)
         try:
@@ -307,6 +372,7 @@ class ZZZAdapter(BaseGameAdapter):
                 ANN_CONTENT_URL,
                 params=ANN_PARAMS,
             )
+            source_success += 1
             ann_list = (resp.get("data") or {}).get("list") or []
             for ann in ann_list:
                 title = html_to_text(str(ann.get("title", "")))
@@ -320,55 +386,72 @@ class ZZZAdapter(BaseGameAdapter):
                 )
                 if info is not None:
                     key = info.version or info.start_time.isoformat()
-                    if key not in seen_keys:
-                        seen_keys.add(key)
-                        results.append(info)
+                    results_by_key.setdefault(key, info)
         except Exception as exc:
+            last_exc = exc
             logger.warning("[zzz] 游戏内公告接口抓取维护信息失败：%s", exc)
 
-        # Source 2: Miyoushe type=1 official announcements (backup / newer preview)
+        # Source 2: Miyoushe type=1 official announcements (backup / newer preview / exact URL)
         try:
             cutoff_ts = (self.now - timedelta(days=60)).timestamp()
-            resp = await request_json(
-                self.client,
-                "GET",
-                MIYOUSHE_NEWS_URL,
-                params={"gids": "8", "page_size": "20", "type": "1"},
-                headers=MIYOUSHE_HEADERS,
-            )
-            count = 0
-            for item in (resp.get("data") or {}).get("list") or []:
+            items = await self._get_miyoushe_news(1)
+            source_success += 1
+            maint_posts: list[dict[str, Any]] = []
+            for item in items:
                 post = item.get("post") or {}
-                pid = str(post.get("post_id", ""))
                 subj = str(post.get("subject", ""))
                 created = float(post.get("created_at") or 0)
                 if created and created < cutoff_ts:
                     continue
                 if not _is_zzz_maintenance_title(subj):
                     continue
-                count += 1
-                if count > 3:
+                maint_posts.append(post)
+                if len(maint_posts) >= 3:
                     break
-                full_resp = await request_json(
-                    self.client,
-                    "GET",
-                    MIYOUSHE_POST_FULL_URL,
-                    params={"post_id": pid},
-                    headers=MIYOUSHE_HEADERS,
-                )
-                full_post = ((full_resp.get("data") or {}).get("post") or {}).get("post") or post
-                text = _extract_post_text(full_post)
+
+            details = await asyncio.gather(
+                *(self._fetch_miyoushe_post_detail(p) for p in maint_posts)
+            )
+            for _pid, subj, text, url, _ in details:
                 info = await self.build_maintenance_from_text(
                     title=subj,
                     text=text,
-                    source_url=MIYOUSHE_POST_WEB_URL.format(pid=pid),
+                    source_url=url,
                 )
-                if info is not None:
-                    key = info.version or info.start_time.isoformat()
-                    if key not in seen_keys:
-                        seen_keys.add(key)
-                        results.append(info)
+                if info is None:
+                    continue
+                key = info.version or info.start_time.isoformat()
+                match_key = key if key in results_by_key else next(
+                    (
+                        k
+                        for k, existing in results_by_key.items()
+                        if existing.start_time == info.start_time
+                        and not (
+                            info.version
+                            and existing.version
+                            and info.version != existing.version
+                        )
+                    ),
+                    None,
+                )
+                if match_key is not None:
+                    existing = results_by_key[match_key]
+                    updates: dict[str, Any] = {}
+                    if existing.source_url == ZZZ_OFFICIAL_SITE and info.source_url:
+                        updates["source_url"] = info.source_url
+                    if not existing.version and info.version:
+                        updates["version"] = info.version
+                    if not existing.compensation and info.compensation:
+                        updates["compensation"] = info.compensation
+                    if updates:
+                        results_by_key[match_key] = existing.model_copy(update=updates)
+                else:
+                    results_by_key[key] = info
         except Exception as exc:
+            last_exc = exc
             logger.warning("[zzz] 米游社公告抓取维护信息失败：%s", exc)
 
-        return results
+        if source_success == 0:
+            raise RuntimeError(f"[zzz] 所有维护公告数据源均抓取失败：{last_exc}") from last_exc
+
+        return list(results_by_key.values())

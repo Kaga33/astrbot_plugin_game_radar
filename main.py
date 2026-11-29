@@ -8,7 +8,7 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
 
-try:
+if __package__:
     from .src.llm_parser import LLMParser
     from .src.service import (
         DEFAULT_DATA_URL,
@@ -19,7 +19,7 @@ try:
         format_overview_message,
         resolve_game_id,
     )
-except ImportError:  # pragma: no cover - fallback when loaded directly as top-level module
+else:  # pragma: no cover - fallback when loaded directly as top-level module
     from src.llm_parser import LLMParser
     from src.service import (
         DEFAULT_DATA_URL,
@@ -30,6 +30,16 @@ except ImportError:  # pragma: no cover - fallback when loaded directly as top-l
         format_overview_message,
         resolve_game_id,
     )
+
+
+def _parse_int_config(raw: Any, default: int, *, min_value: int = 0) -> int:
+    if raw is None or isinstance(raw, bool):
+        return max(min_value, default)
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return max(min_value, default)
+    return max(min_value, value)
 
 
 class GameRadarPlugin(Star):
@@ -48,9 +58,11 @@ class GameRadarPlugin(Star):
         elif raw_mode == "remote":
             fetch_mode = "remote"
         data_url = str(self.config.get("data_url", DEFAULT_DATA_URL)).strip() or DEFAULT_DATA_URL
-        cache_ttl = int(self.config.get("cache_ttl_minutes", 15))
+        cache_ttl = _parse_int_config(self.config.get("cache_ttl_minutes", 15), 15, min_value=0)
         self.enable_push = bool(self.config.get("enable_push", False))
-        self.push_interval_minutes = max(5, int(self.config.get("push_interval_minutes", 30)))
+        self.push_interval_minutes = _parse_int_config(
+            self.config.get("push_interval_minutes", 30), 30, min_value=5
+        )
 
         raw_defaults = self.config.get("default_games", ["wuthering_waves", "zzz"])
         if isinstance(raw_defaults, list) and raw_defaults:
@@ -81,15 +93,15 @@ class GameRadarPlugin(Star):
                 self._ensure_push_task()
 
     def _build_llm_parser(self) -> LLMParser | None:
-        if bool(self.config.get("enable_llm_fallback", False)):
-            api_key = str(self.config.get("llm_api_key", "")).strip()
-            base_url = str(self.config.get("llm_base_url", "")).strip()
-            model = str(self.config.get("llm_model", "")).strip()
-            if api_key and base_url and model:
-                return LLMParser(api_key=api_key, base_url=base_url, model=model)
-            logger.warning("已开启 enable_llm_fallback 但 LLM 配置不完整，将回退到纯正则模式")
+        if not bool(self.config.get("enable_llm_fallback", False)):
             return None
-        return LLMParser.from_env()
+        api_key = str(self.config.get("llm_api_key", "")).strip()
+        base_url = str(self.config.get("llm_base_url", "")).strip()
+        model = str(self.config.get("llm_model", "")).strip()
+        if api_key and base_url and model:
+            return LLMParser(api_key=api_key, base_url=base_url, model=model)
+        logger.warning("已开启 enable_llm_fallback 但 LLM 配置不完整，将回退到纯正则模式")
+        return None
 
     def _ensure_push_task(self) -> None:
         if self.enable_push and (self._push_task is None or self._push_task.done()):

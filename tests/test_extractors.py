@@ -4,6 +4,7 @@ from datetime import datetime
 
 from src.config import CN_TZ
 from src.extractors import (
+    extract_code_expire_at,
     extract_codes,
     extract_compensation,
     extract_duration_hours,
@@ -101,3 +102,67 @@ def test_extract_expire_at_patterns_and_none() -> None:
 
     e4 = extract_expire_at("本直播福利码仅限前瞻期间领取。", ref)
     assert e4 is None
+
+
+def test_parse_24_hour_datetime_and_range() -> None:
+    ref = datetime(2026, 11, 28, 12, 0, tzinfo=CN_TZ)
+    dt = parse_cn_datetime("2026年12月5日 24:00", ref)
+    assert dt == datetime(2026, 12, 6, 0, 0, tzinfo=CN_TZ)
+
+    s, e = extract_time_range("维护时间：12月5日 20:00 - 24:00", ref)
+    assert s == datetime(2026, 12, 5, 20, 0, tzinfo=CN_TZ)
+    assert e == datetime(2026, 12, 6, 0, 0, tzinfo=CN_TZ)
+
+
+def test_extract_compensation_truncates_noise() -> None:
+    text = (
+        "【补偿说明】\n"
+        "补偿内容：菲林*300\n"
+        "补偿对象：2026/10/21 06:00前绳网等级≥4级的绳匠。\n"
+        "※领取时间截至3.3版本结束前，请绳匠注意。"
+    )
+    assert extract_compensation(text) == "菲林*300"
+
+
+def test_extract_codes_avoids_false_positives_and_keeps_alpha_codes() -> None:
+    text = """
+    活动兑换方式说明：前往 WEGAME 或 TAPTAP 以及 PLAYSTATION 端查看。
+    QR code: SCANMEPLS
+    本次礼包码如下：
+    WUTHERINGGIFT：星声×100
+    ZENLESSGIFT：菲林×60
+
+    【其他活动】
+    YOUTUBE 和 DISCORD 社区转发活动开启。
+    """
+    assert extract_codes(text) == [
+        ("WUTHERINGGIFT", "星声×100"),
+        ("ZENLESSGIFT", "菲林×60"),
+    ]
+
+
+def test_extract_code_expire_at_per_code_and_context_filter() -> None:
+    ref = datetime(2026, 11, 20, 20, 0, tzinfo=CN_TZ)
+    multi_batch = (
+        "第一批兑换码：\n"
+        "BATCH1CODE：星声×100\n"
+        "有效期至11月22日 23:59\n"
+        "【第二批活动】\n"
+        "第二批兑换码：\n"
+        "BATCH2CODE：星声×200\n"
+        "有效期至12月5日 23:59\n"
+    )
+    assert extract_code_expire_at(multi_batch, ref, code="BATCH1CODE") == datetime(
+        2026, 11, 22, 23, 59, tzinfo=CN_TZ
+    )
+    assert extract_code_expire_at(multi_batch, ref, code="BATCH2CODE") == datetime(
+        2026, 12, 5, 23, 59, tzinfo=CN_TZ
+    )
+
+    unrelated_post = "二创征集活动开启，投稿报名截止时间：12月15日 23:59。"
+    assert (
+        extract_code_expire_at(
+            unrelated_post, ref, code=None, require_code_context=True
+        )
+        is None
+    )

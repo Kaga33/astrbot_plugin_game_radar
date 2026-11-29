@@ -3,14 +3,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
+import httpx
+
 from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
-from .config import CN_TZ, now_cn
+from .config import CN_TZ, atomic_write_text, now_cn
 from .http_client import build_client, request_json
 from .llm_parser import LLMParser
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
@@ -21,6 +24,22 @@ logger = logging.getLogger(__name__)
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"
 )
+DEFAULT_FALLBACK_DATA_URL = (
+    "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@main/data/latest.json"
+)
+REMOTE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+REMOTE_FAIL_COOLDOWN = timedelta(minutes=10)
+FALLBACK_FAIL_COOLDOWN = timedelta(minutes=2)
+PUSH_KEY_RETENTION = timedelta(days=60)
+
+
+def _parse_data_urls(raw: str) -> list[str]:
+    urls = [part.strip() for part in re.split(r"[\s,]+", raw or "") if part.strip()]
+    if not urls:
+        urls = [DEFAULT_DATA_URL]
+    if urls == [DEFAULT_DATA_URL]:
+        urls.append(DEFAULT_FALLBACK_DATA_URL)
+    return urls
 
 GAME_ALIASES: dict[str, str] = {
     "鸣潮": "wuthering_waves",
@@ -81,6 +100,7 @@ class RadarService:
         self.manual_path = self.data_dir / "manual_override.json"
         self.fetch_mode = fetch_mode
         self.data_url = data_url.strip() or DEFAULT_DATA_URL
+        self.data_urls = _parse_data_urls(self.data_url)
         self.cache_ttl = timedelta(minutes=max(0, cache_ttl_minutes))
         self.llm_parser = llm_parser
         self.bundled_latest_path = bundled_latest_path
@@ -88,6 +108,9 @@ class RadarService:
         self._lock = asyncio.Lock()
         self._memory_data: RadarData | None = None
         self._memory_fetched_at: datetime | None = None
+        self._remote_failed_at: datetime | None = None
+        self._fallback_served_at: datetime | None = None
+        self._fallback_source: str | None = None
 
     def _load_manual_safe(self) -> ManualOverride:
         if not self.manual_path.exists():
@@ -121,9 +144,29 @@ class RadarService:
             logger.warning("写入缓存 %s 失败：%s", self.cache_path, exc)
 
     async def _fetch_remote(self, now: datetime) -> RadarData:
+        last_exc: Exception | None = None
+        remote_data: RadarData | None = None
         async with build_client() as client:
-            raw = await request_json(client, "GET", self.data_url, timeout=10.0)
-        remote_data = RadarData.model_validate(raw)
+            for url in self.data_urls:
+                try:
+                    raw = await request_json(
+                        client,
+                        "GET",
+                        url,
+                        max_retries=0,
+                        timeout=REMOTE_TIMEOUT,
+                    )
+                    remote_data = RadarData.model_validate(raw)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    logger.debug("远程地址 %s 拉取失败：%s", url, exc)
+
+        if remote_data is None:
+            assert last_exc is not None
+            raise last_exc
+
+        self._remote_failed_at = None
         return merge(
             history=remote_data,
             scraped={},
@@ -184,19 +227,56 @@ class RadarService:
                 self._memory_data = refreshed
                 return refreshed, "cache"
 
+            if (
+                not force_refresh
+                and self._fallback_served_at is not None
+                and (now - self._fallback_served_at) < FALLBACK_FAIL_COOLDOWN
+            ):
+                if existing is not None:
+                    fallback = merge(
+                        history=existing,
+                        scraped={},
+                        manual=self._load_manual_safe(),
+                        adapters=adapters,
+                        now=now,
+                    )
+                    return fallback, "stale"
+                if self.bundled_latest_path and self.bundled_latest_path.exists():
+                    bundled = load_history(self.bundled_latest_path)
+                    if bundled is not None:
+                        fallback = merge(
+                            history=bundled,
+                            scraped={},
+                            manual=self._load_manual_safe(),
+                            adapters=adapters,
+                            now=now,
+                        )
+                        return fallback, "bundled"
+
             last_exc: Exception | None = None
-            if self.fetch_mode in {"remote", "auto"}:
+            skip_remote = (
+                not force_refresh
+                and self.fetch_mode == "auto"
+                and self._remote_failed_at is not None
+                and (now - self._remote_failed_at) < REMOTE_FAIL_COOLDOWN
+            )
+            if self.fetch_mode in {"remote", "auto"} and not skip_remote:
                 try:
                     data = await self._fetch_remote(now)
+                    self._fallback_served_at = None
+                    self._fallback_source = None
                     self._save_cache(data, now)
                     return data, "remote"
                 except Exception as exc:
                     last_exc = exc
+                    self._remote_failed_at = now
                     logger.warning("远程拉取 latest.json 失败：%s", exc)
 
             if self.fetch_mode in {"direct", "auto"}:
                 try:
                     data = await self._fetch_direct(existing, now)
+                    self._fallback_served_at = None
+                    self._fallback_source = None
                     self._save_cache(data, now)
                     return data, "direct"
                 except Exception as exc:
@@ -204,6 +284,8 @@ class RadarService:
                     logger.warning("直连抓取失败：%s", exc)
 
             if existing is not None:
+                self._fallback_served_at = now
+                self._fallback_source = "stale"
                 fallback = merge(
                     history=existing,
                     scraped={},
@@ -216,6 +298,8 @@ class RadarService:
             if self.bundled_latest_path and self.bundled_latest_path.exists():
                 bundled = load_history(self.bundled_latest_path)
                 if bundled is not None:
+                    self._fallback_served_at = now
+                    self._fallback_source = "bundled"
                     fallback = merge(
                         history=bundled,
                         scraped={},
@@ -335,6 +419,7 @@ class SubscriptionStore:
         self.targets: dict[str, list[str]] = {}
         self.pushed_codes: set[str] = set()
         self.pushed_maintenance: set[str] = set()
+        self.pushed_last_seen: dict[str, str] = {}
         self._load()
 
     def _load(self) -> None:
@@ -355,6 +440,11 @@ class SubscriptionStore:
                 self.pushed_maintenance = {
                     str(x) for x in (raw.get("pushed_maintenance") or [])
                 }
+                last_seen = raw.get("pushed_last_seen") or {}
+                if isinstance(last_seen, dict):
+                    self.pushed_last_seen = {
+                        str(k): str(v) for k, v in last_seen.items()
+                    }
         except (OSError, ValueError) as exc:
             logger.warning("读取订阅文件 %s 失败，将使用空状态：%s", self.path, exc)
 
@@ -365,10 +455,10 @@ class SubscriptionStore:
             "targets": self.targets,
             "pushed_codes": sorted(self.pushed_codes),
             "pushed_maintenance": sorted(self.pushed_maintenance),
+            "pushed_last_seen": dict(sorted(self.pushed_last_seen.items())),
         }
         rendered = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-        with open(self.path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(rendered)
+        atomic_write_text(self.path, rendered)
 
     def subscribe(self, umo: str, game_ids: Sequence[str]) -> list[str]:
         existing = list(self.targets.get(umo, []))
@@ -398,23 +488,70 @@ class SubscriptionStore:
     def list_targets(self) -> dict[str, list[str]]:
         return {k: list(v) for k, v in self.targets.items()}
 
+    def _prune_pushed_keys(self, known_keys: set[str], ref_now: datetime) -> bool:
+        changed = False
+        all_tracked = self.pushed_codes | self.pushed_maintenance
+        now_iso = ref_now.isoformat()
+
+        for key in all_tracked:
+            if key in known_keys:
+                if self.pushed_last_seen.get(key) != now_iso:
+                    self.pushed_last_seen[key] = now_iso
+                    changed = True
+            elif key not in self.pushed_last_seen:
+                self.pushed_last_seen[key] = now_iso
+                changed = True
+
+        for store_set in (self.pushed_codes, self.pushed_maintenance):
+            for key in list(store_set):
+                if key in known_keys:
+                    continue
+                ts_raw = self.pushed_last_seen.get(key)
+                if not ts_raw:
+                    continue
+                try:
+                    seen_dt = datetime.fromisoformat(ts_raw)
+                    if seen_dt.tzinfo is None:
+                        seen_dt = seen_dt.replace(tzinfo=CN_TZ)
+                except ValueError:
+                    seen_dt = ref_now
+                    self.pushed_last_seen[key] = now_iso
+                if (ref_now - seen_dt) > PUSH_KEY_RETENTION:
+                    store_set.discard(key)
+                    self.pushed_last_seen.pop(key, None)
+                    changed = True
+
+        remaining = self.pushed_codes | self.pushed_maintenance
+        for key in list(self.pushed_last_seen):
+            if key not in remaining:
+                self.pushed_last_seen.pop(key, None)
+                changed = True
+        return changed
+
     def compute_push_notifications(self, data: RadarData) -> dict[str, str]:
         """Determine unseen active codes & upcoming/ongoing maintenance to push."""
         active_code_keys: dict[str, tuple[str, RedeemCode]] = {}
         active_maint_keys: dict[str, tuple[str, MaintenanceInfo]] = {}
+        known_keys: set[str] = set()
 
         for gid, gdata in data.games.items():
             for c in gdata.codes:
+                c_key = f"{gid}:{c.code}"
+                known_keys.add(c_key)
                 if c.status == "active":
-                    active_code_keys[f"{gid}:{c.code}"] = (gid, c)
+                    active_code_keys[c_key] = (gid, c)
             for m in gdata.maintenance:
+                m_key = f"{gid}:{m.start_time.isoformat()}:{m.status}"
+                known_keys.add(m_key)
+                if m.version:
+                    known_keys.add(f"{gid}:{m.version}:{m.status}")
                 if m.status in {"upcoming", "ongoing"}:
-                    m_key = f"{gid}:{m.version or m.start_time.isoformat()}:{m.status}"
                     active_maint_keys[m_key] = (gid, m)
 
         if not self.initialized:
             self.pushed_codes.update(active_code_keys.keys())
             self.pushed_maintenance.update(active_maint_keys.keys())
+            self._prune_pushed_keys(known_keys, data.generated_at)
             self.initialized = True
             self._save()
             return {}
@@ -426,10 +563,18 @@ class SubscriptionStore:
 
         new_maint_by_game: dict[str, list[MaintenanceInfo]] = {}
         for key, (gid, maint_obj) in active_maint_keys.items():
-            if key not in self.pushed_maintenance:
+            legacy_key = (
+                f"{gid}:{maint_obj.version}:{maint_obj.status}" if maint_obj.version else None
+            )
+            already_pushed = (key in self.pushed_maintenance) or (
+                legacy_key is not None and legacy_key in self.pushed_maintenance
+            )
+            if not already_pushed:
                 new_maint_by_game.setdefault(gid, []).append(maint_obj)
 
         if not new_codes_by_game and not new_maint_by_game:
+            if self._prune_pushed_keys(known_keys, data.generated_at):
+                self._save()
             return {}
 
         notifications: dict[str, str] = {}
@@ -455,5 +600,6 @@ class SubscriptionStore:
 
         self.pushed_codes.update(active_code_keys.keys())
         self.pushed_maintenance.update(active_maint_keys.keys())
+        self._prune_pushed_keys(known_keys, data.generated_at)
         self._save()
         return notifications

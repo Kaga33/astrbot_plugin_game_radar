@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from src.adapters.base import BaseGameAdapter
 from src.config import CN_TZ
-from src.merger import ScrapeResult, merge
+from src.merger import ScrapeResult, dump_json, merge
 from src.models import (
     GameData,
     MaintenanceInfo,
@@ -193,3 +194,63 @@ def test_maintenance_status_boundaries_and_stable_timestamps() -> None:
     m3 = out3.games["wuthering_waves"].maintenance[0]
     m4 = out4.games["wuthering_waves"].maintenance[0]
     assert m4.updated_at == m3.updated_at
+
+
+def test_maintenance_dedup_when_version_added_later(tmp_path: Path) -> None:
+    t0 = datetime(2026, 12, 1, 6, 0, tzinfo=CN_TZ)
+    t_now = datetime(2026, 11, 28, 20, 0, tzinfo=CN_TZ)
+
+    history = RadarData(
+        generated_at=t_now,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        version=None,
+                        title="停服维护预告",
+                        start_time=t0,
+                        end_time=t0 + timedelta(hours=5),
+                        status="upcoming",
+                        source_url="https://zzz.mihoyo.com/",
+                        updated_at=t_now,
+                    )
+                ],
+            )
+        },
+    )
+    scraped = {
+        "zzz": ScrapeResult(
+            codes=[],
+            maintenance=[
+                MaintenanceInfo(
+                    game_id="zzz",
+                    version="3.4",
+                    title="3.4版本更新公告",
+                    start_time=t0,
+                    end_time=t0 + timedelta(hours=5),
+                    compensation="菲林×300",
+                    status="upcoming",
+                    source_url="https://www.miyoushe.com/zzz/article/123",
+                    updated_at=t_now + timedelta(hours=1),
+                )
+            ],
+        )
+    }
+    out = merge(
+        history=history,
+        scraped=scraped,
+        manual=ManualOverride(),
+        adapters=ADAPTERS,
+        now=t_now + timedelta(hours=1),
+    )
+    maint_list = out.games["zzz"].maintenance
+    assert len(maint_list) == 1
+    assert maint_list[0].version == "3.4"
+    assert maint_list[0].compensation == "菲林×300"
+
+    target = tmp_path / "latest.json"
+    assert dump_json(out, target) is True
+    assert list(tmp_path.glob("*.tmp")) == []

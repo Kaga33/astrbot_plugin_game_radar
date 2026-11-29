@@ -13,7 +13,7 @@
 4. **数据安全与幂等**：
    - 严禁向 `data/latest.json` 写入编造或测试假数据；本地手工补录请使用 `data/manual_override.json`。
    - 严禁破坏 `README.md` 中的 `<!-- RADAR_START -->` 与 `<!-- RADAR_END -->` 占位符；内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交。
-5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余游戏与主流程退出码。
+5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余数据源及游戏；仅当某款游戏的**全部**数据源均失败时抛出异常，以便上层识别失败并触发回退。
 6. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
 
 ## 2. 新增游戏适配器
@@ -21,7 +21,7 @@
 1. 在 `src/adapters/` 下新建单个 `.py` 文件，继承 `BaseGameAdapter` 并设置类属性 `game_id` 与 `display_name`，实现 `fetch_codes()` 与 `fetch_maintenance()`（`discover_adapters()` 会自动扫描 `src.adapters.*` 注册，**无需修改 `src/main.py`**）。
 2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`。
 3. 可在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称（`game_id` 与 `display_name` 本身已支持自动匹配）。
-4. 在 `tests/fixtures/` 添加脱敏模拟响应，并在 `tests/test_adapters.py` 中使用 `respx` 覆盖正常解析与部分源失败容错测试。
+4. 在 `tests/fixtures/` 添加脱敏模拟响应，并在 `tests/test_adapters.py` 中使用 `respx` 覆盖正常解析、部分源失败容错及全源失败抛异常测试。
 
 ## 3. Windows 与运行环境约定
 

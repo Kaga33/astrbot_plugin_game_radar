@@ -9,8 +9,8 @@
 在 `src/adapters/` 目录下新建 `<game_id>.py`（例如 `genshin.py`），继承 `BaseGameAdapter` 并定义类属性 `game_id` 与 `display_name`：
 
 ```python
-from src.adapters.base import BaseGameAdapter
-from src.models import MaintenanceInfo, RedeemCode
+from .base import BaseGameAdapter
+from ..models import MaintenanceInfo, RedeemCode
 
 
 class GenshinAdapter(BaseGameAdapter):
@@ -31,8 +31,8 @@ class GenshinAdapter(BaseGameAdapter):
 ### 2. 数据源与安全规范
 
 - **只使用公开、免登录的官方/社区 JSON 接口**，禁止硬编码任何私有 Cookie、Token 或绕过验证码/风控逻辑。
-- **多个来源各自捕获异常**：单个数据源失败时记录 `logger.warning(...)` 并继续尝试其他来源，不要让单个接口阻断整款游戏。
-- **时间统一东八区 (`+08:00`)**：建议使用 `src/config.py` 中的 `CN_TZ` 与 `src/extractors.py` 的解析函数。
+- **多个来源各自捕获异常**：单个数据源失败时记录 `logger.warning(...)` 并继续尝试其他来源，不要让单个接口阻断整款游戏；**但若该游戏的全部数据源均失败，请抛出异常**，以便上层识别失败并触发 `stale` / `bundled` 兜底回退。
+- **时间统一东八区 (`+08:00`)**：建议使用相对导入（如 `from ..config import CN_TZ` 与 `from ..extractors import ...`），严禁在 `src/` 内使用 `from src.xxx`。
 - **优先使用父类辅助方法**：
   - `self.build_codes_from_text(...)` 内置 4 层兑换码有效期确认链（接口结构化字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）。
   - `self.build_maintenance_from_text(...)` 内置正则 + 可选 LLM 补全 + 预计时长/默认 5 小时推算。

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from .adapters.base import BaseGameAdapter, compute_maintenance_status
 from .config import (
+    atomic_write_text,
     get_code_ttl_days,
     get_default_maintenance_hours,
     get_expired_retention_days,
@@ -66,8 +67,7 @@ def dump_json(data: RadarData, path: Path) -> bool:
                 return False
         except OSError:
             pass
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(rendered)
+    atomic_write_text(path, rendered)
     return True
 
 
@@ -75,6 +75,28 @@ def _maint_key(item: MaintenanceInfo) -> str:
     if item.version:
         return f"ver:{item.version}"
     return f"start:{item.start_time.isoformat()}"
+
+
+def _find_matching_maint_key(
+    maint_map: dict[str, MaintenanceInfo],
+    version: str | None,
+    start_time: datetime,
+) -> str | None:
+    if version:
+        ver_key = f"ver:{version}"
+        if ver_key in maint_map:
+            return ver_key
+    start_key = f"start:{start_time.isoformat()}"
+    if start_key in maint_map:
+        existing = maint_map[start_key]
+        if not (version and existing.version and version != existing.version):
+            return start_key
+    for k, existing in maint_map.items():
+        if existing.start_time == start_time and not (
+            version and existing.version and version != existing.version
+        ):
+            return k
+    return None
 
 
 def _merge_code(existing: RedeemCode | None, incoming: RedeemCode) -> RedeemCode:
@@ -234,13 +256,23 @@ def merge(
         maint_map: dict[str, MaintenanceInfo] = dict(hist_maint_map)
         if scrape_res is not None and scrape_res.maintenance is not None:
             for m_item in scrape_res.maintenance:
-                k = _maint_key(m_item)
-                maint_map[k] = _merge_maintenance(maint_map.get(k), m_item)
+                matched_k = _find_matching_maint_key(
+                    maint_map, m_item.version, m_item.start_time
+                )
+                existing_m = maint_map.pop(matched_k) if matched_k is not None else None
+                merged_m = _merge_maintenance(existing_m, m_item)
+                maint_map[_maint_key(merged_m)] = merged_m
 
         manual_maint_forced_status: dict[str, str] = {}
         for mm in manual_maint_by_game.get(gid, []):
-            tmp_key = f"ver:{mm.version}" if mm.version else f"start:{mm.start_time.isoformat()}"
-            prev_m = maint_map.get(tmp_key)
+            matched_k = _find_matching_maint_key(maint_map, mm.version, mm.start_time)
+            prev_m = maint_map.pop(matched_k) if matched_k is not None else None
+            final_version = mm.version or (prev_m.version if prev_m else None)
+            tmp_key = (
+                f"ver:{final_version}"
+                if final_version
+                else f"start:{mm.start_time.isoformat()}"
+            )
             if mm.status is not None:
                 manual_maint_forced_status[tmp_key] = mm.status
             end_time = (
@@ -258,7 +290,7 @@ def merge(
                 end_est = True
             maint_map[tmp_key] = MaintenanceInfo(
                 game_id=gid,
-                version=mm.version or (prev_m.version if prev_m else None),
+                version=final_version,
                 title=mm.title,
                 start_time=mm.start_time,
                 end_time=end_time,

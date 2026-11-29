@@ -192,3 +192,80 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
 
     await plugin.terminate()
     assert plugin._push_task is None
+
+
+async def test_astrbot_plugin_llm_toggle_bad_int_config_and_push_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "plugin_data2"
+    sent_messages = _install_astrbot_stubs(monkeypatch, data_dir)
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import AstrBotConfig
+    from astrbot.api.event import AstrMessageEvent
+    from astrbot.api.star import Context
+
+    # Even if host env sets LLM vars, enable_llm_fallback=False must keep llm_parser=None
+    monkeypatch.setenv("LLM_API_KEY", "host-secret-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.example.com/v1")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+
+    cfg = AstrBotConfig(
+        {
+            "fetch_mode": "remote",
+            "data_url": DEFAULT_DATA_URL,
+            "cache_ttl_minutes": "not_an_int",
+            "enable_push": False,
+            "push_interval_minutes": "bad",
+            "enable_llm_fallback": False,
+        }
+    )
+    plugin = plugin_mod.GameRadarPlugin(Context(), cfg)
+    assert plugin.service.llm_parser is None
+    assert plugin.service.cache_ttl == timedelta(minutes=15)
+    assert plugin.push_interval_minutes == 30
+
+    # Subscribe and test real _push_once path
+    ev = AstrMessageEvent("qq:group:88888")
+    await _collect(plugin.radar_sub(ev, "zzz"))
+
+    now = now_cn()
+    payload1 = RadarData(
+        generated_at=now,
+        games={"zzz": GameData(name="绝区零", codes=[], maintenance=[])},
+    ).model_dump(mode="json")
+    payload2 = RadarData(
+        generated_at=now + timedelta(minutes=5),
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="PUSHNEW99",
+                        game_id="zzz",
+                        server="cn",
+                        rewards="菲林×300",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+    ).model_dump(mode="json")
+
+    with respx.mock() as mock:
+        route = mock.get(DEFAULT_DATA_URL).mock(
+            side_effect=[
+                httpx.Response(200, json=payload1),
+                httpx.Response(200, json=payload2),
+            ]
+        )
+        assert await plugin._push_once() == 0
+        assert await plugin._push_once() == 1
+        assert route.call_count == 2
+
+    assert len(sent_messages) == 1
+    assert sent_messages[0][0] == "qq:group:88888"
+    assert "PUSHNEW99" in sent_messages[0][1]

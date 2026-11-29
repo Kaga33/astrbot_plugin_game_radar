@@ -12,6 +12,7 @@ from src.config import CN_TZ, now_cn
 from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
 from src.service import (
     DEFAULT_DATA_URL,
+    DEFAULT_FALLBACK_DATA_URL,
     RadarService,
     SubscriptionStore,
     format_codes_message,
@@ -114,6 +115,9 @@ async def test_radar_service_auto_fallbacks_to_direct(tmp_path: Path) -> None:
 
     with respx.mock() as mock:
         mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(500, text="gh down"))
+        mock.get(DEFAULT_FALLBACK_DATA_URL).mock(
+            return_value=httpx.Response(500, text="jsdelivr down")
+        )
         mock.get(
             "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/ArticleMenu.json"
         ).mock(return_value=httpx.Response(200, json=menu))
@@ -277,3 +281,196 @@ def test_chat_formatters() -> None:
     assert "数据源：remote" in overview
     assert "鸣潮" in overview
     assert "绝区零" in overview
+
+
+async def test_radar_service_mirror_fallback_and_negative_cache(tmp_path: Path) -> None:
+    now = now_cn()
+    mirror_payload = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="MIRROR888",
+                        game_id="zzz",
+                        server="cn",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            ),
+        },
+    ).model_dump(mode="json")
+
+    # 1. Raw fails -> jsDelivr mirror succeeds
+    service = RadarService(data_dir=tmp_path / "m1", fetch_mode="remote", cache_ttl_minutes=0)
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(500))
+        mock.get(DEFAULT_FALLBACK_DATA_URL).mock(
+            return_value=httpx.Response(200, json=mirror_payload)
+        )
+        data, source = await service.get_data()
+
+    assert source == "remote"
+    assert [c.code for c in data.games["zzz"].codes] == ["MIRROR888"]
+
+    # 2. direct all sources fail -> bundled fallback, negative cache, force_refresh bypass
+    bundled_path = tmp_path / "bundled.json"
+    bundled_path.write_text(json.dumps(mirror_payload), encoding="utf-8")
+    svc2 = RadarService(
+        data_dir=tmp_path / "m2",
+        fetch_mode="direct",
+        cache_ttl_minutes=0,
+        bundled_latest_path=bundled_path,
+    )
+    with respx.mock() as mock:
+        ww_menu = mock.get(
+            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/ArticleMenu.json"
+        ).mock(return_value=httpx.Response(500))
+        mock.post("https://api.kurobbs.com/forum/list").mock(return_value=httpx.Response(500))
+        mock.get(
+            "https://announcement-api.mihoyo.com/common/nap_cn/announcement/api/getAnnContent"
+        ).mock(return_value=httpx.Response(500))
+        mock.get("https://bbs-api.miyoushe.com/post/wapi/userPost").mock(
+            return_value=httpx.Response(500)
+        )
+        mock.get("https://bbs-api.miyoushe.com/painter/wapi/getNewsList").mock(
+            return_value=httpx.Response(500)
+        )
+        mock.get("https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList").mock(
+            return_value=httpx.Response(500)
+        )
+
+        d1, s1 = await svc2.get_data()
+        assert s1 == "bundled"
+        assert [c.code for c in d1.games["zzz"].codes] == ["MIRROR888"]
+        calls_after_first = ww_menu.call_count
+
+        # Second non-forced call uses negative cache without re-hitting upstream
+        d2, s2 = await svc2.get_data()
+        assert s2 == "bundled"
+        assert ww_menu.call_count == calls_after_first
+
+        # force_refresh bypasses negative cache
+        await svc2.get_data(force_refresh=True)
+        assert ww_menu.call_count > calls_after_first
+
+
+async def test_radar_service_auto_skips_remote_during_cooldown(tmp_path: Path) -> None:
+    menu = json.loads((FIXTURES / "ww_article_menu.json").read_text(encoding="utf-8"))
+    maint_art = json.loads((FIXTURES / "ww_maint_article.json").read_text(encoding="utf-8"))
+    code_art = json.loads((FIXTURES / "ww_code_article.json").read_text(encoding="utf-8"))
+    zzz_ann = json.loads((FIXTURES / "zzz_ann_content.json").read_text(encoding="utf-8"))
+
+    service = RadarService(data_dir=tmp_path, fetch_mode="auto", cache_ttl_minutes=0)
+    with respx.mock() as mock:
+        raw_route = mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(500))
+        mirror_route = mock.get(DEFAULT_FALLBACK_DATA_URL).mock(return_value=httpx.Response(500))
+        mock.get(
+            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/ArticleMenu.json"
+        ).mock(return_value=httpx.Response(200, json=menu))
+        mock.get(
+            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/article/5723.json"
+        ).mock(return_value=httpx.Response(200, json=maint_art))
+        mock.get(
+            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/article/5730.json"
+        ).mock(return_value=httpx.Response(200, json=code_art))
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+        mock.get(
+            "https://announcement-api.mihoyo.com/common/nap_cn/announcement/api/getAnnContent"
+        ).mock(return_value=httpx.Response(200, json=zzz_ann))
+        mock.get("https://bbs-api.miyoushe.com/post/wapi/userPost").mock(
+            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
+        )
+        mock.get("https://bbs-api.miyoushe.com/painter/wapi/getNewsList").mock(
+            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
+        )
+        mock.get("https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList").mock(
+            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
+        )
+
+        _, s1 = await service.get_data()
+        _, s2 = await service.get_data()
+
+    assert s1 == "direct"
+    assert s2 == "direct"
+    assert raw_route.call_count == 1
+    assert mirror_route.call_count == 1
+
+
+def test_subscription_store_maint_dedup_across_version_and_key_pruning(tmp_path: Path) -> None:
+    t0 = datetime(2026, 10, 1, 10, 0, tzinfo=CN_TZ)
+    maint_start = datetime(2026, 10, 5, 6, 0, tzinfo=CN_TZ)
+    store = SubscriptionStore(tmp_path)
+    store.subscribe("qq:group:1", ["zzz"])
+
+    # Baseline with a code and a versionless maintenance
+    d0 = RadarData(
+        generated_at=t0,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="STALECODE",
+                        game_id="zzz",
+                        server="cn",
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    )
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        version=None,
+                        title="维护预告",
+                        start_time=maint_start,
+                        end_time=maint_start + timedelta(hours=5),
+                        status="upcoming",
+                        updated_at=t0,
+                    )
+                ],
+            )
+        },
+    )
+    assert store.compute_push_notifications(d0) == {}
+
+    # Same maintenance later gains version="3.4" -> must NOT push again
+    d1 = RadarData(
+        generated_at=t0 + timedelta(hours=2),
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        version="3.4",
+                        title="3.4维护",
+                        start_time=maint_start,
+                        end_time=maint_start + timedelta(hours=5),
+                        status="upcoming",
+                        updated_at=t0 + timedelta(hours=2),
+                    )
+                ],
+            )
+        },
+    )
+    assert store.compute_push_notifications(d1) == {}
+    # STALECODE is still within 60-day retention grace period
+    assert "zzz:STALECODE" in store.pushed_codes
+
+    # 70 days later -> absent keys older than 60 days are pruned
+    d2 = RadarData(
+        generated_at=t0 + timedelta(days=70),
+        games={"zzz": GameData(name="绝区零", codes=[], maintenance=[])},
+    )
+    assert store.compute_push_notifications(d2) == {}
+    assert "zzz:STALECODE" not in store.pushed_codes

@@ -65,9 +65,15 @@ _VERSION_RE = re.compile(r"(?:(?<!\d)(\d+\.\d+)\s*版本|版本\s*(\d+\.\d+)(?!\
 _COMPENSATION_RE = re.compile(
     r"(?:停服|更新)?(?:维护)?补偿(?:内容|说明)?\s*[：:]\s*([^\n]+(?:\n(?![\n【■◆●✦])[^\n]+){0,3})"
 )
+_COMPENSATION_STOP_RE = re.compile(
+    r"(?:补偿对象|领取时间|领取方式|领取条件|发放时间|发放范围|※)"
+)
 
 # Redeem code extraction
-_CODE_KEYWORD_RE = re.compile(r"(?:兑换码|礼包码|激活码|福利码|兑奖码|兑换|code)", re.IGNORECASE)
+_CODE_KEYWORD_RE = re.compile(
+    r"(?:兑换码|礼包码|激活码|福利码|兑奖码|前瞻码|直播码|redeem\s*codes?|gift\s*codes?)",
+    re.IGNORECASE,
+)
 _CODE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z0-9]{6,20}(?![A-Za-z0-9])")
 _CODE_REWARD_AFTER_RE = re.compile(r"^\s*[：:—\-|]?\s*(.+)$")
 _CODE_BLACKLIST = {
@@ -101,7 +107,53 @@ _CODE_BLACKLIST = {
     "SPECIAL",
     "PROGRAM",
     "REDEEM",
+    "WEGAME",
+    "TAPTAP",
+    "PLAYSTATION",
+    "XBOX",
+    "STEAM",
+    "EPICGAMES",
+    "NINTENDO",
+    "SWITCH",
+    "YOUTUBE",
+    "TWITTER",
+    "DISCORD",
+    "FACEBOOK",
+    "INSTAGRAM",
+    "TIKTOK",
+    "WEIBO",
+    "WECHAT",
+    "DOUYIN",
+    "REDDIT",
+    "WINDOWS",
+    "IPHONE",
+    "IPAD",
+    "MOBILE",
+    "CHROME",
+    "SAFARI",
+    "GOOGLE",
+    "APPLE",
+    "EMAIL",
+    "SUPPORT",
+    "NOTICE",
+    "SYSTEM",
+    "EVENTS",
+    "REWARD",
+    "REWARDS",
+    "DETAIL",
+    "DETAILS",
+    "PREVIEW",
+    "LIVESTREAM",
+    "STREAM",
 }
+
+# Expiry extraction patterns
+_EXPIRE_CODE_CONTEXT_RE = re.compile(
+    r"(?:兑换码|礼包码|激活码|福利码|兑奖码|前瞻|特别节目|直播)"
+)
+_EXPIRE_NON_CODE_RE = re.compile(
+    r"(?:报名|征集|投稿|问卷|抽奖|投票|招募|测试资格|预约)"
+)
 
 # Expiry extraction patterns
 _DATE_OR_DT_EXPR = (
@@ -139,6 +191,8 @@ def html_to_text(raw: str) -> str:
 
 
 def _apply_period(hour: int, period: str | None) -> int:
+    if hour == 24:
+        return 24
     if period in {"下午", "晚上", "晚间"} and hour < 12:
         return hour + 12
     if period == "中午" and 1 <= hour <= 11:
@@ -148,15 +202,28 @@ def _apply_period(hour: int, period: str | None) -> int:
     return hour
 
 
+def _build_cn_datetime(
+    year: int, month: int, day: int, hour: int, minute: int, second: int
+) -> datetime | None:
+    if hour == 24 and minute == 0 and second == 0:
+        try:
+            return datetime(year, month, day, 0, 0, 0, tzinfo=CN_TZ) + timedelta(days=1)
+        except ValueError:
+            return None
+    try:
+        return datetime(year, month, day, hour, minute, second, tzinfo=CN_TZ)
+    except ValueError:
+        return None
+
+
 def _pick_closest_year(
     month: int, day: int, hour: int, minute: int, second: int, ref: datetime
 ) -> datetime | None:
     candidates: list[datetime] = []
     for yr in (ref.year - 1, ref.year, ref.year + 1):
-        try:
-            candidates.append(datetime(yr, month, day, hour, minute, second, tzinfo=CN_TZ))
-        except ValueError:
-            continue
+        dt = _build_cn_datetime(yr, month, day, hour, minute, second)
+        if dt is not None:
+            candidates.append(dt)
     if not candidates:
         return None
     return min(candidates, key=lambda dt: abs((dt - ref).total_seconds()))
@@ -174,18 +241,14 @@ def parse_cn_datetime(
         hour = _apply_period(int(m.group("hour")), m.group("period"))
         minute = int(m.group("minute"))
         second = int(m.group("second") or 0)
-        try:
-            return datetime(
-                int(m.group("year")),
-                int(m.group("month")),
-                int(m.group("day")),
-                hour,
-                minute,
-                second,
-                tzinfo=CN_TZ,
-            )
-        except ValueError:
-            return None
+        return _build_cn_datetime(
+            int(m.group("year")),
+            int(m.group("month")),
+            int(m.group("day")),
+            hour,
+            minute,
+            second,
+        )
 
     if m := _MD_DT_RE.search(text):
         hour = _apply_period(int(m.group("hour")), m.group("period"))
@@ -247,12 +310,17 @@ def extract_time_range(text: str, ref: datetime) -> tuple[datetime | None, datet
             hour = _apply_period(int(tm.group("hour")), tm.group("period"))
             minute = int(tm.group("minute"))
             second = int(tm.group("second") or 0)
-            try:
-                end = start.replace(hour=hour, minute=minute, second=second)
+            if hour == 24 and minute == 0 and second == 0:
+                end = start.replace(hour=0, minute=0, second=0) + timedelta(days=1)
                 if end <= start:
                     end += timedelta(days=1)
-            except ValueError:
-                end = None
+            else:
+                try:
+                    end = start.replace(hour=hour, minute=minute, second=second)
+                    if end <= start:
+                        end += timedelta(days=1)
+                except ValueError:
+                    end = None
     return start, end
 
 
@@ -275,14 +343,40 @@ def extract_version(text: str) -> str | None:
     return None
 
 
+def _truncate_compensation(raw: str) -> str:
+    parts: list[str] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stop_m := _COMPENSATION_STOP_RE.search(stripped):
+            prefix = stripped[: stop_m.start()].strip(" \t：:，,;；")
+            if prefix:
+                parts.append(prefix)
+            if parts:
+                break
+            continue
+        parts.append(stripped)
+    joined = " ".join(parts).strip(" \t：:，,;；")
+    if not joined:
+        joined = " ".join(line.strip() for line in raw.splitlines() if line.strip())
+    if stop_m := _COMPENSATION_STOP_RE.search(joined):
+        prefix = joined[: stop_m.start()].strip(" \t：:，,;；")
+        if prefix:
+            joined = prefix
+    return joined[:300]
+
+
 def extract_compensation(text: str) -> str:
     normalized = unicodedata.normalize("NFKC", text)
     if m := _COMPENSATION_RE.search(normalized):
-        comp = " ".join(line.strip() for line in m.group(1).splitlines() if line.strip())
-        return comp[:300]
+        return _truncate_compensation(m.group(1))
     for line in normalized.splitlines():
-        if "补偿" in line and len(line.strip()) > 4:
-            return line.strip()[:300]
+        stripped = line.strip()
+        if "补偿" in stripped and len(stripped) > 4:
+            if _COMPENSATION_STOP_RE.match(stripped):
+                continue
+            return _truncate_compensation(stripped)
     return ""
 
 
@@ -308,17 +402,26 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
     active_window = 0
 
     for line in lines:
-        if _CODE_KEYWORD_RE.search(line):
-            active_window = 4
+        stripped = line.strip()
+        if not stripped:
+            active_window = 0
+            continue
+        if _CODE_KEYWORD_RE.search(stripped):
+            active_window = 3
+        elif stripped.startswith("【"):
+            active_window = 0
+            continue
         if active_window <= 0:
             continue
         active_window -= 1
 
         tokens = list(_CODE_TOKEN_RE.finditer(line))
+        found_valid = False
         for idx, m in enumerate(tokens):
             token = m.group(0)
             if not _is_valid_code_token(token, line, m.start(), m.end()):
                 continue
+            found_valid = True
             if token in seen:
                 continue
             seen.add(token)
@@ -333,6 +436,9 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
                         reward = candidate[:120]
             results.append((token, reward))
 
+        if found_valid:
+            active_window = max(active_window, 2)
+
     return results
 
 
@@ -345,6 +451,72 @@ def extract_expire_at(text: str, ref: datetime) -> datetime | None:
             if dt is not None:
                 return dt
     return None
+
+
+def _is_non_code_expiry_line(line: str) -> bool:
+    return bool(_EXPIRE_NON_CODE_RE.search(line) and not _EXPIRE_CODE_CONTEXT_RE.search(line))
+
+
+def extract_code_expire_at(
+    text: str,
+    ref: datetime,
+    *,
+    code: str | None = None,
+    require_code_context: bool = False,
+) -> datetime | None:
+    """Extract redeem code expiration datetime with code-proximity & context filtering."""
+    normalized = unicodedata.normalize("NFKC", text)
+    lines = [ln.strip() for ln in normalized.splitlines() if ln.strip()]
+    if not lines:
+        return None
+
+    # 1. Near the target code line (if code is given and present in text)
+    if code:
+        code_upper = code.strip().upper()
+        code_re = re.compile(rf"(?<![A-Za-z0-9]){re.escape(code_upper)}(?![A-Za-z0-9])", re.I)
+        for idx, ln in enumerate(lines):
+            if not code_re.search(ln):
+                continue
+            if not _is_non_code_expiry_line(ln):
+                if dt := extract_expire_at(ln, ref):
+                    return dt
+            win_lines: list[str] = []
+            if idx > 0 and not _is_non_code_expiry_line(lines[idx - 1]):
+                win_lines.append(lines[idx - 1])
+            if not _is_non_code_expiry_line(ln):
+                win_lines.append(ln)
+            for j in range(idx + 1, min(len(lines), idx + 4)):
+                nxt = lines[j]
+                if nxt.startswith("【") and not _EXPIRE_CODE_CONTEXT_RE.search(nxt):
+                    break
+                if not _is_non_code_expiry_line(nxt):
+                    win_lines.append(nxt)
+            if win_lines:
+                if dt := extract_expire_at("\n".join(win_lines), ref):
+                    return dt
+
+    # 2. Lines with explicit redeem-code / livestream context
+    for idx, ln in enumerate(lines):
+        if _is_non_code_expiry_line(ln):
+            continue
+        if _EXPIRE_CODE_CONTEXT_RE.search(ln):
+            if dt := extract_expire_at(ln, ref):
+                return dt
+        elif idx > 0 and _EXPIRE_CODE_CONTEXT_RE.search(lines[idx - 1]):
+            if not _EXPIRE_NON_CODE_RE.search(lines[idx - 1]):
+                if dt := extract_expire_at(f"{lines[idx - 1]}\n{ln}", ref):
+                    return dt
+            if dt := extract_expire_at(ln, ref):
+                return dt
+
+    if require_code_context:
+        return None
+
+    # 3. Primary-text fallback: exclude obvious non-code activity deadline lines
+    filtered = [ln for ln in lines if not _is_non_code_expiry_line(ln)]
+    if not filtered:
+        return None
+    return extract_expire_at("\n".join(filtered), ref)
 
 
 def is_maintenance_title(title: str) -> bool:
