@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,6 +15,7 @@ from .config import (
     get_default_maintenance_hours,
     get_expired_retention_days,
 )
+from .logger import logger
 from .models import (
     GameData,
     MaintenanceInfo,
@@ -23,8 +23,6 @@ from .models import (
     RadarData,
     RedeemCode,
 )
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass

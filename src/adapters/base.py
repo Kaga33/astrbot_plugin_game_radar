@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -18,9 +17,8 @@ from ..extractors import (
     extract_version,
 )
 from ..llm_parser import LLMAnnouncement, LLMParser
+from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
-
-logger = logging.getLogger(__name__)
 
 
 def compute_maintenance_status(

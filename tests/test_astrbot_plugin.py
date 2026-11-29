@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import importlib
 import sys
 import types
@@ -11,6 +12,7 @@ import pytest
 import respx
 
 from src.config import now_cn
+from src.logger import _StandaloneLogger
 from src.models import GameData, RadarData, RedeemCode
 from src.service import DEFAULT_DATA_URL
 
@@ -26,6 +28,9 @@ def _install_astrbot_stubs(
     star_mod = types.ModuleType("astrbot.api.star")
 
     class _Logger:
+        def debug(self, *a, **kw):
+            pass
+
         def info(self, *a, **kw):
             pass
 
@@ -33,6 +38,12 @@ def _install_astrbot_stubs(
             pass
 
         def error(self, *a, **kw):
+            pass
+
+        def critical(self, *a, **kw):
+            pass
+
+        def exception(self, *a, **kw):
             pass
 
     class AstrBotConfig(dict):
@@ -106,10 +117,11 @@ def _load_plugin_as_package(monkeypatch: pytest.MonkeyPatch):
     """Simulate AstrBot loading the repo as data.plugins.astrbot_plugin_game_radar.main."""
     root_dir = Path(__file__).resolve().parent.parent
     pkg_name = "data_plugins_test_pkg"
+    for mod_name in [k for k in sys.modules if k == pkg_name or k.startswith(f"{pkg_name}.")]:
+        monkeypatch.delitem(sys.modules, mod_name, raising=False)
     pkg_mod = types.ModuleType(pkg_name)
     pkg_mod.__path__ = [str(root_dir)]  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, pkg_name, pkg_mod)
-    sys.modules.pop(f"{pkg_name}.main", None)
     return importlib.import_module(f"{pkg_name}.main")
 
 
@@ -269,3 +281,62 @@ async def test_astrbot_plugin_llm_toggle_bad_int_config_and_push_once(
     assert len(sent_messages) == 1
     assert sent_messages[0][0] == "qq:group:88888"
     assert "PUSHNEW99" in sent_messages[0][1]
+
+
+def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install_astrbot_stubs(monkeypatch, tmp_path / "plugin_data_logger")
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import logger as api_logger
+
+    assert plugin_mod.logger is api_logger
+    pkg_name = "data_plugins_test_pkg"
+    for mod_suffix in [
+        "src.logger",
+        "src.service",
+        "src.merger",
+        "src.http_client",
+        "src.llm_parser",
+        "src.adapters.base",
+        "src.adapters.wuthering_waves",
+        "src.adapters.zzz",
+        "src.main",
+    ]:
+        mod = importlib.import_module(f"{pkg_name}.{mod_suffix}")
+        assert mod.logger is api_logger
+
+
+def test_standalone_logger_level_filtering_and_formatting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    slogger = _StandaloneLogger()
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    slogger.debug("ignored debug %s", "x")
+    slogger.info("ignored info %d", 1)
+    slogger.warning("warn code=%s count=%d", "ABC", 3)
+    slogger.error("err %s", "boom")
+
+    err = capsys.readouterr().err
+    assert "ignored debug" not in err
+    assert "ignored info" not in err
+    assert "[WARNING] game-pulse-radar: warn code=ABC count=3" in err
+    assert "[ERROR] game-pulse-radar: err boom" in err
+
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    slogger.debug("visible debug %s", "ok")
+    assert "[DEBUG] game-pulse-radar: visible debug ok" in capsys.readouterr().err
+
+
+def test_runtime_code_forbids_stdlib_logging() -> None:
+    root_dir = Path(__file__).resolve().parent.parent
+    runtime_files = [root_dir / "main.py", *(root_dir / "src").rglob("*.py")]
+    for file_path in runtime_files:
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name != "logging", f"forbidden import logging in {file_path}"
+            elif isinstance(node, ast.ImportFrom):
+                assert node.module != "logging", f"forbidden from logging import in {file_path}"

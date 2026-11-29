@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -16,10 +15,9 @@ from .adapters.base import BaseGameAdapter
 from .config import CN_TZ, atomic_write_text, now_cn
 from .http_client import build_client, request_json
 from .llm_parser import LLMParser
+from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
 from .models import GameData, MaintenanceInfo, ManualOverride, RadarData, RedeemCode
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"

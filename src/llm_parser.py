@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import re
 from datetime import datetime
@@ -9,9 +8,8 @@ from datetime import datetime
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from .logger import logger
 from .models import OptionalCNDateTime
-
-logger = logging.getLogger(__name__)
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 

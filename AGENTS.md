@@ -9,6 +9,7 @@
 3. **AstrBot 插件规范（v3.5 / v4）**：
    - 根目录 `main.py` 中的插件类继承 `Star`，**不要使用已废弃的 `@register` 装饰器**。
    - 运行期缓存与订阅数据只能写入 `StarTools.get_data_dir()`（`cache.json`、`subscriptions.json`），禁止写入插件源码目录。
+   - 运行期日志必须统一使用 `from astrbot.api import logger`（`src/` 内部统一通过 `from .logger import logger` / `from ..logger import logger` 导入，独立 CLI 模式自动降级为轻量 stderr 输出），严禁使用 Python 内置 `logging` 模块及 `logging.basicConfig`。
    - 后台异步任务与资源必须在 `terminate()` 中取消清理；新增或修改配置项需同步更新 `_conf_schema.json`；发布功能或修复更新时需同步递增 `metadata.yaml` 与 `pyproject.toml` 的版本号（并打对应 Git Tag），确保 AstrBot 用户能检测到更新。
 4. **数据安全与幂等**：
    - 严禁向 `data/latest.json` 写入编造或测试假数据；本地手工补录请使用 `data/manual_override.json`。

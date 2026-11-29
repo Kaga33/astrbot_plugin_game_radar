@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import re
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -11,13 +10,12 @@ import httpx
 
 from ..extractors import html_to_text, is_code_related, is_maintenance_title
 from ..http_client import request_json
+from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from .base import BaseGameAdapter
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
-
-logger = logging.getLogger(__name__)
 
 ANN_CONTENT_URL = (
     "https://announcement-api.mihoyo.com/common/nap_cn/announcement/api/getAnnContent"

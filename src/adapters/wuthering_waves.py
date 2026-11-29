@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -10,13 +9,12 @@ import httpx
 from ..config import CN_TZ, is_bilibili_enabled
 from ..extractors import html_to_text, is_code_related, is_maintenance_title
 from ..http_client import request_json
+from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from .base import BaseGameAdapter
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
-
-logger = logging.getLogger(__name__)
 
 ARTICLE_MENU_URL = (
     "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/ArticleMenu.json"

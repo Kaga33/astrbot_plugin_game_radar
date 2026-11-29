@@ -2,20 +2,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import logging
 import sys
 
 from dotenv import load_dotenv
 
 from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
-from .config import LATEST_PATH, MANUAL_PATH, README_PATH, get_log_level, now_cn
+from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
 from .http_client import build_client
 from .llm_parser import LLMParser
+from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
 from .render_readme import render_dashboard, update_readme
-
-logger = logging.getLogger(__name__)
 
 
 async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
@@ -36,10 +34,6 @@ async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
 
 async def run_radar(*, dry_run: bool = False, only_game: str | None = None) -> int:
     load_dotenv()
-    logging.basicConfig(
-        level=getattr(logging, get_log_level(), logging.INFO),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
 
     now = now_cn()
     all_adapters = discover_adapters()
