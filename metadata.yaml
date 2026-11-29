@@ -1,6 +1,6 @@
 name: astrbot_plugin_game_radar
 display_name: 游戏前瞻雷达 (Game Pulse Radar)
 desc: 追踪鸣潮、绝区零等游戏的最新前瞻/活动兑换码与版本停服维护时间，支持指令查询、定时主动推送与大模型工具调用。
-version: 0.1.1
+version: 0.1.2
 author: Kaga33
 repo: https://github.com/Kaga33/astrbot_plugin_game_radar
