@@ -17,7 +17,7 @@ https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/lat
 ## 实时雷达看板
 
 <!-- RADAR_START -->
-> 最后更新：`2026-11-30 02:56:53 +0800`（东八区）
+> 最后更新：`2026-11-30 13:04:13 +0800`（东八区）
 
 ### 鸣潮 (`wuthering_waves`)
 
@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/lat
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 3.3 | [3.3版本「重返天空的旅程」更新公告](https://www.miyoushe.com/zzz/article/79036482) | 2026-10-21 06:00 | 2026-10-21 11:00 | 🟢 已完成 | 菲林*300 |
+| 3.3 | [3.3版本「重返天空的旅程」更新公告](https://www.miyoushe.com/zzz/article/79036482) | 2026-11-11 12:00 | 2026-12-02 05:59 | 🔴 维护中 | 菲林*300 |
 
 #### 有效兑换码
 
