@@ -1,6 +1,6 @@
 [project]
 name = "game-pulse-radar"
-version = "0.2.0"
+version = "0.2.1"
 description = "Game livestream redeem codes & maintenance radar (AstrBot plugin + standalone GitHub Actions tracker)."
 readme = "README.md"
 requires-python = ">=3.11"
