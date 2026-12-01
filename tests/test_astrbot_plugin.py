@@ -391,3 +391,50 @@ def test_runtime_code_forbids_stdlib_logging() -> None:
                     assert alias.name != "logging", f"forbidden import logging in {file_path}"
             elif isinstance(node, ast.ImportFrom):
                 assert node.module != "logging", f"forbidden from logging import in {file_path}"
+
+
+async def test_astrbot_plugin_prefixed_message_sub_unsub_and_help(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "plugin_data_prefix"
+    _install_astrbot_stubs(monkeypatch, data_dir)
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import AstrBotConfig
+    from astrbot.api.event import AstrMessageEvent
+    from astrbot.api.star import Context
+
+    plugin = plugin_mod.GameRadarPlugin(
+        Context(),
+        AstrBotConfig({"fetch_mode": "remote", "default_games": ["wuthering_waves", "zzz"]}),
+    )
+
+    ev = AstrMessageEvent("qq:group:77777", message_str="[主人(1061779868)] radar sub nikke")
+    res = await _collect(plugin.radar_sub(ev))
+    assert "nikke(国服 / 国际服)" in res[0]
+
+    ev.message_str = "[主人(1061779868)] radar sub 胜利女神：妮姬"
+    res = await _collect(plugin.radar_sub(ev))
+    assert "nikke(国服 / 国际服)" in res[0]
+
+    ev.message_str = "[主人(1061779868)] radar sub 蔚蓝档案国服"
+    res = await _collect(plugin.radar_sub(ev))
+    assert "blue_archive(仅国服)" in res[0]
+
+    ev.message_str = "[sub(123)] radar sub 鸣潮"
+    res = await _collect(plugin.radar_sub(ev))
+    assert "wuthering_waves(国服 / 国际服)" in res[0]
+
+    ev.message_str = "[主人(1061779868)] radar unsub nikke"
+    res = await _collect(plugin.radar_unsub(ev))
+    assert "nikke" not in res[0]
+    assert "blue_archive(仅国服)" in res[0]
+
+    ev.message_str = "[主人(1061779868)] radar sub"
+    res = await _collect(plugin.radar_sub(ev))
+    assert "wuthering_waves(国服 / 国际服)" in res[0]
+    assert "zzz(国服 / 国际服)" in res[0]
+
+    ev.message_str = "[主人(1061779868)] radar help text"
+    help_res = await _collect(plugin.radar_help(ev))
+    assert "/radar sub" in help_res[0]

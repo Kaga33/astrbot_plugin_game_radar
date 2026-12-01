@@ -33,7 +33,11 @@ MIYOLIVE_WEB_URL = "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_i
 HOYOLAB_NEWS_URL = "https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList"
 HOYOLAB_POST_FULL_URL = "https://bbs-api-os.hoyolab.com/community/post/wapi/getPostFull"
 HOYOLAB_POST_WEB_URL = "https://www.hoyolab.com/article/{pid}"
-HOYOLAB_HEADERS = {"x-rpc-language": "zh-cn"}
+HOYOLAB_HEADERS = {
+    "x-rpc-language": "zh-cn",
+    "Referer": "https://www.hoyolab.com/",
+    "Origin": "https://www.hoyolab.com",
+}
 
 _ACT_ID_RE = re.compile(r"act_id=([A-Za-z0-9]+)")
 _PATCH_NOTES_BODY_RE = re.compile(r"\n(?:【版本全新内容】|〓本次更新内容〓|▌版本全新内容)")
@@ -350,6 +354,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                             gl_posts[pid] = post
                 except Exception as exc:
                     gl_exc = exc
+                    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+                        logger.debug(
+                            "[%s] HoYoLAB 资讯 type=%d 返回 403，跳过其余分类：%s",
+                            self.game_id,
+                            news_type,
+                            exc,
+                        )
+                        break
                     logger.warning(
                         "[%s] HoYoLAB 资讯 type=%d 获取失败：%s", self.game_id, news_type, exc
                     )

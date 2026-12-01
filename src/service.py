@@ -208,19 +208,6 @@ def _parse_single_token(
     lowered = raw.lower()
     alias_map = _build_alias_map(adapter_list)
 
-    for sep in (":", "：", "/"):
-        if sep in raw:
-            left, right = raw.split(sep, 1)
-            left_s = left.strip()
-            right_s = right.strip()
-            if not left_s:
-                raise ValueError(f"无法解析的订阅/查询条目：{raw}")
-            gid = resolve_game_id(left_s, adapters=adapter_list)
-            if gid is None:
-                raise ValueError(f"无法解析的游戏名称：{left_s}")
-            srv = resolve_server(right_s)
-            return gid, srv, True
-
     if lowered in SERVER_ALIASES:
         return None, SERVER_ALIASES[lowered], True
 
@@ -232,6 +219,19 @@ def _parse_single_token(
             prefix = lowered[: len(lowered) - len(suffix)].strip()
             if prefix in alias_map:
                 return alias_map[prefix], SERVER_ALIASES[suffix], True
+
+    for sep in (":", "：", "/"):
+        if sep in raw:
+            left, right = raw.rsplit(sep, 1)
+            left_s = left.strip()
+            right_s = right.strip()
+            if not left_s:
+                raise ValueError(f"无法解析的订阅/查询条目：{raw}")
+            gid = resolve_game_id(left_s, adapters=adapter_list)
+            if gid is None:
+                raise ValueError(f"无法解析的游戏名称：{left_s}")
+            srv = resolve_server(right_s)
+            return gid, srv, True
 
     supported = "、".join(f"{a.display_name}({a.game_id})" for a in adapter_list)
     raise ValueError(f"未识别的游戏或区服：{raw}。当前支持：{supported}")
@@ -395,6 +395,7 @@ class RadarService:
 
     async def _fetch_remote(self, now: datetime) -> RadarData:
         last_exc: Exception | None = None
+        errors: list[str] = []
         remote_data: RadarData | None = None
         async with build_client() as client:
             for url in self.data_urls:
@@ -410,11 +411,12 @@ class RadarService:
                     break
                 except Exception as exc:
                     last_exc = exc
+                    errors.append(f"{url}: {exc}")
                     logger.debug("远程地址 %s 拉取失败：%s", url, exc)
 
         if remote_data is None:
             assert last_exc is not None
-            raise last_exc
+            raise RuntimeError(" | ".join(errors)) from last_exc
 
         self._remote_failed_at = None
         return merge(

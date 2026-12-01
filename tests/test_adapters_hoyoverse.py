@@ -324,3 +324,50 @@ async def test_hoyoverse_adapters_all_fail_raises_runtime_error(
                 await adapter.fetch_codes()
             with pytest.raises(RuntimeError, match="所有维护公告数据源均抓取失败"):
                 await adapter.fetch_maintenance()
+
+
+async def test_hoyoverse_hoyolab_403_short_circuits_and_preserves_cn() -> None:
+    now = datetime(2026, 11, 9, 20, 0, tzinfo=CN_TZ)
+    user_posts = {
+        "retcode": 0,
+        "data": {
+            "list": [
+                {
+                    "post": {
+                        "post_id": "79400001",
+                        "subject": "《崩坏：星穹铁道》4.7版本前瞻特别节目兑换码",
+                        "created_at": int(now.timestamp()),
+                        "content": (
+                            "<p>本次前瞻兑换码：HSR47LIVE01：星琼*100</p>"
+                            "<p>兑换码将于2026年11月10日 23:59失效。</p>"
+                        ),
+                    }
+                }
+            ]
+        },
+    }
+
+    with respx.mock() as mock:
+        mock.get("https://bbs-api.miyoushe.com/post/wapi/userPost").mock(
+            return_value=httpx.Response(200, json=user_posts)
+        )
+        mock.get("https://bbs-api.miyoushe.com/painter/wapi/getNewsList").mock(
+            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
+        )
+        post_obj = user_posts["data"]["list"][0]["post"]
+        mock.get("https://bbs-api.miyoushe.com/post/wapi/getPostFull").mock(
+            return_value=httpx.Response(
+                200,
+                json={"retcode": 0, "data": {"post": {"post": post_obj}}},
+            )
+        )
+        hl_route = mock.get("https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList").mock(
+            return_value=httpx.Response(403, text="Forbidden")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = HSRAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    assert [c.code for c in codes] == ["HSR47LIVE01"]
+    assert hl_route.call_count == 1

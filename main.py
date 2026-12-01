@@ -42,9 +42,17 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
         parse_subscription_targets,
     )
 
-_SUB_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?sub\b\s*)", re.IGNORECASE)
-_UNSUB_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?unsub\b\s*)", re.IGNORECASE)
-_HELP_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?help\b\s*)", re.IGNORECASE)
+def _build_command_patterns(subcommand: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    escaped = re.escape(subcommand)
+    boundary = r"(?:^|(?<=[\s\]】)）>:：/!！.]))(?:[/!！.]?\s*)?"
+    primary = re.compile(rf"{boundary}radar\s+{escaped}\b\s*", re.IGNORECASE)
+    fallback = re.compile(rf"{boundary}{escaped}\b\s*", re.IGNORECASE)
+    return primary, fallback
+
+
+_SUB_PATTERNS = _build_command_patterns("sub")
+_UNSUB_PATTERNS = _build_command_patterns("unsub")
+_HELP_PATTERNS = _build_command_patterns("help")
 _ALL_RESET_TOKENS = {"", "all", "全部", "全服", "所有"}
 
 _HELP_CARD_RENDER_OPTIONS: dict[str, Any] = {
@@ -61,11 +69,18 @@ _HELP_CARD_COMPAT_OPTIONS: dict[str, Any] = {
 }
 
 
-def _extract_command_tail(event: AstrMessageEvent, prefix_re: re.Pattern[str]) -> str:
+def _extract_command_tail(
+    event: AstrMessageEvent,
+    patterns: tuple[re.Pattern[str], re.Pattern[str]],
+) -> str:
     raw = str(getattr(event, "message_str", "") or "").strip()
     if not raw:
         return ""
-    return prefix_re.sub("", raw, count=1).strip()
+    for pattern in patterns:
+        match = pattern.search(raw)
+        if match is not None:
+            return raw[match.end() :].strip()
+    return raw
 
 
 def _parse_int_config(raw: Any, default: int, *, min_value: int = 0) -> int:
@@ -258,7 +273,7 @@ class GameRadarPlugin(Star):
     @radar_group.command("sub")
     async def radar_sub(self, event: AstrMessageEvent) -> Any:
         """为当前会话订阅雷达自动推送（支持多游戏与按区服批量订阅）"""
-        tail = _extract_command_tail(event, _SUB_PREFIX_RE)
+        tail = _extract_command_tail(event, _SUB_PATTERNS)
         try:
             targets = parse_subscription_targets(tail, default_games=self.default_games)
         except ValueError as exc:
@@ -277,7 +292,7 @@ class GameRadarPlugin(Star):
     @radar_group.command("unsub")
     async def radar_unsub(self, event: AstrMessageEvent) -> Any:
         """取消当前会话的雷达自动推送订阅"""
-        tail = _extract_command_tail(event, _UNSUB_PREFIX_RE)
+        tail = _extract_command_tail(event, _UNSUB_PATTERNS)
         if tail.lower() in _ALL_RESET_TOKENS:
             self.subscriptions.unsubscribe_targets(event.unified_msg_origin, None)
             yield event.plain_result("已清空当前会话的雷达推送订阅。")
@@ -325,7 +340,7 @@ class GameRadarPlugin(Star):
     @radar_group.command("help")
     async def radar_help(self, event: AstrMessageEvent, mode: str = "") -> Any:
         """显示雷达插件指令帮助（支持图文卡片及 /radar help text 纯文本降级）"""
-        resolved_mode = (mode or _extract_command_tail(event, _HELP_PREFIX_RE)).strip().lower()
+        resolved_mode = (mode or _extract_command_tail(event, _HELP_PATTERNS)).strip().lower()
         if resolved_mode in {"text", "txt", "plain", "纯文本"}:
             yield event.plain_result(build_help_text())
             return

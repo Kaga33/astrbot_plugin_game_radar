@@ -34,7 +34,11 @@ BA_CN_NEWS_WEB_URL = "https://bluearchive-cn.com/news/{nid}"
 NEXON_BOARD_URL = "https://forum.nexon.com/api/v1/board/{board_id}/threads"
 NEXON_THREAD_URL = "https://forum.nexon.com/api/v1/thread/{thread_id}"
 NEXON_WEB_URL = "https://forum.nexon.com/bluearchive-en/board_view?board={board_id}&thread={thread_id}"
-NEXON_HEADERS = {"Referer": "https://forum.nexon.com/bluearchive-en/main"}
+NEXON_HEADERS = {
+    "Referer": "https://forum.nexon.com/bluearchive-en/main",
+    "Origin": "https://forum.nexon.com",
+    "Accept": "application/json, text/plain, */*",
+}
 NEXON_BOARDS = (3217, 3218, 3219)
 
 BA_JP_NOTICE_INDEX_URL = "https://prod-noticeindex.bluearchiveyostar.com/prod/index.json"
@@ -98,6 +102,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         self._sem = asyncio.Semaphore(3)
         self._cn_cache: list[dict[str, Any]] | None = None
         self._en_cache: list[tuple[int, int, str, str]] | None = None
+        self._en_error: Exception | None = None
         self._jp_cache: tuple[dict[str, Any], list[tuple[str, str, str]]] | None = None
 
     async def _get_cn_news(self) -> list[dict[str, Any]]:
@@ -136,6 +141,8 @@ class BlueArchiveAdapter(BaseGameAdapter):
         """Fetch relevant EN Nexon Forum threads as (board_id, thread_id, title, text)."""
         if self._en_cache is not None:
             return self._en_cache
+        if self._en_error is not None:
+            raise self._en_error
 
         candidates: list[tuple[int, int, str]] = []
         seen_tids: set[int] = set()
@@ -170,9 +177,17 @@ class BlueArchiveAdapter(BaseGameAdapter):
                         candidates.append((board_id, int(tid), title))
             except Exception as exc:
                 last_exc = exc
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+                    logger.debug(
+                        "BA EN board %s returned 403, skipping remaining boards: %s",
+                        board_id,
+                        exc,
+                    )
+                    break
                 logger.warning("BA EN board %s failed: %s", board_id, exc)
 
         if ok_boards == 0 and last_exc is not None:
+            self._en_error = last_exc
             raise last_exc
 
         async def _load_thread(

@@ -239,6 +239,47 @@ async def test_blue_archive_adapter_partial_failure_and_all_fail() -> None:
                 await adapter.fetch_maintenance()
 
 
+async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches() -> None:
+    now = datetime(2026, 11, 24, 12, 0, tzinfo=CN_TZ)
+    cn_news = json.loads((FIXTURES / "ba_cn_news.json").read_text(encoding="utf-8"))
+    jp_index = json.loads((FIXTURES / "ba_jp_index.json").read_text(encoding="utf-8"))
+    jp_notice = (FIXTURES / "ba_jp_notice.html").read_text(encoding="utf-8")
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://bluearchive-cn.com/api/news/list").mock(
+            return_value=httpx.Response(200, json=cn_news)
+        )
+        b3217 = mock.get("https://forum.nexon.com/api/v1/board/3217/threads").mock(
+            return_value=httpx.Response(403, text="Forbidden")
+        )
+        b3218 = mock.get("https://forum.nexon.com/api/v1/board/3218/threads").mock(
+            return_value=httpx.Response(403, text="Forbidden")
+        )
+        b3219 = mock.get("https://forum.nexon.com/api/v1/board/3219/threads").mock(
+            return_value=httpx.Response(403, text="Forbidden")
+        )
+        mock.get("https://prod-noticeindex.bluearchiveyostar.com/prod/index.json").mock(
+            return_value=httpx.Response(200, json=jp_index)
+        )
+        mock.get("https://prod-notice.bluearchiveyostar.com/prod/1085/notice.html").mock(
+            return_value=httpx.Response(200, text=jp_notice)
+        )
+        mock.get("https://prod-notice.bluearchiveyostar.com/prod/1086/code.html").mock(
+            return_value=httpx.Response(200, text=jp_notice)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = BlueArchiveAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    assert {c.code for c in codes} == {"BACNLIVE2026", "BAJPLIVE2026"}
+    assert len(maint) == 2
+    assert b3217.call_count == 1
+    assert b3218.call_count == 0
+    assert b3219.call_count == 0
+
+
 async def test_arknights_adapter_cn_meta_global() -> None:
     now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
     cn_news = json.loads((FIXTURES / "ak_cn_news.json").read_text(encoding="utf-8"))
