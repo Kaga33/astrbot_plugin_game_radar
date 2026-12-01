@@ -15,7 +15,7 @@
    - 严禁向 `data/latest.json` 写入编造或测试假数据；本地手工补录请使用 `data/manual_override.json`。
    - 严禁破坏 `README.md` 中的 `<!-- RADAR_START -->` 与 `<!-- RADAR_END -->` 占位符；内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交。
 5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余数据源及游戏；仅当某款游戏的**全部**数据源均失败时抛出异常，以便上层识别失败并触发回退。
-6. **帮助卡片与离线零外链**：`src/render_card.py` 必须仅使用 Python 标准库实现，严禁引入 `astrbot`、第三方浏览器/绘图依赖或外部图片/CDN 链接；Logo 与图标统一内联为 Base64 Data URI 并内置缺图 SVG 首字徽章兜底；`main.py` 调用 `html_render` 必须捕获异常并无缝降级纯文本。
+6. **帮助卡片与离线零外链**：`src/render_card.py` 必须仅使用 Python 标准库实现，严禁引入 `astrbot`、第三方浏览器/绘图依赖或外部图片/CDN 链接；Logo 与图标统一内联为 Base64 Data URI 并内置缺图 SVG 首字徽章兜底；卡片须在 `html` 元素铺背景并声明数值型 `viewport` 宽度以防白边或裁切；`main.py` 调用 `html_render` 必须显式传入高画质 `options`（避免 AstrBot 默认 `1x + JPEG q40` 模糊），并按“扩展参数 → 标准参数重试 → 降级纯文本”两级容错。
 7. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
 
 ## 2. 新增游戏适配器
@@ -30,7 +30,7 @@
 - **时区**：统一使用 `src/config.py` 中的 `CN_TZ = timezone(timedelta(hours=8))`，**禁止使用 `zoneinfo("Asia/Shanghai")`**（Windows 默认缺少 `tzdata`）。
 - **编码与换行**：所有文本与 JSON 文件统一使用 UTF-8 + LF（遵循 `.gitattributes`）。
 - **命令执行**：本机系统 `python`/`py` 为 WindowsApps 存根，统一使用 `.venv\Scripts\python.exe` 或 `uv run`；Windows PowerShell 5.1 不支持 `&&`，请使用 `;` 配合 `$LASTEXITCODE` 或分步执行。
-- **沙盒限制**：Windows 标准沙盒会阻断网络及 Python `asyncio` loopback `socketpair`（导致 `WinError 10013` 或挂起），因此 `ruff check` 可在沙盒内执行，`pytest` 与 `--dry-run` 需在允许 loopback/网络的环境中执行。
+- **沙盒限制**：Windows 标准沙盒会阻断网络及 Python `asyncio` loopback `socketpair`（导致 `WinError 10013` 或挂起）。`tests/conftest.py` 已内置异步测试的 `0.5s` loopback 快速失败探测（配合 `pyproject.toml` 的 `faulthandler_timeout = 30` 防挂起）：`ruff check` 与纯同步单测可在沙盒内执行，含异步测试的完整 `pytest` 与 `--dry-run` 需在允许 loopback/网络的环境中执行。
 
 ## 4. 改动后必跑校验
 

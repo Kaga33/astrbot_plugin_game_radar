@@ -47,6 +47,19 @@ _UNSUB_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?unsub\b\s*)", re
 _HELP_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?help\b\s*)", re.IGNORECASE)
 _ALL_RESET_TOKENS = {"", "all", "全部", "全服", "所有"}
 
+_HELP_CARD_RENDER_OPTIONS: dict[str, Any] = {
+    "type": "jpeg",
+    "quality": 92,
+    "full_page": True,
+    "viewport_width": 860,
+    "device_scale_factor_level": "ultra",
+}
+_HELP_CARD_COMPAT_OPTIONS: dict[str, Any] = {
+    "type": "jpeg",
+    "quality": 92,
+    "full_page": True,
+}
+
 
 def _extract_command_tail(event: AstrMessageEvent, prefix_re: re.Pattern[str]) -> str:
     raw = str(getattr(event, "message_str", "") or "").strip()
@@ -320,13 +333,19 @@ class GameRadarPlugin(Star):
         html_str = build_help_card_html()
         renderer = getattr(self, "html_render", None)
         if callable(renderer):
+            img_url = ""
             try:
-                img_url = await renderer(html_str, {})
-                if img_url:
-                    yield event.image_result(img_url)
-                    return
+                img_url = await renderer(html_str, {}, options=dict(_HELP_CARD_RENDER_OPTIONS))
             except Exception as exc:
-                logger.warning("帮助卡片渲染失败，已自动降级为纯文本：%s", exc)
+                logger.warning("帮助卡片高清参数渲染失败，尝试兼容参数重试：%s", exc)
+                try:
+                    img_url = await renderer(html_str, {}, options=dict(_HELP_CARD_COMPAT_OPTIONS))
+                except Exception as retry_exc:
+                    logger.warning("帮助卡片渲染失败，已自动降级为纯文本：%s", retry_exc)
+                    img_url = ""
+            if img_url:
+                yield event.image_result(img_url)
+                return
 
         yield event.plain_result(build_help_text())
 

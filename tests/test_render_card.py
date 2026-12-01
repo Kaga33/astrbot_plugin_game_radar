@@ -103,6 +103,8 @@ def test_build_help_card_html_and_escaping(tmp_path: Path) -> None:
     assert "v0.2.0" in html_doc
     assert "2 款游戏支持" in html_doc
     assert "鸣潮" in html_doc
+    assert '<meta name="viewport" content="width=860, initial-scale=1">' in html_doc
+    assert "max-width: 860px;" in html_doc
 
     # Verify XSS escaping
     assert '<script>alert("xss")</script>' not in html_doc
@@ -261,7 +263,9 @@ def _install_local_astrbot_stubs(
 
     if with_html_render:
 
-        async def _default_html_render(html_str: str, data: dict) -> str:
+        async def _default_html_render(
+            html_str: str, data: dict, options: dict | None = None
+        ) -> str:
             return "file:///tmp/help_card.png"
 
         Star.html_render = _default_html_render
@@ -316,18 +320,25 @@ async def test_plugin_radar_help_renders_image_and_supports_text_and_fallback(
     mod, EventCls, star_mod = _load_root_plugin_module(monkeypatch, "with_render")
     plugin = mod.GameRadarPlugin(star_mod.Context(), {})
 
-    # 1. html_render succeeds -> yields image_result
-    rendered_calls: list[str] = []
+    # 1. html_render succeeds -> passes high-res options and yields image_result
+    rendered_calls: list[tuple[str, dict | None]] = []
 
-    async def fake_render(html_str: str, data: dict) -> str:
-        rendered_calls.append(html_str)
+    async def fake_render(html_str: str, data: dict, options: dict | None = None) -> str:
+        rendered_calls.append((html_str, options))
         return "https://example.invalid/help.png"
 
     plugin.html_render = fake_render
     res1 = await _collect_results(plugin.radar_help(EventCls("/radar help")))
     assert res1 == [("image", "https://example.invalid/help.png")]
     assert len(rendered_calls) == 1
-    assert "游戏前瞻雷达 · Game Pulse Radar" in rendered_calls[0]
+    assert "游戏前瞻雷达 · Game Pulse Radar" in rendered_calls[0][0]
+    assert rendered_calls[0][1] == {
+        "type": "jpeg",
+        "quality": 92,
+        "full_page": True,
+        "viewport_width": 860,
+        "device_scale_factor_level": "ultra",
+    }
 
     # 2. /radar help text -> skips html_render, yields plain text
     res2 = await _collect_results(plugin.radar_help(EventCls("/radar help text")))
@@ -336,8 +347,34 @@ async def test_plugin_radar_help_renders_image_and_supports_text_and_fallback(
     assert "/radar help [text]" in res2[0][1]
     assert len(rendered_calls) == 1
 
-    # 3. html_render raises RuntimeError -> logs warning & falls back to plain text
-    async def failing_render(html_str: str, data: dict) -> str:
+    # 3. Extended options rejected -> logs warning & retries with standard compat options
+    compat_calls: list[dict | None] = []
+
+    async def compat_fallback_render(
+        html_str: str, data: dict, options: dict | None = None
+    ) -> str:
+        compat_calls.append(options)
+        if options and (
+            "device_scale_factor_level" in options or "viewport_width" in options
+        ):
+            raise RuntimeError("422 unsupported options")
+        return "https://example.invalid/help_compat.png"
+
+    plugin.html_render = compat_fallback_render
+    res_compat = await _collect_results(plugin.radar_help(EventCls("/radar help")))
+    assert res_compat == [("image", "https://example.invalid/help_compat.png")]
+    assert len(compat_calls) == 2
+    assert compat_calls[1] == {
+        "type": "jpeg",
+        "quality": 92,
+        "full_page": True,
+    }
+    assert any("422 unsupported options" in w for w in warnings)
+
+    # 4. Both render attempts raise RuntimeError -> logs warning & falls back to plain text
+    async def failing_render(
+        html_str: str, data: dict, options: dict | None = None
+    ) -> str:
         raise RuntimeError("playwright crashed")
 
     plugin.html_render = failing_render

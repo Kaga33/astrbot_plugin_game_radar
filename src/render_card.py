@@ -224,7 +224,7 @@ def build_help_card_html(
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=860, initial-scale=1">
 <title>游戏前瞻雷达 · Game Pulse Radar</title>
 <style>
   * {{
@@ -232,12 +232,17 @@ def build_help_card_html(
     margin: 0;
     padding: 0;
   }}
+  html {{
+    background: linear-gradient(135deg, #F4F8FF 0%, #EEF4FF 48%, #F9F5FF 100%);
+    min-height: 100%;
+  }}
   body {{
     font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
-    background: linear-gradient(135deg, #F4F8FF 0%, #EEF4FF 48%, #F9F5FF 100%);
+    background: transparent;
     color: #1E293B;
     padding: 24px;
-    width: 820px;
+    width: 100%;
+    max-width: 860px;
     margin: 0 auto;
     line-height: 1.45;
   }}
