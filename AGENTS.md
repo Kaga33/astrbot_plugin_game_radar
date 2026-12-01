@@ -15,20 +15,22 @@
    - 严禁向 `data/latest.json` 写入编造或测试假数据；本地手工补录请使用 `data/manual_override.json`。
    - 严禁破坏 `README.md` 中的 `<!-- RADAR_START -->` 与 `<!-- RADAR_END -->` 占位符；内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交。
 5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余数据源及游戏；仅当某款游戏的**全部**数据源均失败时抛出异常，以便上层识别失败并触发回退。
-6. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
+6. **帮助卡片与离线零外链**：`src/render_card.py` 必须仅使用 Python 标准库实现，严禁引入 `astrbot`、第三方浏览器/绘图依赖或外部图片/CDN 链接；Logo 与图标统一内联为 Base64 Data URI 并内置缺图 SVG 首字徽章兜底；`main.py` 调用 `html_render` 必须捕获异常并无缝降级纯文本。
+7. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
 
 ## 2. 新增游戏适配器
 
-1. 在 `src/adapters/` 下新建单个 `.py` 文件，继承 `BaseGameAdapter` 并设置类属性 `game_id` 与 `display_name`，实现 `fetch_codes()` 与 `fetch_maintenance()`（`discover_adapters()` 会自动扫描 `src.adapters.*` 注册，**无需修改 `src/main.py`**）。
-2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`。
-3. 可在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称（`game_id` 与 `display_name` 本身已支持自动匹配）。
-4. 在 `tests/fixtures/` 添加脱敏模拟响应，并在 `tests/test_adapters.py` 中使用 `respx` 覆盖正常解析、部分源失败容错及全源失败抛异常测试。
+1. 在 `src/adapters/` 下新建单个 `.py` 文件，继承 `BaseGameAdapter`（同厂游戏优先复用 `BaseHoyoverseAdapter` / `BaseKuroAdapter`；抽象基类不设有效 `game_id`，共享工具模块须以下划线开头如 `_web_utils.py`，以免被 `discover_adapters()` 误注册），声明 `game_id`、`display_name`、`aliases`、`supported_servers`、`icon_filename`，并实现 `fetch_codes()` 与 `fetch_maintenance()`。
+2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`；社区聚合源须过滤单账号限用码与已过期码，并将海外时区（UTC / JST / UTC-7 等）统一换算为 `CN_TZ`（`+08:00`）。
+3. 需在 `assets/icons/{game_id}.png` 配备 `96×96` 轻量 PNG 图标（单张 `<= 15 KB`），并在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称，同步将实测可用接口记录到 `docs/DATA_SOURCES.md`。
+4. 在 `tests/fixtures/` 添加脱敏模拟响应；适配器单测按厂商/分组拆分至独立测试文件（如 `tests/test_adapters_hoyoverse.py`、`tests/test_adapters_kuro.py`、`tests/test_adapters_t2.py`），使用 `respx` 覆盖正常解析、部分源失败容错及全源失败抛异常，并在 `tests/test_adapters.py` 同步更新 `discover_adapters()` 全量断言。
 
 ## 3. Windows 与运行环境约定
 
 - **时区**：统一使用 `src/config.py` 中的 `CN_TZ = timezone(timedelta(hours=8))`，**禁止使用 `zoneinfo("Asia/Shanghai")`**（Windows 默认缺少 `tzdata`）。
 - **编码与换行**：所有文本与 JSON 文件统一使用 UTF-8 + LF（遵循 `.gitattributes`）。
 - **命令执行**：本机系统 `python`/`py` 为 WindowsApps 存根，统一使用 `.venv\Scripts\python.exe` 或 `uv run`；Windows PowerShell 5.1 不支持 `&&`，请使用 `;` 配合 `$LASTEXITCODE` 或分步执行。
+- **沙盒限制**：Windows 标准沙盒会阻断网络及 Python `asyncio` loopback `socketpair`（导致 `WinError 10013` 或挂起），因此 `ruff check` 可在沙盒内执行，`pytest` 与 `--dry-run` 需在允许 loopback/网络的环境中执行。
 
 ## 4. 改动后必跑校验
 

@@ -18,7 +18,7 @@ from ..extractors import (
 )
 from ..llm_parser import LLMAnnouncement, LLMParser
 from ..logger import logger
-from ..models import MaintenanceInfo, RedeemCode
+from ..models import MaintenanceInfo, RedeemCode, ServerRegion
 
 
 def compute_maintenance_status(
@@ -38,6 +38,9 @@ class BaseGameAdapter(ABC):
 
     game_id: ClassVar[str]
     display_name: ClassVar[str]
+    aliases: ClassVar[tuple[str, ...]] = ()
+    supported_servers: ClassVar[tuple[ServerRegion, ...]] = ("cn", "global")
+    icon_filename: ClassVar[str] = ""
 
     def __init__(
         self,
@@ -72,6 +75,7 @@ class BaseGameAdapter(ABC):
         title: str,
         text: str,
         source_url: str,
+        server: ServerRegion = "cn",
         version_hint: str | None = None,
     ) -> MaintenanceInfo | None:
         """Extract MaintenanceInfo using regex first, supplemented by optional LLM."""
@@ -114,6 +118,7 @@ class BaseGameAdapter(ABC):
         status = compute_maintenance_status(self.now, start, end)
         return MaintenanceInfo(
             game_id=self.game_id,
+            server=server,
             version=version,
             title=title,
             start_time=start,
@@ -131,7 +136,9 @@ class BaseGameAdapter(ABC):
         title: str,
         text: str,
         source_url: str,
-        server: Literal["cn", "global"] = "cn",
+        server: ServerRegion = "cn",
+        channel: str = "",
+        tags: Sequence[str] = (),
         extra_expiry_texts: Sequence[str] = (),
         structured_codes: Sequence[tuple[str, str, datetime | None]] | None = None,
     ) -> list[RedeemCode]:
@@ -222,6 +229,8 @@ class BaseGameAdapter(ABC):
                     code=code,
                     game_id=self.game_id,
                     server=server,
+                    channel=channel,
+                    tags=list(tags),
                     rewards=final_reward,
                     source_title=title,
                     source_url=source_url,

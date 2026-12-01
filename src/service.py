@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -17,7 +17,15 @@ from .http_client import build_client, request_json
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
-from .models import GameData, MaintenanceInfo, ManualOverride, RadarData, RedeemCode
+from .models import (
+    ALL_SERVERS,
+    GameData,
+    MaintenanceInfo,
+    ManualOverride,
+    RadarData,
+    RedeemCode,
+    ServerRegion,
+)
 
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"
@@ -48,15 +56,119 @@ GAME_ALIASES: dict[str, str] = {
     "绝区零": "zzz",
     "zzz": "zzz",
     "绝": "zzz",
+    "原神": "genshin",
+    "ys": "genshin",
+    "gi": "genshin",
+    "genshin": "genshin",
+    "崩坏：星穹铁道": "hsr",
+    "崩坏星穹铁道": "hsr",
+    "星穹铁道": "hsr",
+    "星铁": "hsr",
+    "崩铁": "hsr",
+    "铁道": "hsr",
+    "hsr": "hsr",
+    "战双帕弥什": "pgr",
+    "战双": "pgr",
+    "帕弥什": "pgr",
+    "pgr": "pgr",
+    "胜利女神：妮姬": "nikke",
+    "胜利女神": "nikke",
+    "妮姬": "nikke",
+    "nikke": "nikke",
+    "蔚蓝档案": "blue_archive",
+    "碧蓝档案": "blue_archive",
+    "ba": "blue_archive",
+    "blue_archive": "blue_archive",
+    "明日方舟": "arknights",
+    "方舟": "arknights",
+    "粥": "arknights",
+    "ak": "arknights",
+    "arknights": "arknights",
+    "明日方舟：终末地": "endfield",
+    "终末地": "endfield",
+    "zmd": "endfield",
+    "endfield": "endfield",
 }
 
-_ALL_TOKENS = {"", "all", "全部", "所有"}
+_ALL_TOKENS = {"", "all", "全部", "全服", "所有", "双服", "全区服"}
+
+SERVER_ALIASES: dict[str, ServerRegion | None] = {
+    "": None,
+    "all": None,
+    "全部": None,
+    "全服": None,
+    "所有": None,
+    "双服": None,
+    "全区服": None,
+    "cn": "cn",
+    "国服": "cn",
+    "国": "cn",
+    "简中": "cn",
+    "官服": "cn",
+    "中服": "cn",
+    "global": "global",
+    "国际服": "global",
+    "国际": "global",
+    "外服": "global",
+    "海外服": "global",
+    "os": "global",
+    "日服": "global",
+    "jp": "global",
+    "台服": "global",
+    "tw": "global",
+    "韩服": "global",
+    "kr": "global",
+    "美服": "global",
+    "亚服": "global",
+}
+
+_SERVER_SUFFIXES: tuple[str, ...] = tuple(
+    sorted((k for k in SERVER_ALIASES if k), key=len, reverse=True)
+)
+
+_SERVER_LABEL: dict[ServerRegion, str] = {
+    "cn": "国服",
+    "global": "国际服",
+}
 
 _STATUS_TEXT = {
     "upcoming": "🟡 即将开始",
     "ongoing": "🔴 维护中",
     "completed": "🟢 已完成",
 }
+
+
+def _build_alias_map(adapters: Sequence[type[BaseGameAdapter]]) -> dict[str, str]:
+    alias_map = dict(GAME_ALIASES)
+    for adapter in adapters:
+        alias_map[adapter.game_id.lower()] = adapter.game_id
+        alias_map[adapter.display_name.lower()] = adapter.game_id
+        for alias in getattr(adapter, "aliases", ()):
+            cleaned = str(alias).strip().lower()
+            if cleaned:
+                alias_map[cleaned] = adapter.game_id
+    return alias_map
+
+
+def _supported_servers_for(
+    game_id: str,
+    adapters: Sequence[type[BaseGameAdapter]],
+) -> list[ServerRegion]:
+    for adapter in adapters:
+        if adapter.game_id == game_id:
+            srvs = tuple(getattr(adapter, "supported_servers", ALL_SERVERS))
+            if srvs:
+                return list(srvs)
+    return list(ALL_SERVERS)
+
+
+def _canonical_servers(
+    servers: Sequence[ServerRegion],
+    allowed: Sequence[ServerRegion] = ALL_SERVERS,
+) -> list[ServerRegion]:
+    allowed_set = set(allowed)
+    selected = {s for s in servers if s in allowed_set}
+    return [s for s in ALL_SERVERS if s in selected]
 
 
 def resolve_game_id(
@@ -68,16 +180,156 @@ def resolve_game_id(
     lowered = raw.lower()
     if lowered in _ALL_TOKENS:
         return None
-    if lowered in GAME_ALIASES:
-        return GAME_ALIASES[lowered]
 
     adapter_list = list(adapters) if adapters is not None else discover_adapters()
-    for adapter in adapter_list:
-        if adapter.game_id.lower() == lowered or adapter.display_name.lower() == lowered:
-            return adapter.game_id
+    alias_map = _build_alias_map(adapter_list)
+    if lowered in alias_map:
+        return alias_map[lowered]
 
     supported = "、".join(f"{a.display_name}({a.game_id})" for a in adapter_list)
     raise ValueError(f"未识别的游戏：{raw}。当前支持：{supported}")
+
+
+def resolve_server(query: str | None) -> ServerRegion | None:
+    """Resolve user-provided server label to 'cn', 'global', or None (all servers)."""
+    raw = (query or "").strip()
+    lowered = raw.lower()
+    if lowered in SERVER_ALIASES:
+        return SERVER_ALIASES[lowered]
+    raise ValueError(f"未识别的区服：{raw}。支持：国服 (cn)、国际服 (global)、全服 (all)")
+
+
+def _parse_single_token(
+    token: str,
+    adapter_list: Sequence[type[BaseGameAdapter]],
+) -> tuple[str | None, ServerRegion | None, bool]:
+    """Parse one token into (game_id, server, has_explicit_server)."""
+    raw = token.strip()
+    lowered = raw.lower()
+    alias_map = _build_alias_map(adapter_list)
+
+    for sep in (":", "：", "/"):
+        if sep in raw:
+            left, right = raw.split(sep, 1)
+            left_s = left.strip()
+            right_s = right.strip()
+            if not left_s:
+                raise ValueError(f"无法解析的订阅/查询条目：{raw}")
+            gid = resolve_game_id(left_s, adapters=adapter_list)
+            if gid is None:
+                raise ValueError(f"无法解析的游戏名称：{left_s}")
+            srv = resolve_server(right_s)
+            return gid, srv, True
+
+    if lowered in SERVER_ALIASES:
+        return None, SERVER_ALIASES[lowered], True
+
+    if lowered in alias_map:
+        return alias_map[lowered], None, False
+
+    for suffix in _SERVER_SUFFIXES:
+        if lowered.endswith(suffix) and len(lowered) > len(suffix):
+            prefix = lowered[: len(lowered) - len(suffix)].strip()
+            if prefix in alias_map:
+                return alias_map[prefix], SERVER_ALIASES[suffix], True
+
+    supported = "、".join(f"{a.display_name}({a.game_id})" for a in adapter_list)
+    raise ValueError(f"未识别的游戏或区服：{raw}。当前支持：{supported}")
+
+
+def parse_game_and_server(
+    query: str | None = None,
+    server: str | None = None,
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+) -> tuple[str | None, ServerRegion | None]:
+    """Parse flexible '[game] [server]' inputs into (game_id, server)."""
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    raw_query = (query or "").strip()
+    raw_server = (server or "").strip()
+
+    if raw_server:
+        srv = resolve_server(raw_server)
+        gid = resolve_game_id(raw_query, adapters=adapter_list) if raw_query else None
+        return gid, srv
+
+    if not raw_query or raw_query.lower() in _ALL_TOKENS:
+        return None, None
+
+    tokens = [tok for tok in re.split(r"[\s,，、]+", raw_query) if tok]
+    if len(tokens) == 1:
+        gid, srv, _ = _parse_single_token(tokens[0], adapter_list)
+        return gid, srv
+
+    if len(tokens) == 2:
+        g0, s0, exp0 = _parse_single_token(tokens[0], adapter_list)
+        g1, s1, exp1 = _parse_single_token(tokens[1], adapter_list)
+        if g0 is not None and g1 is None and not exp0:
+            return g0, s1
+        if g1 is not None and g0 is None and not exp1:
+            return g1, s0
+        raise ValueError(
+            f"无法同时解析两个游戏或冲突参数：{raw_query}。"
+            "单次查询请传入 `[游戏] [区服]`，例如：鸣潮 国服。"
+        )
+
+    raise ValueError("参数过多，单次查询最多支持 `[游戏] [区服]`。")
+
+
+def parse_subscription_targets(
+    raw: str | None,
+    *,
+    default_games: Sequence[str] = (),
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+) -> dict[str, list[ServerRegion]]:
+    """Parse batch subscription expressions such as '鸣潮 原神全服 明日方舟国际服'."""
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    cleaned = (raw or "").strip()
+
+    if not cleaned or cleaned.lower() in _ALL_TOKENS:
+        defaults: dict[str, list[ServerRegion]] = {}
+        for item in default_games:
+            gid = resolve_game_id(item, adapters=adapter_list)
+            if gid is not None:
+                defaults[gid] = _supported_servers_for(gid, adapter_list)
+        return defaults
+
+    tokens = [tok for tok in re.split(r"[\s,，、]+", cleaned) if tok]
+    entries: list[list[object]] = []  # [gid, server, explicit_server]
+
+    for tok in tokens:
+        gid, srv, explicit = _parse_single_token(tok, adapter_list)
+        if gid is not None:
+            entries.append([gid, srv, explicit])
+            continue
+
+        # Pure server token modifies the immediately preceding game
+        if not entries:
+            raise ValueError(
+                f"请先指定要订阅的游戏名称，再附带区服：{tok}（例如：/radar sub 鸣潮 {tok}）"
+            )
+        prev = entries[-1]
+        if not bool(prev[2]):
+            prev[1] = srv
+            prev[2] = True
+        else:
+            entries.append([prev[0], srv, True])
+
+    merged: dict[str, set[ServerRegion]] = {}
+    for entry_gid, entry_srv, _ in entries:
+        gid_str = str(entry_gid)
+        allowed = _supported_servers_for(gid_str, adapter_list)
+        bucket = merged.setdefault(gid_str, set())
+        if entry_srv is None:
+            bucket.update(allowed)
+        elif entry_srv in allowed:
+            bucket.add(entry_srv)
+        else:
+            raise ValueError(f"{gid_str} 暂不支持区服：{_SERVER_LABEL[entry_srv]}")
+
+    return {
+        gid: _canonical_servers(list(srvs), _supported_servers_for(gid, adapter_list))
+        for gid, srvs in merged.items()
+    }
 
 
 class RadarService:
@@ -326,25 +578,49 @@ def _fmt_dt(dt: datetime | None) -> str:
     return dt.strftime("%Y-%m-%d %H:%M")
 
 
-def _format_code_lines(codes: list[RedeemCode], *, include_expired: bool = False) -> list[str]:
-    selected = codes if include_expired else [c for c in codes if c.status == "active"]
+def _format_code_lines(
+    codes: list[RedeemCode],
+    *,
+    include_expired: bool = False,
+    server: ServerRegion | None = None,
+) -> list[str]:
+    selected = [
+        c
+        for c in codes
+        if (include_expired or c.status == "active") and (server is None or c.server == server)
+    ]
     if not selected:
+        if server is not None:
+            return [f"  暂无{_SERVER_LABEL[server]}有效兑换码。"]
         return ["  暂无有效兑换码。"]
     lines: list[str] = []
     for c in selected:
-        srv = "国服" if c.server == "cn" else "国际服"
+        srv = _SERVER_LABEL.get(c.server, c.server)
+        srv_meta = f"{srv} · {c.channel}" if c.channel else srv
+        tags_str = f" [{'、'.join(c.tags)}]" if c.tags else ""
         exp = _fmt_dt(c.expire_at)
         reward = c.rewards or "详见公告"
         tag = "[已过期] " if c.status == "expired" else ""
-        lines.append(f"  - {tag}{c.code}（{srv}）| 奖励：{reward} | 过期：{exp}")
+        lines.append(
+            f"  - {tag}{c.code}（{srv_meta}）{tags_str} | 奖励：{reward} | 过期：{exp}"
+        )
     return lines
 
 
-def _format_maint_lines(items: list[MaintenanceInfo]) -> list[str]:
-    if not items:
+def _format_maint_lines(
+    items: list[MaintenanceInfo],
+    *,
+    server: ServerRegion | None = None,
+) -> list[str]:
+    selected = [m for m in items if server is None or m.server == server]
+    if not selected:
+        if server is not None:
+            return [f"  暂无近期{_SERVER_LABEL[server]}维护公告。"]
         return ["  暂无近期维护公告。"]
+    show_server = server is not None or any(m.server != "cn" for m in selected)
     lines: list[str] = []
-    for m in items[:2]:
+    for m in selected[:2]:
+        srv_prefix = f"[{_SERVER_LABEL.get(m.server, m.server)}] " if show_server else ""
         ver = f"v{m.version} " if m.version else ""
         status = _STATUS_TEXT.get(m.status, m.status)
         end_str = _fmt_dt(m.end_time)
@@ -352,7 +628,7 @@ def _format_maint_lines(items: list[MaintenanceInfo]) -> list[str]:
             end_str = f"约 {end_str}"
         comp = f" | 补偿：{m.compensation}" if m.compensation else ""
         lines.append(
-            f"  - {ver}{status} | {_fmt_dt(m.start_time)} ~ {end_str}{comp}"
+            f"  - {srv_prefix}{ver}{status} | {_fmt_dt(m.start_time)} ~ {end_str}{comp}"
         )
     return lines
 
@@ -361,27 +637,41 @@ def format_codes_message(
     data: RadarData,
     game_id: str | None = None,
     *,
+    server: ServerRegion | None = None,
     include_expired: bool = False,
 ) -> str:
     targets = _iter_target_games(data, game_id)
     if not targets:
         return "未找到该游戏的数据。"
-    parts: list[str] = ["🎁 游戏前瞻/活动兑换码"]
+    title = "🎁 游戏前瞻/活动兑换码"
+    if server is not None:
+        title += f"（{_SERVER_LABEL[server]}）"
+    parts: list[str] = [title]
     for gid, gdata in targets:
         parts.append(f"\n【{gdata.name} ({gid})】")
-        parts.extend(_format_code_lines(gdata.codes, include_expired=include_expired))
+        parts.extend(
+            _format_code_lines(gdata.codes, include_expired=include_expired, server=server)
+        )
     parts.append(f"\n更新时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 
-def format_maintenance_message(data: RadarData, game_id: str | None = None) -> str:
+def format_maintenance_message(
+    data: RadarData,
+    game_id: str | None = None,
+    *,
+    server: ServerRegion | None = None,
+) -> str:
     targets = _iter_target_games(data, game_id)
     if not targets:
         return "未找到该游戏的数据。"
-    parts: list[str] = ["🛠️ 游戏版本停服维护情报"]
+    title = "🛠️ 游戏版本停服维护情报"
+    if server is not None:
+        title += f"（{_SERVER_LABEL[server]}）"
+    parts: list[str] = [title]
     for gid, gdata in targets:
         parts.append(f"\n【{gdata.name} ({gid})】")
-        parts.extend(_format_maint_lines(gdata.maintenance))
+        parts.extend(_format_maint_lines(gdata.maintenance, server=server))
     parts.append(f"\n更新时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
@@ -390,22 +680,106 @@ def format_overview_message(
     data: RadarData,
     game_id: str | None = None,
     source_tag: str = "",
+    *,
+    server: ServerRegion | None = None,
 ) -> str:
     targets = _iter_target_games(data, game_id)
     if not targets:
         return "未找到该游戏的数据。"
     header = "📡 游戏前瞻与维护雷达"
+    tags: list[str] = []
+    if server is not None:
+        tags.append(_SERVER_LABEL[server])
     if source_tag:
-        header += f"（数据源：{source_tag}）"
+        tags.append(f"数据源：{source_tag}")
+    if tags:
+        header += f"（{'，'.join(tags)}）"
     parts: list[str] = [header]
     for gid, gdata in targets:
         parts.append(f"\n【{gdata.name} ({gid})】")
         parts.append("• 版本维护：")
-        parts.extend(_format_maint_lines(gdata.maintenance))
+        parts.extend(_format_maint_lines(gdata.maintenance, server=server))
         parts.append("• 有效兑换码：")
-        parts.extend(_format_code_lines(gdata.codes, include_expired=False))
+        parts.extend(_format_code_lines(gdata.codes, include_expired=False, server=server))
     parts.append(f"\n数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
+
+
+def format_games_message(
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+) -> str:
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    if not adapter_list:
+        return "当前未发现任何已注册的游戏适配器。"
+    lines: list[str] = [f"🎮 当前支持的游戏（共 {len(adapter_list)} 款）："]
+    for adapter in adapter_list:
+        aliases = [
+            a
+            for a in getattr(adapter, "aliases", ())
+            if a and a.lower() != adapter.display_name.lower()
+        ]
+        if not aliases:
+            aliases = [
+                k
+                for k, v in GAME_ALIASES.items()
+                if v == adapter.game_id and k.lower() != adapter.display_name.lower()
+            ]
+        srvs = tuple(getattr(adapter, "supported_servers", ALL_SERVERS))
+        srv_text = " / ".join(_SERVER_LABEL.get(s, s) for s in srvs)
+        alias_text = f" | 简称：{' / '.join(aliases)}" if aliases else ""
+        lines.append(f"• {adapter.display_name} (`{adapter.game_id}`) — {srv_text}{alias_text}")
+    lines.append("\n查询示例：/兑换码 鸣潮 或 /兑换码 绝区零 国际服")
+    lines.append("订阅示例：/radar sub 鸣潮 绝区零国服")
+    return "\n".join(lines)
+
+
+def format_servers_label(servers: Sequence[ServerRegion]) -> str:
+    ordered = _canonical_servers(servers)
+    if not ordered:
+        return "无"
+    if len(ordered) == 1:
+        return f"仅{_SERVER_LABEL[ordered[0]]}"
+    return " / ".join(_SERVER_LABEL[s] for s in ordered)
+
+
+def format_subscriptions_message(
+    subs: Mapping[str, Sequence[ServerRegion]],
+    *,
+    enable_push: bool = True,
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+) -> str:
+    if not subs:
+        return (
+            "📭 当前会话暂未订阅任何游戏。\n"
+            "使用 `/radar sub 鸣潮 绝区零国服` 可批量订阅。"
+        )
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    name_map = {a.game_id: a.display_name for a in adapter_list}
+    lines: list[str] = ["🔔 当前会话已订阅的雷达推送："]
+    for gid, srvs in subs.items():
+        gname = name_map.get(gid, gid)
+        lines.append(f"• {gname} (`{gid}`)：{format_servers_label(srvs)}")
+    if not enable_push:
+        lines.append(
+            "\n提示：当前插件配置 enable_push=false，"
+            "请在 AstrBot 插件设置中开启以启用后台定时推送。"
+        )
+    else:
+        lines.append("\n提示：后台定时推送已开启；发送 `/radar unsub [游戏[区服]]` 可调整订阅。")
+    return "\n".join(lines)
+
+
+def _normalize_loaded_servers(raw_servers: object) -> list[ServerRegion]:
+    if not isinstance(raw_servers, list):
+        return []
+    collected: list[ServerRegion] = []
+    for item in raw_servers:
+        token = str(item).strip().lower()
+        if token in {"all", "全部", "全服"}:
+            return list(ALL_SERVERS)
+        if token in {"cn", "global"}:
+            collected.append(token)  # type: ignore[arg-type]
+    return _canonical_servers(collected)
 
 
 class SubscriptionStore:
@@ -414,7 +788,7 @@ class SubscriptionStore:
     def __init__(self, data_dir: Path) -> None:
         self.path = Path(data_dir) / "subscriptions.json"
         self.initialized: bool = False
-        self.targets: dict[str, list[str]] = {}
+        self.targets: dict[str, dict[str, list[ServerRegion]]] = {}
         self.pushed_codes: set[str] = set()
         self.pushed_maintenance: set[str] = set()
         self.pushed_last_seen: dict[str, str] = {}
@@ -428,12 +802,29 @@ class SubscriptionStore:
             if isinstance(raw, dict):
                 self.initialized = bool(raw.get("initialized", False))
                 targets = raw.get("targets") or {}
+                parsed_targets: dict[str, dict[str, list[ServerRegion]]] = {}
                 if isinstance(targets, dict):
-                    self.targets = {
-                        str(k): [str(g) for g in v]
-                        for k, v in targets.items()
-                        if isinstance(v, list)
-                    }
+                    for umo, val in targets.items():
+                        umo_key = str(umo)
+                        if isinstance(val, list):
+                            # Legacy format: list[game_id] -> subscribe all servers
+                            game_map: dict[str, list[ServerRegion]] = {}
+                            for g in val:
+                                gid = str(g).strip()
+                                if gid and gid not in game_map:
+                                    game_map[gid] = list(ALL_SERVERS)
+                            if game_map:
+                                parsed_targets[umo_key] = game_map
+                        elif isinstance(val, dict):
+                            game_map = {}
+                            for g, srvs in val.items():
+                                gid = str(g).strip()
+                                norm_srvs = _normalize_loaded_servers(srvs)
+                                if gid and norm_srvs:
+                                    game_map[gid] = norm_srvs
+                            if game_map:
+                                parsed_targets[umo_key] = game_map
+                self.targets = parsed_targets
                 self.pushed_codes = {str(x) for x in (raw.get("pushed_codes") or [])}
                 self.pushed_maintenance = {
                     str(x) for x in (raw.get("pushed_maintenance") or [])
@@ -449,6 +840,7 @@ class SubscriptionStore:
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
+            "schema_version": 2,
             "initialized": self.initialized,
             "targets": self.targets,
             "pushed_codes": sorted(self.pushed_codes),
@@ -458,33 +850,73 @@ class SubscriptionStore:
         rendered = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         atomic_write_text(self.path, rendered)
 
-    def subscribe(self, umo: str, game_ids: Sequence[str]) -> list[str]:
-        existing = list(self.targets.get(umo, []))
-        for gid in game_ids:
-            if gid not in existing:
-                existing.append(gid)
-        self.targets[umo] = existing
+    def subscribe_targets(
+        self,
+        umo: str,
+        game_servers: Mapping[str, Sequence[ServerRegion]],
+    ) -> dict[str, list[ServerRegion]]:
+        current = dict(self.targets.get(umo, {}))
+        for gid, srvs in game_servers.items():
+            existing = current.get(gid, [])
+            merged = _canonical_servers([*existing, *srvs])
+            if merged:
+                current[gid] = merged
+        if current:
+            self.targets[umo] = current
         self._save()
-        return list(existing)
+        return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
 
-    def unsubscribe(self, umo: str, game_ids: Sequence[str] | None = None) -> list[str]:
-        if game_ids is None:
+    def unsubscribe_targets(
+        self,
+        umo: str,
+        game_servers: Mapping[str, Sequence[ServerRegion]] | None = None,
+    ) -> dict[str, list[ServerRegion]]:
+        if game_servers is None:
             self.targets.pop(umo, None)
             self._save()
-            return []
-        existing = [g for g in self.targets.get(umo, []) if g not in set(game_ids)]
-        if existing:
-            self.targets[umo] = existing
+            return {}
+        current = {k: list(v) for k, v in self.targets.get(umo, {}).items()}
+        for gid, srvs in game_servers.items():
+            if gid not in current:
+                continue
+            remove_set = set(srvs)
+            remaining = [s for s in current[gid] if s not in remove_set]
+            if remaining:
+                current[gid] = remaining
+            else:
+                current.pop(gid, None)
+        if current:
+            self.targets[umo] = current
         else:
             self.targets.pop(umo, None)
         self._save()
-        return list(existing)
+        return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
+
+    def get_subscription_details(self, umo: str) -> dict[str, list[ServerRegion]]:
+        return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
+
+    def list_target_details(self) -> dict[str, dict[str, list[ServerRegion]]]:
+        return {
+            umo: {gid: list(srvs) for gid, srvs in game_map.items()}
+            for umo, game_map in self.targets.items()
+        }
+
+    def subscribe(self, umo: str, game_ids: Sequence[str]) -> list[str]:
+        updated = self.subscribe_targets(umo, {gid: list(ALL_SERVERS) for gid in game_ids})
+        return list(updated.keys())
+
+    def unsubscribe(self, umo: str, game_ids: Sequence[str] | None = None) -> list[str]:
+        if game_ids is None:
+            self.unsubscribe_targets(umo, None)
+            return []
+        updated = self.unsubscribe_targets(umo, {gid: list(ALL_SERVERS) for gid in game_ids})
+        return list(updated.keys())
 
     def get_subscriptions(self, umo: str) -> list[str]:
-        return list(self.targets.get(umo, []))
+        return list(self.targets.get(umo, {}).keys())
 
     def list_targets(self) -> dict[str, list[str]]:
-        return {k: list(v) for k, v in self.targets.items()}
+        return {k: list(v.keys()) for k, v in self.targets.items()}
 
     def _prune_pushed_keys(self, known_keys: set[str], ref_now: datetime) -> bool:
         changed = False
@@ -534,14 +966,21 @@ class SubscriptionStore:
 
         for gid, gdata in data.games.items():
             for c in gdata.codes:
-                c_key = f"{gid}:{c.code}"
+                c_key = f"{gid}:{c.server}:{c.code}"
+                legacy_c_key = f"{gid}:{c.code}"
                 known_keys.add(c_key)
+                if legacy_c_key in self.pushed_codes:
+                    known_keys.add(legacy_c_key)
                 if c.status == "active":
                     active_code_keys[c_key] = (gid, c)
             for m in gdata.maintenance:
-                m_key = f"{gid}:{m.start_time.isoformat()}:{m.status}"
+                m_key = f"{gid}:{m.server}:{m.start_time.isoformat()}:{m.status}"
+                legacy_m_key = f"{gid}:{m.start_time.isoformat()}:{m.status}"
                 known_keys.add(m_key)
+                if legacy_m_key in self.pushed_maintenance:
+                    known_keys.add(legacy_m_key)
                 if m.version:
+                    known_keys.add(f"{gid}:{m.server}:{m.version}:{m.status}")
                     known_keys.add(f"{gid}:{m.version}:{m.status}")
                 if m.status in {"upcoming", "ongoing"}:
                     active_maint_keys[m_key] = (gid, m)
@@ -556,18 +995,22 @@ class SubscriptionStore:
 
         new_codes_by_game: dict[str, list[RedeemCode]] = {}
         for key, (gid, code_obj) in active_code_keys.items():
-            if key not in self.pushed_codes:
+            legacy_c_key = f"{gid}:{code_obj.code}"
+            if key not in self.pushed_codes and legacy_c_key not in self.pushed_codes:
                 new_codes_by_game.setdefault(gid, []).append(code_obj)
 
         new_maint_by_game: dict[str, list[MaintenanceInfo]] = {}
         for key, (gid, maint_obj) in active_maint_keys.items():
-            legacy_key = (
-                f"{gid}:{maint_obj.version}:{maint_obj.status}" if maint_obj.version else None
-            )
-            already_pushed = (key in self.pushed_maintenance) or (
-                legacy_key is not None and legacy_key in self.pushed_maintenance
-            )
-            if not already_pushed:
+            candidate_keys = [
+                key,
+                f"{gid}:{maint_obj.start_time.isoformat()}:{maint_obj.status}",
+            ]
+            if maint_obj.version:
+                candidate_keys.append(
+                    f"{gid}:{maint_obj.server}:{maint_obj.version}:{maint_obj.status}"
+                )
+                candidate_keys.append(f"{gid}:{maint_obj.version}:{maint_obj.status}")
+            if not any(k in self.pushed_maintenance for k in candidate_keys):
                 new_maint_by_game.setdefault(gid, []).append(maint_obj)
 
         if not new_codes_by_game and not new_maint_by_game:
@@ -578,11 +1021,12 @@ class SubscriptionStore:
         notifications: dict[str, str] = {}
         for umo, sub_games in self.targets.items():
             chunks: list[str] = []
-            for gid in sub_games:
+            for gid, subscribed_servers in sub_games.items():
+                srv_set = set(subscribed_servers)
                 gdata = data.games.get(gid)
                 gname = gdata.name if gdata else gid
-                c_list = new_codes_by_game.get(gid, [])
-                m_list = new_maint_by_game.get(gid, [])
+                c_list = [c for c in new_codes_by_game.get(gid, []) if c.server in srv_set]
+                m_list = [m for m in new_maint_by_game.get(gid, []) if m.server in srv_set]
                 if not c_list and not m_list:
                     continue
                 sec: list[str] = [f"【{gname}】"]

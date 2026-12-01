@@ -3,16 +3,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
-from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
+from .config import LATEST_PATH, MANUAL_PATH, README_PATH, atomic_write_text, now_cn
 from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
+from .render_card import build_help_card_html
 from .render_readme import render_dashboard, update_readme
 
 
@@ -115,7 +117,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="game-pulse-radar 数据更新入口")
     parser.add_argument("--dry-run", action="store_true", help="仅抓取和合并，不写入文件")
     parser.add_argument("--only", dest="only_game", default=None, help="仅抓取指定 game_id")
+    parser.add_argument(
+        "--export-help-html",
+        default=None,
+        help="导出静态 HTML 帮助卡片到指定路径并退出",
+    )
     args = parser.parse_args(argv)
+    if args.export_help_html:
+        out_path = Path(args.export_help_html)
+        html_doc = build_help_card_html()
+        atomic_write_text(out_path, html_doc)
+        logger.info("已导出静态 HTML 帮助卡片至：%s", out_path)
+        return 0
     return asyncio.run(run_radar(dry_run=args.dry_run, only_game=args.only_game))
 
 

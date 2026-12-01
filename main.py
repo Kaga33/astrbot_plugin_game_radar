@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -10,26 +11,48 @@ from astrbot.api.star import Context, Star, StarTools
 
 if __package__:
     from .src.llm_parser import LLMParser
+    from .src.render_card import build_help_card_html, build_help_text
     from .src.service import (
         DEFAULT_DATA_URL,
         RadarService,
         SubscriptionStore,
         format_codes_message,
+        format_games_message,
         format_maintenance_message,
         format_overview_message,
-        resolve_game_id,
+        format_servers_label,
+        format_subscriptions_message,
+        parse_game_and_server,
+        parse_subscription_targets,
     )
 else:  # pragma: no cover - fallback when loaded directly as top-level module
     from src.llm_parser import LLMParser
+    from src.render_card import build_help_card_html, build_help_text
     from src.service import (
         DEFAULT_DATA_URL,
         RadarService,
         SubscriptionStore,
         format_codes_message,
+        format_games_message,
         format_maintenance_message,
         format_overview_message,
-        resolve_game_id,
+        format_servers_label,
+        format_subscriptions_message,
+        parse_game_and_server,
+        parse_subscription_targets,
     )
+
+_SUB_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?sub\b\s*)", re.IGNORECASE)
+_UNSUB_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?unsub\b\s*)", re.IGNORECASE)
+_HELP_PREFIX_RE = re.compile(r"^\s*(?:[/!！.]?\s*(?:radar\s+)?help\b\s*)", re.IGNORECASE)
+_ALL_RESET_TOKENS = {"", "all", "全部", "全服", "所有"}
+
+
+def _extract_command_tail(event: AstrMessageEvent, prefix_re: re.Pattern[str]) -> str:
+    raw = str(getattr(event, "message_str", "") or "").strip()
+    if not raw:
+        return ""
+    return prefix_re.sub("", raw, count=1).strip()
 
 
 def _parse_int_config(raw: Any, default: int, *, min_value: int = 0) -> int:
@@ -149,31 +172,33 @@ class GameRadarPlugin(Star):
             logger.info("GameRadarPlugin 定时推送任务已停止")
 
     @filter.command("兑换码")
-    async def cmd_codes(self, event: AstrMessageEvent, game: str = "") -> Any:
+    async def cmd_codes(self, event: AstrMessageEvent, game: str = "", server: str = "") -> Any:
         """查询游戏最新前瞻/活动兑换码"""
         try:
-            gid = resolve_game_id(game)
+            gid, srv = parse_game_and_server(f"{game} {server}".strip())
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
             data, _ = await self.service.get_data()
-            yield event.plain_result(format_codes_message(data, gid))
+            yield event.plain_result(format_codes_message(data, gid, server=srv))
         except Exception as exc:
             logger.error("查询兑换码失败：%s", exc)
             yield event.plain_result(f"获取兑换码失败，请稍后重试：{exc}")
 
     @filter.command("维护")
-    async def cmd_maintenance(self, event: AstrMessageEvent, game: str = "") -> Any:
+    async def cmd_maintenance(
+        self, event: AstrMessageEvent, game: str = "", server: str = ""
+    ) -> Any:
         """查询游戏版本更新停服维护时间"""
         try:
-            gid = resolve_game_id(game)
+            gid, srv = parse_game_and_server(f"{game} {server}".strip())
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
             data, _ = await self.service.get_data()
-            yield event.plain_result(format_maintenance_message(data, gid))
+            yield event.plain_result(format_maintenance_message(data, gid, server=srv))
         except Exception as exc:
             logger.error("查询维护信息失败：%s", exc)
             yield event.plain_result(f"获取维护信息失败，请稍后重试：{exc}")
@@ -183,66 +208,95 @@ class GameRadarPlugin(Star):
         """游戏前瞻兑换码与更新维护雷达"""
 
     @radar_group.command("status")
-    async def radar_status(self, event: AstrMessageEvent, game: str = "") -> Any:
+    async def radar_status(
+        self, event: AstrMessageEvent, game: str = "", server: str = ""
+    ) -> Any:
         """查看游戏综合雷达状态（维护 + 有效兑换码）"""
         try:
-            gid = resolve_game_id(game)
+            gid, srv = parse_game_and_server(f"{game} {server}".strip())
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
             data, source = await self.service.get_data()
-            yield event.plain_result(format_overview_message(data, gid, source_tag=source))
+            yield event.plain_result(
+                format_overview_message(data, gid, source_tag=source, server=srv)
+            )
         except Exception as exc:
             logger.error("查询雷达状态失败：%s", exc)
             yield event.plain_result(f"获取雷达状态失败：{exc}")
 
     @radar_group.command("codes")
-    async def radar_codes(self, event: AstrMessageEvent, game: str = "") -> Any:
+    async def radar_codes(
+        self, event: AstrMessageEvent, game: str = "", server: str = ""
+    ) -> Any:
         """查看有效兑换码"""
-        async for res in self.cmd_codes(event, game):
+        async for res in self.cmd_codes(event, game, server):
             yield res
 
     @radar_group.command("maint")
-    async def radar_maint(self, event: AstrMessageEvent, game: str = "") -> Any:
+    async def radar_maint(
+        self, event: AstrMessageEvent, game: str = "", server: str = ""
+    ) -> Any:
         """查看版本更新维护时间"""
-        async for res in self.cmd_maintenance(event, game):
+        async for res in self.cmd_maintenance(event, game, server):
             yield res
 
     @radar_group.command("sub")
-    async def radar_sub(self, event: AstrMessageEvent, game: str = "") -> Any:
-        """为当前会话订阅雷达自动推送"""
+    async def radar_sub(self, event: AstrMessageEvent) -> Any:
+        """为当前会话订阅雷达自动推送（支持多游戏与按区服批量订阅）"""
+        tail = _extract_command_tail(event, _SUB_PREFIX_RE)
         try:
-            gid = resolve_game_id(game)
+            targets = parse_subscription_targets(tail, default_games=self.default_games)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
-        targets = [gid] if gid else list(self.default_games)
-        saved = self.subscriptions.subscribe(event.unified_msg_origin, targets)
+        saved = self.subscriptions.subscribe_targets(event.unified_msg_origin, targets)
+        summary = "、".join(f"{gid}({format_servers_label(srvs)})" for gid, srvs in saved.items())
         hint = ""
         if not self.enable_push:
             hint = (
                 "\n提示：当前插件配置 enable_push=false，"
                 "请在 AstrBot 插件设置中开启以启用定时推送。"
             )
-        yield event.plain_result(f"已为当前会话订阅推送：{', '.join(saved)}{hint}")
+        yield event.plain_result(f"已为当前会话订阅推送：{summary}{hint}")
 
     @radar_group.command("unsub")
-    async def radar_unsub(self, event: AstrMessageEvent, game: str = "") -> Any:
+    async def radar_unsub(self, event: AstrMessageEvent) -> Any:
         """取消当前会话的雷达自动推送订阅"""
+        tail = _extract_command_tail(event, _UNSUB_PREFIX_RE)
+        if tail.lower() in _ALL_RESET_TOKENS:
+            self.subscriptions.unsubscribe_targets(event.unified_msg_origin, None)
+            yield event.plain_result("已清空当前会话的雷达推送订阅。")
+            return
+
         try:
-            gid = resolve_game_id(game)
+            targets = parse_subscription_targets(tail)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
-        remaining = self.subscriptions.unsubscribe(
-            event.unified_msg_origin,
-            [gid] if gid else None,
-        )
+
+        remaining = self.subscriptions.unsubscribe_targets(event.unified_msg_origin, targets)
         if remaining:
-            yield event.plain_result(f"已取消订阅，当前仍保留：{', '.join(remaining)}")
+            summary = "、".join(
+                f"{gid}({format_servers_label(srvs)})" for gid, srvs in remaining.items()
+            )
+            yield event.plain_result(f"已取消指定订阅，当前仍保留：{summary}")
         else:
             yield event.plain_result("已清空当前会话的雷达推送订阅。")
+
+    @radar_group.command("subs")
+    async def radar_subs(self, event: AstrMessageEvent) -> Any:
+        """查看当前会话已订阅的游戏与区服"""
+        subs = self.subscriptions.get_subscription_details(event.unified_msg_origin)
+        yield event.plain_result(
+            format_subscriptions_message(subs, enable_push=self.enable_push)
+        )
+
+    @radar_group.command("games")
+    async def radar_games(self, event: AstrMessageEvent) -> Any:
+        """查看当前支持的所有游戏、别名与区服"""
+        yield event.plain_result(format_games_message())
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @radar_group.command("refresh")
@@ -256,20 +310,25 @@ class GameRadarPlugin(Star):
             yield event.plain_result(f"强制刷新失败：{exc}")
 
     @radar_group.command("help")
-    async def radar_help(self, event: AstrMessageEvent) -> Any:
-        """显示雷达插件指令帮助"""
-        help_text = (
-            "📡 游戏前瞻与维护雷达指令说明：\n"
-            "• /兑换码 [鸣潮|绝区零] — 查询最新有效兑换码\n"
-            "• /维护 [鸣潮|绝区零] — 查询版本更新停服维护时间\n"
-            "• /radar status [游戏] — 查看维护与兑换码总览\n"
-            "• /radar codes [游戏] — 同 /兑换码\n"
-            "• /radar maint [游戏] — 同 /维护\n"
-            "• /radar sub [游戏] — 为当前会话订阅新码/维护推送\n"
-            "• /radar unsub [游戏] — 取消当前会话订阅\n"
-            "• /radar refresh — 强制立即刷新数据（管理员）"
-        )
-        yield event.plain_result(help_text)
+    async def radar_help(self, event: AstrMessageEvent, mode: str = "") -> Any:
+        """显示雷达插件指令帮助（支持图文卡片及 /radar help text 纯文本降级）"""
+        resolved_mode = (mode or _extract_command_tail(event, _HELP_PREFIX_RE)).strip().lower()
+        if resolved_mode in {"text", "txt", "plain", "纯文本"}:
+            yield event.plain_result(build_help_text())
+            return
+
+        html_str = build_help_card_html()
+        renderer = getattr(self, "html_render", None)
+        if callable(renderer):
+            try:
+                img_url = await renderer(html_str, {})
+                if img_url:
+                    yield event.image_result(img_url)
+                    return
+            except Exception as exc:
+                logger.warning("帮助卡片渲染失败，已自动降级为纯文本：%s", exc)
+
+        yield event.plain_result(build_help_text())
 
     @filter.llm_tool(name="query_game_radar")
     async def query_game_radar(
@@ -277,15 +336,22 @@ class GameRadarPlugin(Star):
         event: AstrMessageEvent,
         game: str = "",
         topic: str = "all",
+        server: str = "",
     ) -> str:
-        """查询鸣潮、绝区零等游戏的前瞻/活动兑换码以及版本更新停服维护时间。
+        """查询多款二次元游戏的前瞻/活动兑换码以及版本更新停服维护时间。
+
+        支持游戏：鸣潮、绝区零、原神、崩坏：星穹铁道、战双帕弥什、
+        胜利女神：妮姬、蔚蓝档案、明日方舟、明日方舟：终末地。
 
         Args:
-            game(string): 游戏名称或代号（如 鸣潮/mc/wuthering_waves、绝区零/zzz），留空查全部。
+            game(string): 游戏名称或代号（如 鸣潮/mc、绝区零/zzz、原神/ys、
+                星铁/hsr、战双/pgr、妮姬/nikke、蔚蓝档案/ba、方舟/ak、终末地/endfield），
+                留空查全部。
             topic(string): 查询主题，可选 codes（兑换码）、maintenance（维护）、all（全部）。
+            server(string): 可选区服筛选，如 cn/国服、global/国际服，留空查全部区服。
         """
         try:
-            gid = resolve_game_id(game)
+            gid, srv = parse_game_and_server(game, server)
         except ValueError as exc:
             return str(exc)
 
@@ -296,7 +362,7 @@ class GameRadarPlugin(Star):
 
         normalized_topic = (topic or "all").strip().lower()
         if normalized_topic in {"codes", "code", "兑换码"}:
-            return format_codes_message(data, gid)
+            return format_codes_message(data, gid, server=srv)
         if normalized_topic in {"maintenance", "maint", "维护"}:
-            return format_maintenance_message(data, gid)
-        return format_overview_message(data, gid, source_tag=source)
+            return format_maintenance_message(data, gid, server=srv)
+        return format_overview_message(data, gid, source_tag=source, server=srv)

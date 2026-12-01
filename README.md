@@ -1,10 +1,21 @@
+<p align="center">
+  <img src="assets/logo.svg" width="96" alt="Game Pulse Radar Logo" />
+</p>
+
 # game-pulse-radar (`astrbot_plugin_game_radar`)
 
 > 游戏前瞻兑换码与版本更新维护雷达 —— **既可作为 AstrBot 插件一键安装使用，也可独立作为轻量 GitHub Actions 自动化数据看板**（免浏览器依赖）。
 
-首批支持：
-- **鸣潮** (`wuthering_waves`)
-- **绝区零** (`zzz`)
+目前支持 **9 款**热门二次元游戏（均支持 `国服` / `国际服` 区分）：
+- **鸣潮** (`wuthering_waves`) · 别名：`鸣潮` / `mc` / `ww`
+- **绝区零** (`zzz`) · 别名：`绝区零` / `zzz` / `绝`
+- **原神** (`genshin`) · 别名：`原神` / `ys` / `gi`
+- **崩坏：星穹铁道** (`hsr`) · 别名：`星铁` / `崩铁` / `铁道` / `hsr`
+- **战双帕弥什** (`pgr`) · 别名：`战双` / `pgr`
+- **胜利女神：妮姬** (`nikke`) · 别名：`妮姬` / `nikke` / `胜利女神`
+- **蔚蓝档案** (`blue_archive`) · 别名：`蔚蓝档案` / `ba` / `碧蓝档案`
+- **明日方舟** (`arknights`) · 别名：`明日方舟` / `方舟` / `粥` / `ak`
+- **明日方舟：终末地** (`endfield`) · 别名：`终末地` / `zmd` / `endfield`
 
 下游机器人插件、前端页面或脚本可以直接拉取仓库内的标准化 JSON 数据文件：
 
@@ -55,8 +66,10 @@ https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/lat
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `code` | `string` | 全大写兑换码 |
-| `game_id` | `string` | 游戏标识（如 `wuthering_waves`、`zzz`） |
+| `game_id` | `string` | 游戏标识（如 `wuthering_waves`、`zzz`、`genshin`、`nikke` 等） |
 | `server` | `"cn" \| "global"` | 区服（国服 / 国际服） |
+| `channel` | `string` | 发放渠道或细分来源（如 `前瞻直播`、`Discord`、`X/推特`、`TapTap`、`B站`、`日服`、`社区聚合`） |
+| `tags` | `list[string]` | 可选补充标签（如 `["限额"]`、`["日服"]`） |
 | `rewards` | `string` | 奖励描述 |
 | `source_title` | `string` | 来源公告或活动标题 |
 | `source_url` | `string` | 来源链接 |
@@ -70,6 +83,7 @@ https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/lat
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `game_id` | `string` | 游戏标识 |
+| `server` | `"cn" \| "global"` | 区服（国服 / 国际服） |
 | `version` | `string \| null` | 版本号（如 `"3.3"`） |
 | `title` | `string` | 维护公告标题 |
 | `start_time` | `string` | 维护开始时间（`+08:00`） |
@@ -105,17 +119,19 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 | 指令 | 权限 | 说明 |
 | --- | --- | --- |
-| `/兑换码 [鸣潮\|绝区零]` | 所有人 | 查询最新有效前瞻/活动兑换码 |
-| `/维护 [鸣潮\|绝区零]` | 所有人 | 查询版本更新停服维护时间与补偿 |
-| `/radar status [游戏]` | 所有人 | 查看维护状态 + 有效兑换码总览 |
-| `/radar codes [游戏]` | 所有人 | 同 `/兑换码` |
-| `/radar maint [游戏]` | 所有人 | 同 `/维护` |
-| `/radar sub [游戏]` | 所有人 | 为当前群/私聊会话订阅新码与维护状态变化推送 |
-| `/radar unsub [游戏]` | 所有人 | 取消当前会话订阅（不填参数则清空） |
+| `/兑换码 [游戏] [国服\|国际服]` | 所有人 | 查询最新有效前瞻/活动兑换码（支持按游戏、区服筛选，含渠道与标签） |
+| `/维护 [游戏] [国服\|国际服]` | 所有人 | 查询版本更新停服维护时间与补偿（区分国服/国际服） |
+| `/radar status [游戏] [区服]` | 所有人 | 查看维护状态 + 有效兑换码总览 |
+| `/radar codes [游戏] [区服]` | 所有人 | 同 `/兑换码` |
+| `/radar maint [游戏] [区服]` | 所有人 | 同 `/维护` |
+| `/radar games` | 所有人 | 查看支持的所有游戏、简称与区服 |
+| `/radar sub [游戏[区服] ...]` | 所有人 | 批量订阅推送（如 `/radar sub 鸣潮 原神全服 明日方舟国际服`；留空订阅默认列表） |
+| `/radar unsub [游戏[区服] ...]` | 所有人 | 批量退订指定游戏/区服（留空清空当前会话全部订阅） |
+| `/radar subs` | 所有人 | 查看当前会话已订阅的游戏及各自区服与推送开关状态 |
 | `/radar refresh` | 管理员 | 强制立即刷新雷达数据 |
-| `/radar help` | 所有人 | 显示指令帮助 |
+| `/radar help [text]` | 所有人 | 渲染浅色二次元清新风帮助卡片（`html_render` 不可用或传 `text` 时自动输出纯文本） |
 
-- **大模型 Tool**：内置 `query_game_radar` 工具，开启 AstrBot Agent/工具调用后，可直接用自然语言提问（例如“鸣潮最近什么时候维护？”、“绝区零有新兑换码吗？”）。
+- **大模型 Tool**：内置 `query_game_radar` 工具（支持 `game`、`topic`、`server` 参数），开启 AstrBot Agent/工具调用后，可直接用自然语言提问（例如“妮姬国际服最近有什么兑换码？”、“蔚蓝档案国服什么时候维护？”）。
 
 ### 3. WebUI 插件配置说明
 
@@ -160,6 +176,9 @@ uv run python -m src.main --dry-run
 
 # 仅抓取单款游戏
 uv run python -m src.main --only zzz
+
+# 导出静态 HTML 帮助卡片（用于离线浏览器预览）
+uv run python -m src.main --export-help-html help_preview.html
 ```
 
 运行测试与代码规范检查：

@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+from .hoyoverse_base import BaseHoyoverseAdapter
+
+
+class HSRAdapter(BaseHoyoverseAdapter):
+    game_id = "hsr"
+    display_name = "崩坏：星穹铁道"
+    aliases = ("星铁", "崩铁", "铁道", "hsr", "崩坏星穹铁道")
+    supported_servers = ("cn", "global")
+    icon_filename = "hsr.png"
+
+    ann_content_url = (
+        "https://hkrpg-ann-api.mihoyo.com/common/hkrpg_cn/announcement/api/getAnnContent"
+    )
+    ann_params = {
+        "game": "hkrpg",
+        "game_biz": "hkrpg_cn",
+        "lang": "zh-cn",
+        "bundle_id": "hkrpg_cn",
+        "platform": "pc",
+        "region": "prod_gf_cn",
+        "level": "60",
+        "uid": "100000000",
+    }
+    official_site_url = "https://sr.mihoyo.com/"
+    miyoushe_gids = "6"
+    miyoushe_official_uid = "288909600"
+    miyoushe_board_slug = "sr"
+    hoyolab_gids = "6"
+    livestream_default_title = "星穹铁道前瞻特别节目"

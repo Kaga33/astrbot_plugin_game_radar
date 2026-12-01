@@ -29,3 +29,95 @@
 | 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | ✅ `200 OK` | 必须携带 `Referer: https://www.miyoushe.com/`，否则返回 `403 Forbidden`。 |
 | 米游社前瞻直播接口 | `GET https://api-takumi.mihoyo.com/event/miyolive/index` + `https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode`（头带 `x-rpc-act_id`） | 待直播触发 | 当官方帖子中出现 `act_id=` 时自动联动请求，可获取结构化兑换码与奖励描述，并与米游社帖子做 4 层有效期合并。 |
 | HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=8&page_size=20&type=1\|2\|3` + `getPostFull` | ✅ `200 OK` | 需带 `x-rpc-language: zh-cn`；正文位于 `structured_content`（Quill Delta JSON 列表）。 |
+
+---
+
+## 3. 原神 (`genshin`)
+
+复用 `BaseHoyoverseAdapter`，以下接口均于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 游戏内公告内容（维护主力） | `GET https://hk4e-ann-api.mihoyo.com/common/hk4e_cn/announcement/api/getAnnContent?game=hk4e&game_biz=hk4e_cn&lang=zh-cn&bundle_id=hk4e_cn&platform=pc&region=cn_gf01&level=60&uid=100000000` | ✅ `200 OK` | 返回 `data.list`，解析「版本更新说明」时间、时长与原石补偿。 |
+| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=2&page_size=20&type=1\|2\|3` | ✅ `200 OK` | `type=1` 用于维护公告直链升级与前瞻兜底；`type=2,3` 补充活动/前瞻帖。 |
+| 米游社官号帖子列表 | `GET https://bbs-api.miyoushe.com/post/wapi/userPost?uid=75276539&size=20` | ✅ `200 OK` | 原神官方账号动态。 |
+| 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | ✅ `200 OK` | 需携带常规浏览器 `User-Agent`（缺省 UA 可能返回 `retcode=1034`）与 `Referer: https://www.miyoushe.com/`。 |
+| 米游社前瞻直播接口 | `GET https://api-takumi.mihoyo.com/event/miyolive/index` + `refreshCode`（头带 `x-rpc-act_id`） | 待直播触发 | 自动提取结构化兑换码与奖励，结合同批米游社帖子补全有效期。 |
+| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=2&page_size=20&type=1\|2\|3` + `getPostFull` | ✅ `200 OK` | Header 传 `x-rpc-language: zh-cn`。 |
+
+---
+
+## 4. 崩坏：星穹铁道 (`hsr`)
+
+复用 `BaseHoyoverseAdapter`，以下接口均于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 游戏内公告内容（维护主力） | `GET https://hkrpg-ann-api.mihoyo.com/common/hkrpg_cn/announcement/api/getAnnContent?game=hkrpg&game_biz=hkrpg_cn&lang=zh-cn&bundle_id=hkrpg_cn&platform=pc&region=prod_gf_cn&level=60&uid=100000000` | ✅ `200 OK` | 返回 `data.list`，解析「版本更新说明」时间、时长与星琼补偿。 |
+| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=6&page_size=20&type=1\|2\|3` | ✅ `200 OK` | 自动过滤 `《云•星穹铁道》` 云端更新说明；提取维护直链与前瞻帖。 |
+| 米游社官号帖子列表 | `GET https://bbs-api.miyoushe.com/post/wapi/userPost?uid=288909600&size=20` | ✅ `200 OK` | 帕姆官方账号动态（网页直链前缀 `https://www.miyoushe.com/sr/article/{pid}`）。 |
+| 米游社帖子详情 / 前瞻接口 | 同原神（`gids=6`） | ✅ `200 OK` | — |
+| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=6&page_size=20&type=1\|2\|3` + `getPostFull` | ✅ `200 OK` | Header 传 `x-rpc-language: zh-cn`。 |
+
+---
+
+## 5. 战双帕弥什 (`pgr`)
+
+复用 `BaseKuroAdapter`，以下接口均于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 官网新闻目录 CDN（主源） | `GET https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/ArticleMenu.json` | ✅ `200 OK` | 注意路径无 `/zh/`；按 `startTime`/`createTime` 倒序；维护公告标题通常为 `《...》版本更新公告`。 |
+| 官网新闻详情 CDN | `GET https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/article/{aid}.json` | ✅ `200 OK` | 对应网页直链 `https://pns.kurogames.com/news/{aid}`。 |
+| 库街区官方帖子列表（备源） | `POST https://api.kurobbs.com/forum/list`（`gameId=2`，`forumId=3/2/9`） | ✅ `200 OK` | 过滤官方 UID `10001001`（`战双帕弥什`）。 |
+| 库街区帖子详情 | `POST https://api.kurobbs.com/forum/getPostDetail` | ✅ `200 OK` | 对应网页直链 `https://www.kurobbs.com/pns/post/{pid}`。 |
+
+---
+
+## 6. 胜利女神：妮姬 (`nikke`)
+
+以下接口于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| NIKKE.gg 兑换码汇总 | `GET https://nikke.gg/cd-keys-guide/` | ✅ `200 OK` | 解析 Active HTML 表格，自动跳过 Expired 表/行及单账号限用码；按上下文标注 `channel`。 |
+| PocketTactics 兑换码汇总 | `GET https://www.pockettactics.com/nikke/codes` | ✅ `200 OK` | 解析有效列表并过滤过期区块与社交导航词。 |
+| NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | ✅ `200 OK` | 提取含 CD-Key/Livestream 的公告码，以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
+
+---
+
+## 7. 蔚蓝档案 (`blue_archive`)
+
+以下接口于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 国服官网资讯 API | `GET https://bluearchive-cn.com/api/news/list?pageIndex=1&pageNum=15&type=` | ✅ `200 OK` | 返回内联 HTML 正文，覆盖国服停服维护与兑换码公告。 |
+| 国际服 Nexon Forum 列表 | `GET https://forum.nexon.com/api/v1/board/{3217,3218,3219}/threads?alias=bluearchive-en` | ✅ `200 OK` | 需携带 `Referer: https://forum.nexon.com/bluearchive-en/main`；覆盖公告、活动与维护帖。 |
+| 国际服 Nexon Forum 详情 | `GET https://forum.nexon.com/api/v1/thread/{threadId}?alias=bluearchive-en` | ✅ `200 OK` | 解析 UTC 维护时间段并自动换算为 `+08:00`。 |
+| 日服官网公告索引与详情 | `GET https://prod-noticeindex.bluearchiveyostar.com/prod/index.json` + `prod-notice.bluearchiveyostar.com` | ✅ `200 OK` | JST（`+09:00`）换算为 `+08:00`；归入 `server="global"`，兑换码标注 `channel="日服"`、`tags=["日服"]`。 |
+
+---
+
+## 8. 明日方舟 (`arknights`)
+
+以下接口于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 国服官网新闻 API | `GET https://ak.hypergryph.com/api/news?category={ANNOUNCEMENT\|ACTIVITY\|NEWS}&page=1` | ✅ `200 OK` | 获取公告、活动与制作组通讯列表（含 `cid` 与标题）。 |
+| 国服官网公告详情 | `GET https://ak.hypergryph.com/news/{cid}` | ✅ `200 OK` | 从 Next.js RSC `self.__next_f.push` 提取纯净正文 HTML，解析维护时间、补偿与偶发活动码。 |
+| 国服游戏内公告备份 | `GET https://ak-conf.hypergryph.com/config/prod/announce_meta/Android/announcement.meta.json` + `ak.hycdn.cn` HTML | ✅ `200 OK` | 当官网列表不可用时作为独立备源。 |
+| 国际服官网资讯 API | `GET https://www.arknights.global/api/resource/news/list?index=1&size=10` | ✅ `200 OK` | 内联 HTML 正文，UTC-7 维护时间段自动换算为 `+08:00`。 |
+
+---
+
+## 9. 明日方舟：终末地 (`endfield`)
+
+以下接口于 2026-12-01 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 国服官网新闻与详情 | `GET https://endfield.hypergryph.com/news` + `/news/{cid}` | ✅ `200 OK` | 从 Next.js RSC `self.__next_f.push` 提取 `bulletins` 列表与正文 HTML。 |
+| 国际服官网新闻与详情 | `GET https://endfield.gryphline.com/en-us/news` + `/en-us/news/{cid}` | ✅ `200 OK` | 优先解析 `Asia Server`（UTC+8）维护时间段。 |
+| 国际服兑换码社区聚合 | `GET https://www.pockettactics.com/arknights-endfield/codes` | ✅ `200 OK` | 仅提取有效兑换码，自动跳过已过期与单账号限用码。 |

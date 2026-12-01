@@ -36,13 +36,18 @@ def _fmt_dt(dt: datetime | None) -> str:
 def _render_maintenance_table(items: list[MaintenanceInfo]) -> list[str]:
     if not items:
         return ["暂无近期维护公告。", ""]
+    show_server = any(m.server != "cn" for m in items)
     lines = [
         "| 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for m in items:
         ver = _esc(m.version or "-")
-        title = f"[{_esc(m.title)}]({m.source_url})" if m.source_url else _esc(m.title)
+        raw_title = _esc(m.title)
+        title = f"[{raw_title}]({m.source_url})" if m.source_url else raw_title
+        if show_server:
+            srv_tag = "国服" if m.server == "cn" else "国际服"
+            title = f"[{srv_tag}] {title}"
         start_str = _fmt_dt(m.start_time)
         end_str = _fmt_dt(m.end_time)
         if m.end_time is not None and m.end_time_estimated:
@@ -64,6 +69,10 @@ def _render_codes_table(items: list[RedeemCode]) -> list[str]:
     ]
     for c in active:
         server_label = "国服 (cn)" if c.server == "cn" else "国际服 (global)"
+        if c.channel:
+            server_label += f" · {_esc(c.channel)}"
+        if c.tags:
+            server_label += f" [{'、'.join(_esc(t) for t in c.tags)}]"
         rewards = _esc(c.rewards or "-")
         expire_str = _fmt_dt(c.expire_at)
         src_title = _esc(c.source_title or "查看公告")

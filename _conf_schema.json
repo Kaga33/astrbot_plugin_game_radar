@@ -26,7 +26,7 @@
     "default": 30
   },
   "default_games": {
-    "description": "执行 /radar sub 不指定游戏时默认订阅的游戏 ID 列表",
+    "description": "执行 /radar sub 不指定游戏时默认订阅全服的游戏 ID 列表（可选：wuthering_waves、zzz、genshin、hsr、pgr、nikke、blue_archive、arknights、endfield）",
     "type": "list",
     "items": {
       "type": "string"

@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+import pytest
+import respx
+
+from src.adapters import discover_adapters
+from src.adapters.kuro_base import BaseKuroAdapter
+from src.adapters.pgr import PGRAdapter
+from src.config import CN_TZ
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+PGR_MENU_URL = (
+    "https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/ArticleMenu.json"
+)
+PGR_ARTICLE_5682_URL = (
+    "https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/article/5682.json"
+)
+PGR_ARTICLE_5690_URL = (
+    "https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/article/5690.json"
+)
+
+
+def test_discover_adapters_excludes_kuro_base_and_includes_games() -> None:
+    adapters = discover_adapters()
+    assert BaseKuroAdapter not in adapters
+    by_id = {cls.game_id: cls for cls in adapters}
+    assert {"pgr", "wuthering_waves"}.issubset(by_id)
+    assert by_id["pgr"].display_name == "战双帕弥什"
+    assert "战双" in by_id["pgr"].aliases
+    assert by_id["pgr"].icon_filename == "pgr.png"
+    assert by_id["wuthering_waves"].display_name == "鸣潮"
+
+
+async def test_pgr_adapter_parses_cdn_and_kurobbs_codes_and_maintenance() -> None:
+    now = datetime(2026, 11, 22, 20, 0, tzinfo=CN_TZ)
+    menu = json.loads((FIXTURES / "pgr_article_menu.json").read_text(encoding="utf-8"))
+    maint_art = json.loads((FIXTURES / "pgr_maint_article.json").read_text(encoding="utf-8"))
+    code_art = json.loads((FIXTURES / "pgr_code_article.json").read_text(encoding="utf-8"))
+
+    bbs_list_resp = {
+        "code": 200,
+        "data": {
+            "postList": [
+                {
+                    "postId": "157000111",
+                    "userId": "10001001",
+                    "userName": "战双帕弥什",
+                    "postTitle": "【直播福利】周年特别节目兑换码掉落",
+                    "createTimestamp": int(now.timestamp() * 1000),
+                },
+                {
+                    "postId": "157000999",
+                    "userId": "99999999",
+                    "userName": "普通玩家",
+                    "postTitle": "我的兑换码分享FAKECODE99",
+                    "createTimestamp": int(now.timestamp() * 1000),
+                },
+            ]
+        },
+    }
+    bbs_detail_resp = {
+        "code": 200,
+        "data": {
+            "postDetail": {
+                "postId": "157000111",
+                "postTitle": "【直播福利】周年特别节目兑换码掉落",
+                "postContent": [
+                    {"contentType": 1, "content": "前瞻直播兑换码：PGRBBS01：黑卡*150"},
+                    {"contentType": 1, "content": "有效期至2026年12月1日 23:59"},
+                ],
+            }
+        },
+    }
+
+    with respx.mock() as mock:
+        mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=menu))
+        mock.get(PGR_ARTICLE_5682_URL).mock(return_value=httpx.Response(200, json=maint_art))
+        mock.get(PGR_ARTICLE_5690_URL).mock(return_value=httpx.Response(200, json=code_art))
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json=bbs_list_resp)
+        )
+        mock.post("https://api.kurobbs.com/forum/getPostDetail").mock(
+            return_value=httpx.Response(200, json=bbs_detail_resp)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = PGRAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    by_code = {c.code: c for c in codes}
+    assert set(by_code) == {"PGR7ANNI01", "PGR7ANNI02", "PGRBBS01"}
+    assert by_code["PGR7ANNI01"].source_url == "https://pns.kurogames.com/news/5690"
+    assert by_code["PGR7ANNI01"].expire_at == datetime(2026, 12, 5, 23, 59, tzinfo=CN_TZ)
+    assert by_code["PGRBBS01"].source_url == "https://www.kurobbs.com/pns/post/157000111"
+    assert by_code["PGRBBS01"].expire_at == datetime(2026, 12, 1, 23, 59, tzinfo=CN_TZ)
+
+    assert len(maint) == 1
+    assert maint[0].game_id == "pgr"
+    assert maint[0].start_time == datetime(2026, 11, 5, 5, 0, tzinfo=CN_TZ)
+    assert maint[0].end_time == datetime(2026, 11, 5, 11, 0, tzinfo=CN_TZ)
+    assert maint[0].end_time_estimated is False
+    assert "黑卡 * 800" in maint[0].compensation
+    assert maint[0].source_url == "https://pns.kurogames.com/news/5682"
+
+
+async def test_pgr_adapter_falls_back_to_kurobbs_when_cdn_fails() -> None:
+    now = datetime(2026, 11, 22, 20, 0, tzinfo=CN_TZ)
+    bbs_list_resp = {
+        "code": 200,
+        "data": {
+            "postList": [
+                {
+                    "postId": "157000222",
+                    "userId": "10001001",
+                    "userName": "战双帕弥什",
+                    "postTitle": "《流光抛诸寰宇》版本更新公告",
+                    "createTimestamp": int(now.timestamp() * 1000),
+                },
+                {
+                    "postId": "157000333",
+                    "userId": "10001001",
+                    "userName": "战双帕弥什",
+                    "postTitle": "特别节目兑换码汇总",
+                    "createTimestamp": int(now.timestamp() * 1000),
+                },
+            ]
+        },
+    }
+
+    def detail_side_effect(request: httpx.Request) -> httpx.Response:
+        body = request.content.decode("utf-8")
+        if "157000222" in body:
+            return httpx.Response(
+                200,
+                json={
+                    "code": 200,
+                    "data": {
+                        "postDetail": {
+                            "postId": "157000222",
+                            "postTitle": "《流光抛诸寰宇》版本更新公告",
+                            "postContent": [
+                                {
+                                    "contentType": 1,
+                                    "content": (
+                                        "我们将于2026年11月5日05:00 - 11:00进行停服维护。"
+                                        "\n补偿内容：黑卡 * 800"
+                                    ),
+                                }
+                            ],
+                        }
+                    },
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "code": 200,
+                "data": {
+                    "postDetail": {
+                        "postId": "157000333",
+                        "postTitle": "特别节目兑换码汇总",
+                        "postContent": [
+                            {"contentType": 1, "content": "兑换码：PGRBACKUP1：黑卡*100"}
+                        ],
+                    }
+                },
+            },
+        )
+
+    with respx.mock() as mock:
+        mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(500, text="cdn down"))
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json=bbs_list_resp)
+        )
+        mock.post("https://api.kurobbs.com/forum/getPostDetail").mock(
+            side_effect=detail_side_effect
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = PGRAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    assert [c.code for c in codes] == ["PGRBACKUP1"]
+    assert len(maint) == 1
+    assert maint[0].source_url == "https://www.kurobbs.com/pns/post/157000222"
+    assert maint[0].start_time == datetime(2026, 11, 5, 5, 0, tzinfo=CN_TZ)
+
+
+async def test_pgr_adapter_tolerates_kurobbs_failure_when_cdn_succeeds() -> None:
+    now = datetime(2026, 11, 22, 20, 0, tzinfo=CN_TZ)
+    menu = json.loads((FIXTURES / "pgr_article_menu.json").read_text(encoding="utf-8"))
+    maint_art = json.loads((FIXTURES / "pgr_maint_article.json").read_text(encoding="utf-8"))
+    code_art = json.loads((FIXTURES / "pgr_code_article.json").read_text(encoding="utf-8"))
+
+    with respx.mock() as mock:
+        mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=menu))
+        mock.get(PGR_ARTICLE_5682_URL).mock(return_value=httpx.Response(200, json=maint_art))
+        mock.get(PGR_ARTICLE_5690_URL).mock(return_value=httpx.Response(200, json=code_art))
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(500, text="kurobbs down")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = PGRAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    assert [c.code for c in codes] == ["PGR7ANNI01", "PGR7ANNI02"]
+    assert len(maint) == 1
+
+
+async def test_pgr_adapter_all_fail_raises_runtime_error_and_caches_menu() -> None:
+    now = datetime(2026, 11, 22, 20, 0, tzinfo=CN_TZ)
+    with respx.mock() as mock:
+        mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(500))
+        mock.post("https://api.kurobbs.com/forum/list").mock(return_value=httpx.Response(500))
+
+        async with httpx.AsyncClient() as client:
+            adapter = PGRAdapter(client=client, llm=None, now=now)
+            with pytest.raises(RuntimeError, match="所有兑换码数据源均抓取失败"):
+                await adapter.fetch_codes()
+            with pytest.raises(RuntimeError, match="所有维护公告数据源均抓取失败"):
+                await adapter.fetch_maintenance()
+
+    menu = json.loads((FIXTURES / "pgr_article_menu.json").read_text(encoding="utf-8"))
+    with respx.mock() as mock:
+        menu_route = mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=menu))
+        mock.get(PGR_ARTICLE_5682_URL).mock(return_value=httpx.Response(500))
+        mock.get(PGR_ARTICLE_5690_URL).mock(return_value=httpx.Response(500))
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = PGRAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    assert menu_route.call_count == 1
+    assert codes == []
+    assert maint == []

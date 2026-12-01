@@ -58,11 +58,15 @@ def _install_astrbot_stubs(
             return self
 
     class AstrMessageEvent:
-        def __init__(self, umo: str = "qq:group:12345") -> None:
+        def __init__(self, umo: str = "qq:group:12345", message_str: str = "") -> None:
             self.unified_msg_origin = umo
+            self.message_str = message_str
 
         def plain_result(self, text: str) -> str:
             return text
+
+        def image_result(self, url: str) -> str:
+            return f"[IMAGE:{url}]"
 
     class _Filter:
         class PermissionType:
@@ -172,7 +176,18 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
                         status="active",
                         first_seen_at=now,
                         updated_at=now,
-                    )
+                    ),
+                    RedeemCode(
+                        code="ASTRBOTGL1",
+                        game_id="zzz",
+                        server="global",
+                        channel="Discord",
+                        rewards="Polychrome×300",
+                        expire_at=now + timedelta(days=1),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
                 ],
                 maintenance=[],
             ),
@@ -186,21 +201,42 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
         codes_res = await _collect(plugin.cmd_codes(ev, "zzz"))
         assert len(codes_res) == 1
         assert "ASTRBOT888" in codes_res[0]
+        assert "ASTRBOTGL1" in codes_res[0]
+
+        codes_gl = await _collect(plugin.cmd_codes(ev, "绝区零", "国际服"))
+        assert "ASTRBOTGL1" in codes_gl[0]
+        assert "ASTRBOT888" not in codes_gl[0]
 
         maint_res = await _collect(plugin.cmd_maintenance(ev, "鸣潮"))
         assert "暂无近期维护公告" in maint_res[0]
 
-        sub_res = await _collect(plugin.radar_sub(ev, ""))
-        assert "wuthering_waves, zzz" in sub_res[0]
+        games_res = await _collect(plugin.radar_games(ev))
+        assert "鸣潮" in games_res[0]
+        assert "绝区零" in games_res[0]
 
-        unsub_res = await _collect(plugin.radar_unsub(ev, "鸣潮"))
-        assert "zzz" in unsub_res[0]
+        ev.message_str = "/radar sub"
+        sub_res = await _collect(plugin.radar_sub(ev))
+        assert "wuthering_waves(国服 / 国际服)" in sub_res[0]
+        assert "zzz(国服 / 国际服)" in sub_res[0]
+
+        ev.message_str = "/radar unsub 鸣潮 绝区零国服"
+        unsub_res = await _collect(plugin.radar_unsub(ev))
+        assert "zzz(仅国际服)" in unsub_res[0]
+
+        subs_res = await _collect(plugin.radar_subs(ev))
+        assert "绝区零 (`zzz`)：仅国际服" in subs_res[0]
+
+        ev.message_str = "/radar sub 鸣潮国服 绝区零"
+        batch_res = await _collect(plugin.radar_sub(ev))
+        assert "wuthering_waves(仅国服)" in batch_res[0]
+        assert "zzz(国服 / 国际服)" in batch_res[0]
 
         refresh_res = await _collect(plugin.radar_refresh(ev))
         assert "数据源：remote" in refresh_res[0]
 
-        llm_out = await plugin.query_game_radar(ev, game="绝区零", topic="codes")
-        assert "ASTRBOT888" in llm_out
+        llm_out = await plugin.query_game_radar(ev, game="绝区零", topic="codes", server="global")
+        assert "ASTRBOTGL1" in llm_out
+        assert "ASTRBOT888" not in llm_out
 
     await plugin.terminate()
     assert plugin._push_task is None
@@ -238,8 +274,8 @@ async def test_astrbot_plugin_llm_toggle_bad_int_config_and_push_once(
     assert plugin.push_interval_minutes == 30
 
     # Subscribe and test real _push_once path
-    ev = AstrMessageEvent("qq:group:88888")
-    await _collect(plugin.radar_sub(ev, "zzz"))
+    ev = AstrMessageEvent("qq:group:88888", message_str="/radar sub zzz国服")
+    await _collect(plugin.radar_sub(ev))
 
     now = now_cn()
     payload1 = RadarData(
@@ -260,7 +296,16 @@ async def test_astrbot_plugin_llm_toggle_bad_int_config_and_push_once(
                         status="active",
                         first_seen_at=now,
                         updated_at=now,
-                    )
+                    ),
+                    RedeemCode(
+                        code="PUSHGL99",
+                        game_id="zzz",
+                        server="global",
+                        rewards="Polychrome×300",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
                 ],
                 maintenance=[],
             )
@@ -281,6 +326,7 @@ async def test_astrbot_plugin_llm_toggle_bad_int_config_and_push_once(
     assert len(sent_messages) == 1
     assert sent_messages[0][0] == "qq:group:88888"
     assert "PUSHNEW99" in sent_messages[0][1]
+    assert "PUSHGL99" not in sent_messages[0][1]
 
 
 def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
@@ -300,8 +346,13 @@ def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
         "src.http_client",
         "src.llm_parser",
         "src.adapters.base",
-        "src.adapters.wuthering_waves",
-        "src.adapters.zzz",
+        "src.adapters.hoyoverse_base",
+        "src.adapters.kuro_base",
+        "src.adapters._web_utils",
+        "src.adapters.nikke",
+        "src.adapters.blue_archive",
+        "src.adapters.arknights",
+        "src.adapters.endfield",
         "src.main",
     ]:
         mod = importlib.import_module(f"{pkg_name}.{mod_suffix}")

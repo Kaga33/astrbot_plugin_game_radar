@@ -1,0 +1,25 @@
+{
+  "Maintenance": {
+    "StartDate": "2026-11-25T11:00:00",
+    "EndDate": "2026-11-25T19:00:00",
+    "Text": "定期メンテナンス中"
+  },
+  "Notices": [
+    {
+      "NoticeId": 1085,
+      "Title": "メンテナンスのお知らせ",
+      "StartDate": "2026-11-24T15:00:00",
+      "EndDate": "2026-12-01T15:00:00",
+      "Url": "https://prod-notice.bluearchiveyostar.com/prod/1085/notice.html"
+    }
+  ],
+  "Events": [
+    {
+      "NoticeId": 1086,
+      "Title": "生放送記念シリアルコード",
+      "StartDate": "2026-11-24T15:00:00",
+      "EndDate": "2026-12-10T15:00:00",
+      "Url": "https://prod-notice.bluearchiveyostar.com/prod/1086/code.html"
+    }
+  ]
+}

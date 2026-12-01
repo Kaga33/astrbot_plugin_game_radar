@@ -22,6 +22,7 @@ from .models import (
     ManualOverride,
     RadarData,
     RedeemCode,
+    ServerRegion,
 )
 
 
@@ -69,29 +70,46 @@ def dump_json(data: RadarData, path: Path) -> bool:
     return True
 
 
+def _merge_tags(existing: Sequence[str], incoming: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    merged: list[str] = []
+    for item in (*existing, *incoming):
+        cleaned = item.strip()
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        merged.append(cleaned)
+    return merged
+
+
 def _maint_key(item: MaintenanceInfo) -> str:
     if item.version:
-        return f"ver:{item.version}"
-    return f"start:{item.start_time.isoformat()}"
+        return f"{item.server}:ver:{item.version}"
+    return f"{item.server}:start:{item.start_time.isoformat()}"
 
 
 def _find_matching_maint_key(
     maint_map: dict[str, MaintenanceInfo],
+    server: ServerRegion,
     version: str | None,
     start_time: datetime,
 ) -> str | None:
     if version:
-        ver_key = f"ver:{version}"
+        ver_key = f"{server}:ver:{version}"
         if ver_key in maint_map:
             return ver_key
-    start_key = f"start:{start_time.isoformat()}"
+    start_key = f"{server}:start:{start_time.isoformat()}"
     if start_key in maint_map:
         existing = maint_map[start_key]
-        if not (version and existing.version and version != existing.version):
+        if existing.server == server and not (
+            version and existing.version and version != existing.version
+        ):
             return start_key
     for k, existing in maint_map.items():
-        if existing.start_time == start_time and not (
-            version and existing.version and version != existing.version
+        if (
+            existing.server == server
+            and existing.start_time == start_time
+            and not (version and existing.version and version != existing.version)
         ):
             return k
     return None
@@ -104,6 +122,8 @@ def _merge_code(existing: RedeemCode | None, incoming: RedeemCode) -> RedeemCode
         code=incoming.code,
         game_id=incoming.game_id,
         server=incoming.server or existing.server,
+        channel=incoming.channel or existing.channel,
+        tags=_merge_tags(existing.tags, incoming.tags),
         rewards=incoming.rewards or existing.rewards,
         source_title=incoming.source_title or existing.source_title,
         source_url=incoming.source_url or existing.source_url,
@@ -127,6 +147,7 @@ def _merge_maintenance(
         end_estimated = existing.end_time_estimated
     return MaintenanceInfo(
         game_id=incoming.game_id,
+        server=incoming.server,
         version=incoming.version or existing.version,
         title=incoming.title or existing.title,
         start_time=incoming.start_time,
@@ -165,29 +186,33 @@ def merge(
     for adapter_cls in adapters:
         gid = adapter_cls.game_id
         hist_game = history.games.get(gid) if history else None
-        hist_codes_map: dict[str, RedeemCode] = (
-            {c.code: c for c in hist_game.codes} if hist_game else {}
+        hist_codes_map: dict[tuple[str, ServerRegion], RedeemCode] = (
+            {(c.code, c.server): c for c in hist_game.codes} if hist_game else {}
         )
         hist_maint_map: dict[str, MaintenanceInfo] = (
             {_maint_key(m): m for m in hist_game.maintenance} if hist_game else {}
         )
 
         # --- Codes ---
-        code_map: dict[str, RedeemCode] = dict(hist_codes_map)
+        code_map: dict[tuple[str, ServerRegion], RedeemCode] = dict(hist_codes_map)
         scrape_res = scraped.get(gid)
         if scrape_res is not None and scrape_res.codes is not None:
             for item in scrape_res.codes:
-                code_map[item.code] = _merge_code(code_map.get(item.code), item)
+                code_key = (item.code, item.server)
+                code_map[code_key] = _merge_code(code_map.get(code_key), item)
 
-        manual_forced_status: dict[str, str] = {}
+        manual_forced_status: dict[tuple[str, ServerRegion], str] = {}
         for mc in manual_codes_by_game.get(gid, []):
-            prev = code_map.get(mc.code)
+            code_key = (mc.code, mc.server)
+            prev = code_map.get(code_key)
             if mc.status is not None:
-                manual_forced_status[mc.code] = mc.status
+                manual_forced_status[code_key] = mc.status
             merged = RedeemCode(
                 code=mc.code,
                 game_id=gid,
                 server=mc.server,
+                channel=mc.channel or (prev.channel if prev else ""),
+                tags=list(mc.tags) if mc.tags else (list(prev.tags) if prev else []),
                 rewards=mc.rewards or (prev.rewards if prev else ""),
                 source_title=mc.source_title or (prev.source_title if prev else "人工录入"),
                 source_url=mc.source_url or (prev.source_url if prev else ""),
@@ -208,15 +233,19 @@ def merge(
                     else (prev.updated_at if prev else now)
                 ),
             )
-            code_map[mc.code] = merged
+            code_map[code_key] = merged
 
         # Filter suppressed & compute status & prune expired
         final_codes: list[RedeemCode] = []
-        for code_str, item in code_map.items():
-            if code_str in suppress_set:
+        for code_key, item in code_map.items():
+            code_str, server_val = code_key
+            if (
+                code_str in suppress_set
+                or f"{server_val.upper()}:{code_str}" in suppress_set
+            ):
                 continue
 
-            forced = manual_forced_status.get(code_str)
+            forced = manual_forced_status.get(code_key)
             if forced == "expired":
                 status = "expired"
             elif item.expire_at is not None:
@@ -233,7 +262,7 @@ def merge(
                 continue
 
             candidate = item.model_copy(update={"status": status})
-            prev_hist = hist_codes_map.get(code_str)
+            prev_hist = hist_codes_map.get(code_key)
             if prev_hist is not None and candidate.model_dump(
                 exclude={"updated_at"}
             ) == prev_hist.model_dump(exclude={"updated_at"}):
@@ -246,6 +275,7 @@ def merge(
             key=lambda c: (
                 0 if c.status == "active" else 1,
                 -c.first_seen_at.timestamp(),
+                c.server,
                 c.code,
             )
         )
@@ -255,7 +285,7 @@ def merge(
         if scrape_res is not None and scrape_res.maintenance is not None:
             for m_item in scrape_res.maintenance:
                 matched_k = _find_matching_maint_key(
-                    maint_map, m_item.version, m_item.start_time
+                    maint_map, m_item.server, m_item.version, m_item.start_time
                 )
                 existing_m = maint_map.pop(matched_k) if matched_k is not None else None
                 merged_m = _merge_maintenance(existing_m, m_item)
@@ -263,13 +293,15 @@ def merge(
 
         manual_maint_forced_status: dict[str, str] = {}
         for mm in manual_maint_by_game.get(gid, []):
-            matched_k = _find_matching_maint_key(maint_map, mm.version, mm.start_time)
+            matched_k = _find_matching_maint_key(
+                maint_map, mm.server, mm.version, mm.start_time
+            )
             prev_m = maint_map.pop(matched_k) if matched_k is not None else None
             final_version = mm.version or (prev_m.version if prev_m else None)
             tmp_key = (
-                f"ver:{final_version}"
+                f"{mm.server}:ver:{final_version}"
                 if final_version
-                else f"start:{mm.start_time.isoformat()}"
+                else f"{mm.server}:start:{mm.start_time.isoformat()}"
             )
             if mm.status is not None:
                 manual_maint_forced_status[tmp_key] = mm.status
@@ -288,6 +320,7 @@ def merge(
                 end_est = True
             maint_map[tmp_key] = MaintenanceInfo(
                 game_id=gid,
+                server=mm.server,
                 version=final_version,
                 title=mm.title,
                 start_time=mm.start_time,
@@ -334,7 +367,7 @@ def merge(
             transitioned_maint.append(candidate_m)
 
         transitioned_maint.sort(
-            key=lambda m: (-m.start_time.timestamp(), m.version or "", m.title)
+            key=lambda m: (-m.start_time.timestamp(), m.server, m.version or "", m.title)
         )
 
         # Keep recent maintenance, always retaining at least the latest 1 entry

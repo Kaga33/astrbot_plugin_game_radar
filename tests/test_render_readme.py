@@ -27,6 +27,8 @@ def test_update_readme_replaces_only_between_markers(tmp_path: Path) -> None:
                         code="ZZZ888",
                         game_id="zzz",
                         server="cn",
+                        channel="前瞻直播",
+                        tags=["限时"],
                         rewards="菲林×300 | 丁尼×10000",
                         source_title="前瞻节目",
                         source_url="https://example.com",
@@ -39,6 +41,7 @@ def test_update_readme_replaces_only_between_markers(tmp_path: Path) -> None:
                 maintenance=[
                     MaintenanceInfo(
                         game_id="zzz",
+                        server="cn",
                         version="3.4",
                         title="3.4版本维护",
                         start_time=datetime(2026, 12, 2, 6, 0, tzinfo=CN_TZ),
@@ -48,7 +51,18 @@ def test_update_readme_replaces_only_between_markers(tmp_path: Path) -> None:
                         status="upcoming",
                         source_url="https://example.com/m",
                         updated_at=now,
-                    )
+                    ),
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        server="global",
+                        version="3.4",
+                        title="3.4版本国际服维护",
+                        start_time=datetime(2026, 12, 2, 8, 0, tzinfo=CN_TZ),
+                        end_time=datetime(2026, 12, 2, 13, 0, tzinfo=CN_TZ),
+                        status="upcoming",
+                        source_url="https://example.com/mg",
+                        updated_at=now,
+                    ),
                 ],
             ),
             "empty_game": GameData(name="测试游戏", codes=[], maintenance=[]),
@@ -61,6 +75,8 @@ def test_update_readme_replaces_only_between_markers(tmp_path: Path) -> None:
     assert "# 顶部标题" in content
     assert "## 底部说明\n保留原文" in content
     assert "`ZZZ888`" in content
+    assert "国服 (cn) · 前瞻直播 [限时]" in content
+    assert "[国际服] [3.4版本国际服维护]" in content
     assert "未公布" in content
     assert "约 2026-12-02 11:00" in content
     assert "暂无近期维护公告。" in content

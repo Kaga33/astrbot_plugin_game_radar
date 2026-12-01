@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Game Pulse Radar Logo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F0F7FF" />
+      <stop offset="52%" stop-color="#E0F2FE" />
+      <stop offset="100%" stop-color="#F3E8FF" />
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#67E8F9" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="55%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <linearGradient id="sweepGrad" x1="64" y1="64" x2="106" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.45" />
+      <stop offset="65%" stop-color="#3B82F6" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#A855F7" stop-opacity="0.05" />
+    </linearGradient>
+    <radialGradient id="beaconGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.7" />
+      <stop offset="60%" stop-color="#3B82F6" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded-square soft-gradient badge -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="2.5" />
+  <rect x="10" y="10" width="108" height="108" rx="24" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1.5" />
+
+  <!-- Subtle radar crosshairs -->
+  <line x1="64" y1="20" x2="64" y2="108" stroke="#93C5FD" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="20" y1="64" x2="108" y2="64" stroke="#93C5FD" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="3 3" />
+
+  <!-- Concentric radar pulse rings -->
+  <circle cx="64" cy="64" r="42" fill="none" stroke="url(#ringGrad)" stroke-opacity="0.32" stroke-width="1.8" />
+  <circle cx="64" cy="64" r="30" fill="none" stroke="#06B6D4" stroke-opacity="0.45" stroke-width="1.8" stroke-dasharray="14 5 4 5" />
+  <circle cx="64" cy="64" r="18" fill="none" stroke="#3B82F6" stroke-opacity="0.55" stroke-width="1.8" />
+
+  <!-- Translucent scanning wedge (from -75 deg to -15 deg) -->
+  <path d="M 64 64 L 74.9 23.4 A 42 42 0 0 1 104.6 53.1 Z" fill="url(#sweepGrad)" />
+  <line x1="64" y1="64" x2="102.5" y2="53.7" stroke="url(#ringGrad)" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85" />
+
+  <!-- Glowing center beacon -->
+  <circle cx="64" cy="64" r="16" fill="url(#beaconGlow)" />
+  <circle cx="64" cy="64" r="8.5" fill="#FFFFFF" fill-opacity="0.92" />
+  <circle cx="64" cy="64" r="5.5" fill="url(#coreGrad)" />
+  <circle cx="62.3" cy="62.3" r="1.6" fill="#FFFFFF" fill-opacity="0.9" />
+
+  <!-- Signal blip on scan arc -->
+  <circle cx="88" cy="41" r="6" fill="#F472B6" fill-opacity="0.22" />
+  <circle cx="88" cy="41" r="3" fill="#F472B6" stroke="#FFFFFF" stroke-width="1.2" />
+
+  <!-- 4-point anime starlight sparkles -->
+  <!-- Top-right main sparkle -->
+  <path d="M 96 22 L 98.2 28.8 L 105 31 L 98.2 33.2 L 96 40 L 93.8 33.2 L 87 31 L 93.8 28.8 Z" fill="#A855F7" fill-opacity="0.9" />
+  <path d="M 96 25.2 L 97.3 29.7 L 101.8 31 L 97.3 32.3 L 96 36.8 L 94.7 32.3 L 90.2 31 L 94.7 29.7 Z" fill="#FFFFFF" fill-opacity="0.85" />
+
+  <!-- Bottom-left sparkle -->
+  <path d="M 30 84 L 31.8 89.2 L 37 91 L 31.8 92.8 L 30 98 L 28.2 92.8 L 23 91 L 28.2 89.2 Z" fill="#06B6D4" fill-opacity="0.9" />
+
+  <!-- Top-left small sparkle -->
+  <path d="M 33 27 L 34.1 30.9 L 38 32 L 34.1 33.1 L 33 37 L 31.9 33.1 L 28 32 L 31.9 30.9 Z" fill="#3B82F6" fill-opacity="0.75" />
+
+  <!-- Bottom-right tiny sparkle -->
+  <path d="M 98 89 L 99 92 L 102 93 L 99 94 L 98 97 L 97 94 L 94 93 L 97 92 Z" fill="#F472B6" fill-opacity="0.85" />
+</svg>

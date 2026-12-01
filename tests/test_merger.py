@@ -254,3 +254,90 @@ def test_maintenance_dedup_when_version_added_later(tmp_path: Path) -> None:
     target = tmp_path / "latest.json"
     assert dump_json(out, target) is True
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_merge_same_code_across_servers_channel_tags_and_maint_server() -> None:
+    t0 = datetime(2026, 11, 28, 20, 0, tzinfo=CN_TZ)
+    t1 = datetime(2026, 11, 28, 22, 0, tzinfo=CN_TZ)
+
+    scraped1 = {
+        "zzz": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="SHARED99",
+                    game_id="zzz",
+                    server="cn",
+                    channel="前瞻直播",
+                    tags=["限时"],
+                    rewards="菲林×100",
+                    first_seen_at=t0,
+                    updated_at=t0,
+                ),
+                RedeemCode(
+                    code="SHARED99",
+                    game_id="zzz",
+                    server="global",
+                    channel="Discord",
+                    tags=["海外"],
+                    rewards="Polychrome×100",
+                    first_seen_at=t0,
+                    updated_at=t0,
+                ),
+            ],
+            maintenance=[
+                MaintenanceInfo(
+                    game_id="zzz",
+                    server="cn",
+                    version="3.5",
+                    title="国服 3.5 维护",
+                    start_time=t0 + timedelta(days=1),
+                    end_time=t0 + timedelta(days=1, hours=5),
+                    status="upcoming",
+                    updated_at=t0,
+                ),
+                MaintenanceInfo(
+                    game_id="zzz",
+                    server="global",
+                    version="3.5",
+                    title="国际服 3.5 维护",
+                    start_time=t0 + timedelta(days=1, hours=2),
+                    end_time=t0 + timedelta(days=1, hours=7),
+                    status="upcoming",
+                    updated_at=t0,
+                ),
+            ],
+        )
+    }
+    out1 = merge(None, scraped1, ManualOverride(), ADAPTERS, t0)
+    assert len(out1.games["zzz"].codes) == 2
+    assert {(c.code, c.server) for c in out1.games["zzz"].codes} == {
+        ("SHARED99", "cn"),
+        ("SHARED99", "global"),
+    }
+    assert len(out1.games["zzz"].maintenance) == 2
+    assert {m.server for m in out1.games["zzz"].maintenance} == {"cn", "global"}
+
+    # Subsequent scrape omits channel and adds a tag; suppress global only
+    scraped2 = {
+        "zzz": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="SHARED99",
+                    game_id="zzz",
+                    server="cn",
+                    channel="",
+                    tags=["全平台"],
+                    first_seen_at=t1,
+                    updated_at=t1,
+                )
+            ],
+            maintenance=[],
+        )
+    }
+    manual = ManualOverride(suppress_codes=["global:shared99"])
+    out2 = merge(out1, scraped2, manual, ADAPTERS, t1)
+    assert len(out2.games["zzz"].codes) == 1
+    cn_code = out2.games["zzz"].codes[0]
+    assert cn_code.server == "cn"
+    assert cn_code.channel == "前瞻直播"
+    assert cn_code.tags == ["限时", "全平台"]

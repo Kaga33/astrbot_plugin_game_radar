@@ -19,7 +19,20 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def test_discover_adapters_finds_both_games() -> None:
     adapters = discover_adapters()
     ids = [a.game_id for a in adapters]
-    assert ids == ["wuthering_waves", "zzz"]
+    assert ids == [
+        "arknights",
+        "blue_archive",
+        "endfield",
+        "genshin",
+        "hsr",
+        "nikke",
+        "pgr",
+        "wuthering_waves",
+        "zzz",
+    ]
+    names = {a.__name__ for a in adapters}
+    assert "BaseHoyoverseAdapter" not in names
+    assert "BaseKuroAdapter" not in names
 
 
 async def test_ww_adapter_parses_cdn_and_tolerates_kurobbs_failure() -> None:
@@ -149,6 +162,7 @@ async def test_zzz_adapter_parses_ann_and_miyolive_with_related_expiry() -> None
 
     assert len(codes) == 1
     assert codes[0].code == "ZZZ34GIFT"
+    assert codes[0].channel == "前瞻直播"
     assert codes[0].rewards == "菲林×300"
     assert codes[0].expire_at == datetime(2026, 11, 22, 23, 59, 59, tzinfo=CN_TZ)
     assert len(maint) == 1
@@ -319,3 +333,29 @@ async def test_zzz_adapter_all_fail_unrelated_expiry_and_url_upgrade() -> None:
     assert codes[0].expire_at is None
     assert len(maint) == 1
     assert maint[0].source_url == "https://www.miyoushe.com/zzz/article/99001122"
+
+
+def test_discover_adapters_recursive_intermediate_base() -> None:
+    import abc
+
+    from src.adapters.base import BaseGameAdapter
+
+    class _Intermediate(BaseGameAdapter, abc.ABC):
+        pass
+
+    class _Child(_Intermediate):
+        game_id = "test_grandchild"
+        display_name = "测试孙子类"
+
+        async def fetch_codes(self):
+            return []
+
+        async def fetch_maintenance(self):
+            return []
+
+    _Child.__module__ = "src.adapters._test_virtual"
+    try:
+        adapters = discover_adapters()
+        assert any(a.game_id == "test_grandchild" for a in adapters)
+    finally:
+        _Child.__module__ = __name__

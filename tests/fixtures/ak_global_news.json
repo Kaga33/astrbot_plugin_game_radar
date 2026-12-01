@@ -1,0 +1,23 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "count": 2,
+    "rows": [
+      {
+        "id": 5229,
+        "title": "Maintenance Notice - Dec 3",
+        "type": "latest",
+        "publishTime": 1795745700996,
+        "content": "<p>Maintenance Time: December 3, 2026, 00:00 - 06:00 (UTC-7)</p><p>Compensation: Orundum x200</p>"
+      },
+      {
+        "id": 5230,
+        "title": "Livestream Redeem Code Event",
+        "type": "event",
+        "publishTime": 1795745800000,
+        "content": "<p>Redeem code: AKGLOBAL2026 - Orundum x600</p>"
+      }
+    ]
+  }
+}

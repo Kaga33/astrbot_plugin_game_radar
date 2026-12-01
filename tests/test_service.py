@@ -16,9 +16,14 @@ from src.service import (
     RadarService,
     SubscriptionStore,
     format_codes_message,
+    format_games_message,
     format_maintenance_message,
     format_overview_message,
+    format_subscriptions_message,
+    parse_game_and_server,
+    parse_subscription_targets,
     resolve_game_id,
+    resolve_server,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -102,10 +107,19 @@ async def test_radar_service_remote_cache_and_manual_override(tmp_path: Path) ->
     assert [c.code for c in data1.games["zzz"].codes] == ["REMOTECODE"]
     assert [c.code for c in data1.games["wuthering_waves"].codes] == ["MANUAL99"]
     assert (tmp_path / "cache.json").exists()
-    assert len(data2.games) == 2
+    assert {"wuthering_waves", "zzz"}.issubset(data2.games)
 
 
-async def test_radar_service_auto_fallbacks_to_direct(tmp_path: Path) -> None:
+async def test_radar_service_auto_fallbacks_to_direct(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.adapters.wuthering_waves import WutheringWavesAdapter
+    from src.adapters.zzz import ZZZAdapter
+
+    monkeypatch.setattr(
+        "src.service.discover_adapters",
+        lambda: [WutheringWavesAdapter, ZZZAdapter],
+    )
     menu = json.loads((FIXTURES / "ww_article_menu.json").read_text(encoding="utf-8"))
     maint_art = json.loads((FIXTURES / "ww_maint_article.json").read_text(encoding="utf-8"))
     code_art = json.loads((FIXTURES / "ww_code_article.json").read_text(encoding="utf-8"))
@@ -283,7 +297,16 @@ def test_chat_formatters() -> None:
     assert "绝区零" in overview
 
 
-async def test_radar_service_mirror_fallback_and_negative_cache(tmp_path: Path) -> None:
+async def test_radar_service_mirror_fallback_and_negative_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.adapters.wuthering_waves import WutheringWavesAdapter
+    from src.adapters.zzz import ZZZAdapter
+
+    monkeypatch.setattr(
+        "src.service.discover_adapters",
+        lambda: [WutheringWavesAdapter, ZZZAdapter],
+    )
     now = now_cn()
     mirror_payload = RadarData(
         generated_at=now,
@@ -360,7 +383,16 @@ async def test_radar_service_mirror_fallback_and_negative_cache(tmp_path: Path) 
         assert ww_menu.call_count > calls_after_first
 
 
-async def test_radar_service_auto_skips_remote_during_cooldown(tmp_path: Path) -> None:
+async def test_radar_service_auto_skips_remote_during_cooldown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.adapters.wuthering_waves import WutheringWavesAdapter
+    from src.adapters.zzz import ZZZAdapter
+
+    monkeypatch.setattr(
+        "src.service.discover_adapters",
+        lambda: [WutheringWavesAdapter, ZZZAdapter],
+    )
     menu = json.loads((FIXTURES / "ww_article_menu.json").read_text(encoding="utf-8"))
     maint_art = json.loads((FIXTURES / "ww_maint_article.json").read_text(encoding="utf-8"))
     code_art = json.loads((FIXTURES / "ww_code_article.json").read_text(encoding="utf-8"))
@@ -465,7 +497,7 @@ def test_subscription_store_maint_dedup_across_version_and_key_pruning(tmp_path:
     )
     assert store.compute_push_notifications(d1) == {}
     # STALECODE is still within 60-day retention grace period
-    assert "zzz:STALECODE" in store.pushed_codes
+    assert "zzz:cn:STALECODE" in store.pushed_codes
 
     # 70 days later -> absent keys older than 60 days are pruned
     d2 = RadarData(
@@ -473,4 +505,211 @@ def test_subscription_store_maint_dedup_across_version_and_key_pruning(tmp_path:
         games={"zzz": GameData(name="绝区零", codes=[], maintenance=[])},
     )
     assert store.compute_push_notifications(d2) == {}
-    assert "zzz:STALECODE" not in store.pushed_codes
+    assert "zzz:cn:STALECODE" not in store.pushed_codes
+
+
+def test_resolve_server_and_parse_game_and_server() -> None:
+    assert resolve_server("") is None
+    assert resolve_server("全服") is None
+    assert resolve_server("国服") == "cn"
+    assert resolve_server("CN") == "cn"
+    assert resolve_server("国际服") == "global"
+    assert resolve_server("日服") == "global"
+    with pytest.raises(ValueError, match="未识别的区服"):
+        resolve_server("火星服")
+
+    assert parse_game_and_server("") == (None, None)
+    assert parse_game_and_server("国服") == (None, "cn")
+    assert parse_game_and_server("鸣潮") == ("wuthering_waves", None)
+    assert parse_game_and_server("鸣潮 国服") == ("wuthering_waves", "cn")
+    assert parse_game_and_server("国际服 绝区零") == ("zzz", "global")
+    assert parse_game_and_server("鸣潮全服") == ("wuthering_waves", None)
+    assert parse_game_and_server("绝区零:global") == ("zzz", "global")
+    assert parse_game_and_server("绝区零", "国际服") == ("zzz", "global")
+    with pytest.raises(ValueError):
+        parse_game_and_server("鸣潮 绝区零")
+
+
+def test_parse_subscription_targets_batch_and_errors() -> None:
+    assert parse_subscription_targets("", default_games=["wuthering_waves"]) == {
+        "wuthering_waves": ["cn", "global"]
+    }
+    assert parse_subscription_targets("鸣潮 绝区零国服") == {
+        "wuthering_waves": ["cn", "global"],
+        "zzz": ["cn"],
+    }
+    assert parse_subscription_targets("鸣潮, 绝区零:国际服") == {
+        "wuthering_waves": ["cn", "global"],
+        "zzz": ["global"],
+    }
+    assert parse_subscription_targets("鸣潮 国服 绝区零 国际服") == {
+        "wuthering_waves": ["cn"],
+        "zzz": ["global"],
+    }
+    assert parse_subscription_targets("鸣潮国服 鸣潮国际服") == {
+        "wuthering_waves": ["cn", "global"],
+    }
+
+    with pytest.raises(ValueError, match="请先指定要订阅的游戏名称"):
+        parse_subscription_targets("国服")
+    with pytest.raises(ValueError, match="未识别的游戏或区服"):
+        parse_subscription_targets("鸣潮 未知游戏")
+
+
+def test_formatters_server_filter_channel_tags_games_and_subs() -> None:
+    now = datetime(2026, 11, 28, 22, 0, tzinfo=CN_TZ)
+    data = RadarData(
+        generated_at=now,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ZZZCN1",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        tags=["限时"],
+                        rewards="菲林×300",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="ZZZGL1",
+                        game_id="zzz",
+                        server="global",
+                        channel="Discord",
+                        tags=["海外"],
+                        rewards="Polychrome×300",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        server="cn",
+                        version="3.4",
+                        title="国服维护",
+                        start_time=now + timedelta(hours=2),
+                        end_time=now + timedelta(hours=7),
+                        status="upcoming",
+                        updated_at=now,
+                    ),
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        server="global",
+                        version="3.4",
+                        title="国际服维护",
+                        start_time=now + timedelta(hours=4),
+                        end_time=now + timedelta(hours=9),
+                        status="upcoming",
+                        updated_at=now,
+                    ),
+                ],
+            ),
+        },
+    )
+    cn_msg = format_codes_message(data, "zzz", server="cn")
+    assert "ZZZCN1（国服 · 前瞻直播） [限时]" in cn_msg
+    assert "ZZZGL1" not in cn_msg
+
+    gl_msg = format_codes_message(data, "zzz", server="global")
+    assert "ZZZGL1（国际服 · Discord） [海外]" in gl_msg
+    assert "ZZZCN1" not in gl_msg
+
+    maint_gl = format_maintenance_message(data, "zzz", server="global")
+    assert "[国际服]" in maint_gl
+    assert "国际服" in maint_gl
+
+    games_msg = format_games_message()
+    assert "鸣潮" in games_msg
+    assert "绝区零" in games_msg
+
+    subs_msg = format_subscriptions_message(
+        {"wuthering_waves": ["cn"], "zzz": ["cn", "global"]},
+        enable_push=False,
+    )
+    assert "鸣潮 (`wuthering_waves`)：仅国服" in subs_msg
+    assert "绝区零 (`zzz`)：国服 / 国际服" in subs_msg
+    assert "enable_push=false" in subs_msg
+    assert "暂未订阅任何游戏" in format_subscriptions_message({})
+
+
+def test_subscription_store_legacy_migration_and_per_server_push(tmp_path: Path) -> None:
+    t0 = datetime(2026, 11, 28, 20, 0, tzinfo=CN_TZ)
+    legacy_payload = {
+        "initialized": True,
+        "targets": {"qq:group:legacy": ["zzz"]},
+        "pushed_codes": ["zzz:OLDCODE"],
+        "pushed_maintenance": [f"zzz:{(t0 + timedelta(days=1)).isoformat()}:upcoming"],
+        "pushed_last_seen": {},
+    }
+    (tmp_path / "subscriptions.json").write_text(
+        json.dumps(legacy_payload, ensure_ascii=False), encoding="utf-8"
+    )
+
+    store = SubscriptionStore(tmp_path)
+    assert store.get_subscription_details("qq:group:legacy") == {"zzz": ["cn", "global"]}
+    store.subscribe_targets("qq:group:cn_only", {"zzz": ["cn"]})
+
+    data = RadarData(
+        generated_at=t0,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="OLDCODE",
+                        game_id="zzz",
+                        server="cn",
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    RedeemCode(
+                        code="CNNEW01",
+                        game_id="zzz",
+                        server="cn",
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    RedeemCode(
+                        code="GLNEW01",
+                        game_id="zzz",
+                        server="global",
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        server="cn",
+                        version=None,
+                        title="旧维护",
+                        start_time=t0 + timedelta(days=1),
+                        end_time=t0 + timedelta(days=1, hours=5),
+                        status="upcoming",
+                        updated_at=t0,
+                    )
+                ],
+            )
+        },
+    )
+
+    pushes = store.compute_push_notifications(data)
+    assert "OLDCODE" not in pushes["qq:group:legacy"]
+    assert "CNNEW01" in pushes["qq:group:legacy"]
+    assert "GLNEW01" in pushes["qq:group:legacy"]
+
+    assert "CNNEW01" in pushes["qq:group:cn_only"]
+    assert "GLNEW01" not in pushes["qq:group:cn_only"]
+
+    # Partial unsubscribe removes only cn from legacy session
+    rem = store.unsubscribe_targets("qq:group:legacy", {"zzz": ["cn"]})
+    assert rem == {"zzz": ["global"]}

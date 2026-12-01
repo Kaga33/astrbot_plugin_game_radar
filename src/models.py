@@ -10,6 +10,21 @@ from .config import CN_TZ
 
 _CODE_RE = re.compile(r"^[A-Z0-9]{4,32}$")
 
+ServerRegion = Literal["cn", "global"]
+ALL_SERVERS: tuple[ServerRegion, ...] = ("cn", "global")
+
+
+def _normalize_tags(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    normalized: list[str] = []
+    for item in values:
+        cleaned = item.strip()
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        normalized.append(cleaned)
+    return normalized
+
 
 def normalize_cn_datetime(value: datetime) -> datetime:
     """Normalize datetime to +08:00 without microseconds."""
@@ -42,7 +57,9 @@ class StrictModel(BaseModel):
 class RedeemCode(StrictModel):
     code: str
     game_id: str
-    server: Literal["cn", "global"] = "cn"
+    server: ServerRegion = "cn"
+    channel: str = ""
+    tags: list[str] = Field(default_factory=list)
     rewards: str = ""
     source_title: str = ""
     source_url: str = ""
@@ -56,9 +73,15 @@ class RedeemCode(StrictModel):
     def validate_code(cls, v: str) -> str:
         return _normalize_code(v)
 
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, v: list[str]) -> list[str]:
+        return _normalize_tags(v)
+
 
 class MaintenanceInfo(StrictModel):
     game_id: str
+    server: ServerRegion = "cn"
     version: str | None = None
     title: str
     start_time: CNDateTime
@@ -85,7 +108,9 @@ class RadarData(StrictModel):
 class ManualCode(StrictModel):
     code: str
     game_id: str
-    server: Literal["cn", "global"] = "cn"
+    server: ServerRegion = "cn"
+    channel: str = ""
+    tags: list[str] = Field(default_factory=list)
     rewards: str = ""
     source_title: str = "人工录入"
     source_url: str = ""
@@ -99,9 +124,15 @@ class ManualCode(StrictModel):
     def validate_code(cls, v: str) -> str:
         return _normalize_code(v)
 
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, v: list[str]) -> list[str]:
+        return _normalize_tags(v)
+
 
 class ManualMaintenance(StrictModel):
     game_id: str
+    server: ServerRegion = "cn"
     version: str | None = None
     title: str
     start_time: CNDateTime
