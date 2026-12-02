@@ -1,1 +1,14 @@
 * text=auto eol=lf
+
+# Exclude development, CI, and documentation files from marketplace release archives
+/.github export-ignore
+/tests export-ignore
+/docs export-ignore
+/AGENTS.md export-ignore
+/PLAN.md export-ignore
+/CONTRIBUTING.md export-ignore
+/.env.example export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/.python-version export-ignore
+/uv.lock export-ignore
