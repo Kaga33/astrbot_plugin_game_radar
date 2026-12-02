@@ -1,7 +1,7 @@
 [project]
 name = "game-pulse-radar"
 version = "0.2.2"
-description = "Game livestream redeem codes & maintenance radar (AstrBot plugin + standalone GitHub Actions tracker)."
+description = "AstrBot 多二游兑换码与停服维护雷达 | 支持鸣潮、原神、星铁、绝区零、方舟等 9 款游戏（国服/国际服），提供订阅推送、AI 查询与公开 JSON 接口"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
