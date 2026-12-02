@@ -20,6 +20,7 @@ from src.service import (
     RadarService,
     SubscriptionStore,
     _parse_data_urls,
+    build_codes_forward_bundle,
     derive_jsdelivr_mirror,
     format_codes_message,
     format_games_message,
@@ -836,3 +837,298 @@ def test_build_ssl_context_and_http_error_helpers(monkeypatch: pytest.MonkeyPatc
 
     multiline_err = RuntimeError("line one\n   line two\tline three")
     assert format_http_error(multiline_err) == "line one line two line three"
+
+
+def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
+    now = datetime(2026, 12, 3, 12, 0, tzinfo=CN_TZ)
+    exp = now + timedelta(days=2)
+
+    data = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ZZZCN888",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        tags=["限额"],
+                        rewards="菲林×300",
+                        source_title="3.4 前瞻特别节目",
+                        expire_at=exp,
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="ZZZGL999",
+                        game_id="zzz",
+                        server="global",
+                        channel="Discord",
+                        rewards="Polychrome×100",
+                        expire_at=exp,
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="ZZZOLD00",
+                        game_id="zzz",
+                        server="cn",
+                        rewards="丁尼×5000",
+                        expire_at=now - timedelta(days=1),
+                        status="expired",
+                        first_seen_at=now - timedelta(days=5),
+                        updated_at=now,
+                    ),
+                ],
+                maintenance=[],
+            ),
+        },
+    )
+
+    # Single game <= single_code_node_limit: Scheme A intro + 1 node per active code + timestamp
+    bundle = build_codes_forward_bundle(data, "zzz")
+    assert bundle is not None
+    assert "【绝区零】" in bundle.intro
+    assert "国服·前瞻直播 / 国际服·Discord" in bundle.intro
+    assert "2 个有效兑换码" in bundle.intro
+    assert len(bundle.nodes) == 3
+    assert bundle.nodes[0][0] == "绝区零 · 国服 · 前瞻直播"
+    assert bundle.nodes[0][1].startswith("ZZZCN888\n")
+    assert "奖励：菲林×300" in bundle.nodes[0][1]
+    assert "来源：3.4 前瞻特别节目 [限额]" in bundle.nodes[0][1]
+    assert bundle.nodes[1][0] == "绝区零 · 国际服 · Discord"
+    assert bundle.nodes[1][1].startswith("ZZZGL999\n")
+    assert "区服：国际服 · Discord" in bundle.nodes[1][1]
+    assert bundle.nodes[2][0] == "游戏前瞻雷达"
+    assert "数据更新时间：" in bundle.nodes[2][1]
+    assert "ZZZOLD00" not in "\n".join(text for _, text in bundle.nodes)
+
+    # Empty game, unmatched server, or unknown game -> None
+    assert build_codes_forward_bundle(data, "wuthering_waves") is None
+    assert build_codes_forward_bundle(data, "wuthering_waves", server="cn") is None
+    assert build_codes_forward_bundle(data, "unknown_game") is None
+
+    # Single game with > 15 codes -> paged chunks (max_codes_per_node=8 -> 3 pages) + timestamp
+    many_codes = [
+        RedeemCode(
+            code=f"LONG{idx:02d}",
+            game_id="zzz",
+            server="cn",
+            channel="社区聚合",
+            rewards="菲林×10",
+            expire_at=exp,
+            status="active",
+            first_seen_at=now,
+            updated_at=now,
+        )
+        for idx in range(1, 19)
+    ]
+    many_data = RadarData(
+        generated_at=now,
+        games={"zzz": GameData(name="绝区零", codes=many_codes, maintenance=[])},
+    )
+    paged_bundle = build_codes_forward_bundle(many_data, "zzz")
+    assert paged_bundle is not None
+    assert "来自 国服·社区聚合 的 18 个有效兑换码" in paged_bundle.intro
+    assert len(paged_bundle.nodes) == 4
+    assert [name for name, _ in paged_bundle.nodes[:3]] == [
+        "绝区零 (1/3)",
+        "绝区零 (2/3)",
+        "绝区零 (3/3)",
+    ]
+    assert "第 1/3 页（共 18 个）" in paged_bundle.nodes[0][1]
+    assert "LONG01" in paged_bundle.nodes[0][1]
+    assert "LONG09" in paged_bundle.nodes[1][1]
+    assert "LONG18" in paged_bundle.nodes[2][1]
+    assert "数据更新时间：" in paged_bundle.nodes[3][1]
+
+    # All games query: intro + per-game nodes (paged if > 8) + empty-games node + timestamp
+    all_data = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "genshin": GameData(
+                name="原神",
+                codes=[
+                    RedeemCode(
+                        code="GENSHIN1",
+                        game_id="genshin",
+                        server="cn",
+                        channel="米游社",
+                        rewards="原石×60",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            ),
+            "zzz": GameData(name="绝区零", codes=many_codes[:10], maintenance=[]),
+        },
+    )
+    all_bundle = build_codes_forward_bundle(all_data)
+    assert all_bundle is not None
+    assert "全游戏兑换码" in all_bundle.intro
+    assert "原神、绝区零" in all_bundle.intro
+    assert "共 11 个有效兑换码" in all_bundle.intro
+    assert len(all_bundle.nodes) == 5
+    assert all_bundle.nodes[0][0] == "原神"
+    assert "GENSHIN1" in all_bundle.nodes[0][1]
+    assert all_bundle.nodes[1][0] == "绝区零 (1/2)"
+    assert all_bundle.nodes[2][0] == "绝区零 (2/2)"
+    assert "暂无有效兑换码（1 款）：\n鸣潮" in all_bundle.nodes[3][1]
+    assert "数据更新时间：" in all_bundle.nodes[4][1]
+
+    # All games with zero active codes -> None
+    zero_data = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(name="绝区零", codes=[], maintenance=[]),
+        },
+    )
+    assert build_codes_forward_bundle(zero_data) is None
+
+
+def test_subscription_store_push_payloads_and_session_meta(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 3, 12, 0, tzinfo=CN_TZ)
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets(
+        "qq:group:1001",
+        {"zzz": ["cn"], "wuthering_waves": ["cn"]},
+        platform_name="aiocqhttp",
+        self_id="10086",
+    )
+    assert store.get_session_meta("qq:group:1001") == {
+        "platform": "aiocqhttp",
+        "self_id": "10086",
+    }
+
+    reloaded = SubscriptionStore(tmp_path)
+    assert reloaded.get_session_meta("qq:group:1001") == {
+        "platform": "aiocqhttp",
+        "self_id": "10086",
+    }
+
+    # Baseline run
+    d1 = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(name="绝区零", codes=[], maintenance=[]),
+        },
+    )
+    assert reloaded.compute_push_payloads(d1) == {}
+
+    # 1) Codes-only push
+    d2 = RadarData(
+        generated_at=now + timedelta(minutes=10),
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="PUSHCN1",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        rewards="菲林×300",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            ),
+        },
+    )
+    p2 = reloaded.compute_push_payloads(d2)["qq:group:1001"]
+    assert p2.maintenance_text is None
+    assert p2.codes_intro is not None
+    assert "绝区零（来自 国服·前瞻直播）新增 1 个有效兑换码" in p2.codes_intro
+    assert len(p2.codes_nodes) == 2
+    assert "PUSHCN1" in p2.codes_nodes[0][1]
+    assert p2.codes_plain_fallback is not None and "PUSHCN1" in p2.codes_plain_fallback
+    assert "PUSHCN1" in p2.plain_text
+
+    # 2) Maintenance-only push
+    d3 = RadarData(
+        generated_at=now + timedelta(minutes=20),
+        games={
+            "wuthering_waves": GameData(
+                name="鸣潮",
+                codes=[],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="wuthering_waves",
+                        version="3.5",
+                        title="3.5维护",
+                        start_time=now + timedelta(days=1),
+                        end_time=now + timedelta(days=1, hours=5),
+                        status="upcoming",
+                        updated_at=now,
+                    )
+                ],
+            ),
+            "zzz": d2.games["zzz"],
+        },
+    )
+    p3 = reloaded.compute_push_payloads(d3)["qq:group:1001"]
+    assert p3.maintenance_text is not None and "v3.5" in p3.maintenance_text
+    assert p3.codes_intro is None
+    assert p3.codes_nodes == []
+    assert p3.codes_plain_fallback is None
+
+    # 3) Combined codes + maintenance push across multiple games
+    d4 = RadarData(
+        generated_at=now + timedelta(minutes=30),
+        games={
+            "wuthering_waves": GameData(
+                name="鸣潮",
+                codes=[
+                    RedeemCode(
+                        code="WWNEW1",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        channel="官方公告",
+                        rewards="星声×100",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=d3.games["wuthering_waves"].maintenance,
+            ),
+            "zzz": GameData(
+                name="绝区零",
+                codes=d2.games["zzz"].codes,
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        version="3.4",
+                        title="3.4维护",
+                        start_time=now + timedelta(days=2),
+                        end_time=now + timedelta(days=2, hours=5),
+                        status="upcoming",
+                        updated_at=now,
+                    )
+                ],
+            ),
+        },
+    )
+    p4 = reloaded.compute_push_payloads(d4)["qq:group:1001"]
+    assert p4.maintenance_text is not None and "v3.4" in p4.maintenance_text
+    assert p4.codes_intro is not None and "WWNEW1" not in p4.codes_intro
+    assert "鸣潮（来自 国服·官方公告）新增 1 个有效兑换码" in p4.codes_intro
+    assert any("WWNEW1" in text for _, text in p4.codes_nodes)
+    assert "WWNEW1" in p4.plain_text and "v3.4" in p4.plain_text
+
+    # Unsubscribing all clears session_meta
+    reloaded.unsubscribe_targets("qq:group:1001", None)
+    assert reloaded.get_session_meta("qq:group:1001") == {}

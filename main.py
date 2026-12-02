@@ -9,6 +9,13 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
 
+try:
+    from astrbot.api.message_components import Node, Nodes, Plain
+except ImportError:  # pragma: no cover - fallback when message_components is unavailable
+    Node = None  # type: ignore[assignment]
+    Nodes = None  # type: ignore[assignment]
+    Plain = None  # type: ignore[assignment]
+
 if __package__:
     from .src.llm_parser import LLMParser
     from .src.render_card import build_help_card_html, build_help_text
@@ -16,6 +23,7 @@ if __package__:
         DEFAULT_DATA_URL,
         RadarService,
         SubscriptionStore,
+        build_codes_forward_bundle,
         format_codes_message,
         format_games_message,
         format_maintenance_message,
@@ -32,6 +40,7 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
         DEFAULT_DATA_URL,
         RadarService,
         SubscriptionStore,
+        build_codes_forward_bundle,
         format_codes_message,
         format_games_message,
         format_maintenance_message,
@@ -54,6 +63,8 @@ _SUB_PATTERNS = _build_command_patterns("sub")
 _UNSUB_PATTERNS = _build_command_patterns("unsub")
 _HELP_PATTERNS = _build_command_patterns("help")
 _ALL_RESET_TOKENS = {"", "all", "全部", "全服", "所有"}
+_FORWARD_SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"aiocqhttp"})
+_DEFAULT_FORWARD_UIN = "10000"
 
 _HELP_CARD_RENDER_OPTIONS: dict[str, Any] = {
     "type": "jpeg",
@@ -91,6 +102,56 @@ def _parse_int_config(raw: Any, default: int, *, min_value: int = 0) -> int:
     except (TypeError, ValueError):
         return max(min_value, default)
     return max(min_value, value)
+
+
+def _get_platform_name(event: AstrMessageEvent) -> str:
+    platform_name = ""
+    get_platform = getattr(event, "get_platform_name", None)
+    if callable(get_platform):
+        platform_name = str(get_platform() or "").strip().lower()
+    if not platform_name:
+        meta = getattr(event, "platform_meta", None)
+        platform_name = str(getattr(meta, "name", "") or "").strip().lower()
+    return platform_name
+
+
+def _supports_forward_message(event: AstrMessageEvent) -> bool:
+    if Node is None or Nodes is None or Plain is None:
+        return False
+    if not callable(getattr(event, "chain_result", None)):
+        return False
+    return _get_platform_name(event) in _FORWARD_SUPPORTED_PLATFORMS
+
+
+def _normalize_uin(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.isascii() and cleaned.isdigit() and int(cleaned) > 0:
+        return cleaned
+    return _DEFAULT_FORWARD_UIN
+
+
+def _resolve_forward_uin(event: AstrMessageEvent) -> str:
+    get_self_id = getattr(event, "get_self_id", None)
+    if callable(get_self_id):
+        return _normalize_uin(str(get_self_id() or ""))
+    return _DEFAULT_FORWARD_UIN
+
+
+def _build_nodes_component(sections: list[tuple[str, str]], uin: str) -> Any:
+    nodes = [
+        Node(uin=uin, name=sender, content=[Plain(text)])
+        for sender, text in sections
+    ]
+    return Nodes(nodes=nodes)
+
+
+def _build_forward_message_chain(nodes_component: Any) -> MessageChain:
+    try:
+        return MessageChain([nodes_component])  # type: ignore[call-arg]
+    except TypeError:
+        chain = MessageChain()
+        chain.chain.append(nodes_component)
+        return chain
 
 
 class GameRadarPlugin(Star):
@@ -170,16 +231,68 @@ class GameRadarPlugin(Star):
                 pass
         self._push_task = None
 
+    def _umo_supports_forward(self, umo: str) -> tuple[bool, str]:
+        if Node is None or Nodes is None or Plain is None:
+            return False, _DEFAULT_FORWARD_UIN
+        meta = self.subscriptions.get_session_meta(umo)
+        uin = _normalize_uin(meta.get("self_id", ""))
+        plat = meta.get("platform", "").strip().lower()
+        if plat:
+            return plat in _FORWARD_SUPPORTED_PLATFORMS, uin
+
+        prefix = umo.split(":", 1)[0].strip().lower()
+        if prefix in _FORWARD_SUPPORTED_PLATFORMS:
+            return True, uin
+
+        pm = getattr(self.context, "platform_manager", None)
+        get_insts = getattr(pm, "get_insts", None)
+        if callable(get_insts):
+            try:
+                for inst in get_insts() or ():
+                    meta_fn = getattr(inst, "meta", None)
+                    pmeta = meta_fn() if callable(meta_fn) else None
+                    pid = str(getattr(pmeta, "id", "") or "").strip().lower()
+                    pname = str(getattr(pmeta, "name", "") or "").strip().lower()
+                    if pid == prefix and pname in _FORWARD_SUPPORTED_PLATFORMS:
+                        return True, uin
+            except Exception:
+                pass
+        return False, uin
+
     async def _push_once(self) -> int:
         targets = self.subscriptions.list_targets()
         if not targets:
             return 0
         data, _ = await self.service.get_data(force_refresh=True)
-        notifications = self.subscriptions.compute_push_notifications(data)
+        payloads = self.subscriptions.compute_push_payloads(data)
         sent = 0
-        for umo, text in notifications.items():
+        for umo, payload in payloads.items():
             try:
-                await self.context.send_message(umo, MessageChain().message(text))
+                supports_forward, uin = self._umo_supports_forward(umo)
+                if payload.codes_nodes and supports_forward:
+                    outside_text = (
+                        f"{payload.maintenance_text}\n\n{payload.codes_intro}"
+                        if payload.maintenance_text
+                        else str(payload.codes_intro)
+                    )
+                    await self.context.send_message(umo, MessageChain().message(outside_text))
+                    try:
+                        nodes_comp = _build_nodes_component(payload.codes_nodes, uin)
+                        await self.context.send_message(
+                            umo, _build_forward_message_chain(nodes_comp)
+                        )
+                    except Exception as fwd_exc:
+                        logger.warning(
+                            "推送兑换码合并转发消息到 %s 失败，已降级为纯文本：%s",
+                            umo,
+                            fwd_exc,
+                        )
+                        fallback = payload.codes_plain_fallback or payload.plain_text
+                        await self.context.send_message(umo, MessageChain().message(fallback))
+                    sent += 1
+                    continue
+
+                await self.context.send_message(umo, MessageChain().message(payload.plain_text))
                 sent += 1
             except Exception as exc:
                 logger.warning("推送消息到 %s 失败：%s", umo, exc)
@@ -199,6 +312,25 @@ class GameRadarPlugin(Star):
         except asyncio.CancelledError:
             logger.info("GameRadarPlugin 定时推送任务已停止")
 
+    def _build_codes_results(
+        self,
+        event: AstrMessageEvent,
+        data: Any,
+        gid: str | None,
+        srv: Any,
+    ) -> list[Any]:
+        if _supports_forward_message(event):
+            bundle = build_codes_forward_bundle(data, gid, server=srv)
+            if bundle is not None:
+                try:
+                    uin = _resolve_forward_uin(event)
+                    nodes_comp = _build_nodes_component(bundle.nodes, uin)
+                    forward_res = event.chain_result([nodes_comp])
+                    return [event.plain_result(bundle.intro), forward_res]
+                except Exception as exc:
+                    logger.warning("构造兑换码合并转发消息失败，已降级为纯文本：%s", exc)
+        return [event.plain_result(format_codes_message(data, gid, server=srv))]
+
     @filter.command("兑换码")
     async def cmd_codes(self, event: AstrMessageEvent, game: str = "", server: str = "") -> Any:
         """查询游戏最新前瞻/活动兑换码"""
@@ -209,7 +341,8 @@ class GameRadarPlugin(Star):
             return
         try:
             data, _ = await self.service.get_data()
-            yield event.plain_result(format_codes_message(data, gid, server=srv))
+            for res in self._build_codes_results(event, data, gid, srv):
+                yield res
         except Exception as exc:
             logger.error("查询兑换码失败：%s", exc)
             yield event.plain_result(f"获取兑换码失败，请稍后重试：{exc}")
@@ -279,7 +412,12 @@ class GameRadarPlugin(Star):
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
-        saved = self.subscriptions.subscribe_targets(event.unified_msg_origin, targets)
+        saved = self.subscriptions.subscribe_targets(
+            event.unified_msg_origin,
+            targets,
+            platform_name=_get_platform_name(event),
+            self_id=_resolve_forward_uin(event),
+        )
         summary = "、".join(f"{gid}({format_servers_label(srvs)})" for gid, srvs in saved.items())
         hint = ""
         if not self.enable_push:

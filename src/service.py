@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -626,25 +627,54 @@ def _fmt_dt(dt: datetime | None) -> str:
     return dt.strftime("%Y-%m-%d %H:%M")
 
 
+def _filter_codes(
+    codes: list[RedeemCode],
+    *,
+    include_expired: bool = False,
+    server: ServerRegion | None = None,
+) -> list[RedeemCode]:
+    return [
+        c
+        for c in codes
+        if (include_expired or c.status == "active") and (server is None or c.server == server)
+    ]
+
+
+def _code_server_meta(code: RedeemCode) -> str:
+    srv = _SERVER_LABEL.get(code.server, code.server)
+    return f"{srv} · {code.channel}" if code.channel else srv
+
+
+def _format_single_code_card(code: RedeemCode) -> str:
+    srv_meta = _code_server_meta(code)
+    tags_str = f" [{'、'.join(code.tags)}]" if code.tags else ""
+    tag = "[已过期] " if code.status == "expired" else ""
+    reward = code.rewards or "详见公告"
+    exp = _fmt_dt(code.expire_at)
+    if code.source_title:
+        return (
+            f"{tag}{code.code}\n"
+            f"奖励：{reward}\n"
+            f"来源：{code.source_title}{tags_str}\n"
+            f"过期：{exp}"
+        )
+    return f"{tag}{code.code}\n区服：{srv_meta}{tags_str}\n奖励：{reward}\n过期：{exp}"
+
+
 def _format_code_lines(
     codes: list[RedeemCode],
     *,
     include_expired: bool = False,
     server: ServerRegion | None = None,
 ) -> list[str]:
-    selected = [
-        c
-        for c in codes
-        if (include_expired or c.status == "active") and (server is None or c.server == server)
-    ]
+    selected = _filter_codes(codes, include_expired=include_expired, server=server)
     if not selected:
         if server is not None:
             return [f"  暂无{_SERVER_LABEL[server]}有效兑换码。"]
         return ["  暂无有效兑换码。"]
     lines: list[str] = []
     for c in selected:
-        srv = _SERVER_LABEL.get(c.server, c.server)
-        srv_meta = f"{srv} · {c.channel}" if c.channel else srv
+        srv_meta = _code_server_meta(c)
         tags_str = f" [{'、'.join(c.tags)}]" if c.tags else ""
         exp = _fmt_dt(c.expire_at)
         reward = c.rewards or "详见公告"
@@ -702,6 +732,176 @@ def format_codes_message(
         )
     parts.append(f"\n更新时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
+
+
+@dataclass(frozen=True)
+class CodesForwardBundle:
+    """Outside intro sentence plus (sender_name, content_text) forward nodes."""
+
+    intro: str
+    nodes: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class PushPayload:
+    """Structured push payload supporting plain text and Scheme A merged forward."""
+
+    plain_text: str
+    maintenance_text: str | None
+    codes_intro: str | None
+    codes_nodes: list[tuple[str, str]]
+    codes_plain_fallback: str | None
+
+
+def _summarize_code_sources(codes: Sequence[RedeemCode], *, limit: int = 3) -> str:
+    unique: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for c in codes:
+        srv = _SERVER_LABEL.get(c.server, c.server)
+        ch = c.channel.strip()
+        pair = (srv, ch)
+        if pair not in seen:
+            seen.add(pair)
+            unique.append(pair)
+    if not unique:
+        return "官方/社区公告"
+
+    servers = {srv for srv, _ in unique}
+    if len(servers) == 1 and len(unique) > 1 and all(ch for _, ch in unique):
+        srv = next(iter(servers))
+        joined = " / ".join(ch for _, ch in unique[:limit])
+        suffix = " 等" if len(unique) > limit else ""
+        return f"{srv}·{joined}{suffix}"
+
+    labels = [f"{srv}·{ch}" if ch else srv for srv, ch in unique[:limit]]
+    suffix = " 等" if len(unique) > limit else ""
+    return f"{' / '.join(labels)}{suffix}"
+
+
+def _append_game_code_nodes(
+    nodes: list[tuple[str, str]],
+    gid: str,
+    gname: str,
+    selected: list[RedeemCode],
+    *,
+    use_single_cards: bool,
+    safe_chunk: int,
+    include_expired: bool,
+    server: ServerRegion | None,
+) -> None:
+    if use_single_cards:
+        for c in selected:
+            nodes.append((f"{gname} · {_code_server_meta(c)}", _format_single_code_card(c)))
+        return
+    chunks = [selected[i : i + safe_chunk] for i in range(0, len(selected), safe_chunk)]
+    total_chunks = len(chunks)
+    for idx, chunk in enumerate(chunks, start=1):
+        lines = "\n".join(
+            line.lstrip()
+            for line in _format_code_lines(chunk, include_expired=include_expired, server=server)
+        )
+        if total_chunks == 1:
+            nodes.append((gname, f"【{gname} ({gid})】共 {len(selected)} 个\n{lines}"))
+        else:
+            nodes.append(
+                (
+                    f"{gname} ({idx}/{total_chunks})",
+                    (
+                        f"【{gname} ({gid})】"
+                        f"第 {idx}/{total_chunks} 页（共 {len(selected)} 个）\n{lines}"
+                    ),
+                )
+            )
+
+
+def build_codes_forward_bundle(
+    data: RadarData,
+    game_id: str | None = None,
+    *,
+    server: ServerRegion | None = None,
+    include_expired: bool = False,
+    max_codes_per_node: int = 8,
+    single_code_node_limit: int = 15,
+) -> CodesForwardBundle | None:
+    """Build Scheme A outside intro + forward nodes for code queries, or None if empty."""
+    targets = _iter_target_games(data, game_id)
+    if not targets:
+        return None
+
+    per_game: list[tuple[str, GameData, list[RedeemCode]]] = [
+        (
+            gid,
+            gdata,
+            _filter_codes(gdata.codes, include_expired=include_expired, server=server),
+        )
+        for gid, gdata in targets
+    ]
+    total_codes = sum(len(selected) for _, _, selected in per_game)
+    if total_codes == 0:
+        return None
+
+    safe_chunk = max(1, max_codes_per_node)
+    server_suffix = f"（{_SERVER_LABEL[server]}）" if server is not None else ""
+    updated_str = data.generated_at.strftime("%Y-%m-%d %H:%M")
+    code_label = "兑换码" if include_expired else "有效兑换码"
+    nodes: list[tuple[str, str]] = []
+
+    if game_id is not None:
+        gid, gdata, selected = per_game[0]
+        source_summary = _summarize_code_sources(selected)
+        intro = (
+            f"🎁【{gdata.name}】来自 {source_summary} 的 {len(selected)} 个{code_label}"
+            "（点击下方合并消息查看 👇）"
+        )
+        _append_game_code_nodes(
+            nodes,
+            gid,
+            gdata.name,
+            selected,
+            use_single_cards=len(selected) <= single_code_node_limit,
+            safe_chunk=safe_chunk,
+            include_expired=include_expired,
+            server=server,
+        )
+        nodes.append(("游戏前瞻雷达", f"数据更新时间：{updated_str} (+08:00)"))
+        return CodesForwardBundle(intro=intro, nodes=nodes)
+
+    games_with_codes = [(gid, gdata, sel) for gid, gdata, sel in per_game if sel]
+    empty_games = [gdata.name for _, gdata, sel in per_game if not sel]
+    game_names = [gdata.name for _, gdata, _ in games_with_codes]
+    games_preview = (
+        "、".join(game_names)
+        if len(game_names) <= 3
+        else f"{'、'.join(game_names[:3])} 等 {len(game_names)} 款游戏"
+    )
+    all_selected = [c for _, _, sel in games_with_codes for c in sel]
+    source_summary = _summarize_code_sources(all_selected)
+    intro = (
+        f"🎁【全游戏兑换码{server_suffix}】涵盖 {games_preview}（来自 {source_summary}），"
+        f"共 {total_codes} 个{code_label}（点击下方合并消息查看 👇）"
+    )
+    for gid, gdata, selected in games_with_codes:
+        _append_game_code_nodes(
+            nodes,
+            gid,
+            gdata.name,
+            selected,
+            use_single_cards=False,
+            safe_chunk=safe_chunk,
+            include_expired=include_expired,
+            server=server,
+        )
+    if empty_games:
+        srv_text = _SERVER_LABEL[server] if server is not None else ""
+        empty_list = "、".join(empty_games)
+        nodes.append(
+            (
+                "游戏前瞻雷达",
+                f"📭 暂无{srv_text}{code_label}（{len(empty_games)} 款）：\n{empty_list}",
+            )
+        )
+    nodes.append(("游戏前瞻雷达", f"数据更新时间：{updated_str} (+08:00)"))
+    return CodesForwardBundle(intro=intro, nodes=nodes)
 
 
 def format_maintenance_message(
@@ -837,6 +1037,7 @@ class SubscriptionStore:
         self.path = Path(data_dir) / "subscriptions.json"
         self.initialized: bool = False
         self.targets: dict[str, dict[str, list[ServerRegion]]] = {}
+        self.session_meta: dict[str, dict[str, str]] = {}
         self.pushed_codes: set[str] = set()
         self.pushed_maintenance: set[str] = set()
         self.pushed_last_seen: dict[str, str] = {}
@@ -873,6 +1074,22 @@ class SubscriptionStore:
                             if game_map:
                                 parsed_targets[umo_key] = game_map
                 self.targets = parsed_targets
+                raw_meta = raw.get("session_meta") or {}
+                parsed_meta: dict[str, dict[str, str]] = {}
+                if isinstance(raw_meta, dict):
+                    for umo, val in raw_meta.items():
+                        if not isinstance(val, dict):
+                            continue
+                        entry: dict[str, str] = {}
+                        plat = str(val.get("platform", "")).strip().lower()
+                        sid = str(val.get("self_id", "")).strip()
+                        if plat:
+                            entry["platform"] = plat
+                        if sid:
+                            entry["self_id"] = sid
+                        if entry:
+                            parsed_meta[str(umo)] = entry
+                self.session_meta = parsed_meta
                 self.pushed_codes = {str(x) for x in (raw.get("pushed_codes") or [])}
                 self.pushed_maintenance = {
                     str(x) for x in (raw.get("pushed_maintenance") or [])
@@ -887,7 +1104,7 @@ class SubscriptionStore:
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+        payload: dict[str, object] = {
             "schema_version": 2,
             "initialized": self.initialized,
             "targets": self.targets,
@@ -895,6 +1112,8 @@ class SubscriptionStore:
             "pushed_maintenance": sorted(self.pushed_maintenance),
             "pushed_last_seen": dict(sorted(self.pushed_last_seen.items())),
         }
+        if self.session_meta:
+            payload["session_meta"] = self.session_meta
         rendered = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         atomic_write_text(self.path, rendered)
 
@@ -902,6 +1121,9 @@ class SubscriptionStore:
         self,
         umo: str,
         game_servers: Mapping[str, Sequence[ServerRegion]],
+        *,
+        platform_name: str = "",
+        self_id: str = "",
     ) -> dict[str, list[ServerRegion]]:
         current = dict(self.targets.get(umo, {}))
         for gid, srvs in game_servers.items():
@@ -911,6 +1133,15 @@ class SubscriptionStore:
                 current[gid] = merged
         if current:
             self.targets[umo] = current
+            plat = platform_name.strip().lower()
+            sid = self_id.strip()
+            if plat or sid:
+                meta = dict(self.session_meta.get(umo, {}))
+                if plat:
+                    meta["platform"] = plat
+                if sid:
+                    meta["self_id"] = sid
+                self.session_meta[umo] = meta
         self._save()
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
 
@@ -921,6 +1152,7 @@ class SubscriptionStore:
     ) -> dict[str, list[ServerRegion]]:
         if game_servers is None:
             self.targets.pop(umo, None)
+            self.session_meta.pop(umo, None)
             self._save()
             return {}
         current = {k: list(v) for k, v in self.targets.get(umo, {}).items()}
@@ -937,8 +1169,12 @@ class SubscriptionStore:
             self.targets[umo] = current
         else:
             self.targets.pop(umo, None)
+            self.session_meta.pop(umo, None)
         self._save()
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
+
+    def get_session_meta(self, umo: str) -> dict[str, str]:
+        return dict(self.session_meta.get(umo, {}))
 
     def get_subscription_details(self, umo: str) -> dict[str, list[ServerRegion]]:
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
@@ -1006,7 +1242,7 @@ class SubscriptionStore:
                 changed = True
         return changed
 
-    def compute_push_notifications(self, data: RadarData) -> dict[str, str]:
+    def compute_push_payloads(self, data: RadarData) -> dict[str, PushPayload]:
         """Determine unseen active codes & upcoming/ongoing maintenance to push."""
         active_code_keys: dict[str, tuple[str, RedeemCode]] = {}
         active_maint_keys: dict[str, tuple[str, MaintenanceInfo]] = {}
@@ -1066,9 +1302,14 @@ class SubscriptionStore:
                 self._save()
             return {}
 
-        notifications: dict[str, str] = {}
+        updated_str = data.generated_at.strftime("%Y-%m-%d %H:%M")
+        payloads: dict[str, PushPayload] = {}
         for umo, sub_games in self.targets.items():
             chunks: list[str] = []
+            maint_chunks: list[str] = []
+            code_plain_chunks: list[str] = []
+            code_games: list[tuple[str, str, list[RedeemCode]]] = []
+
             for gid, subscribed_servers in sub_games.items():
                 srv_set = set(subscribed_servers)
                 gdata = data.games.get(gid)
@@ -1079,17 +1320,93 @@ class SubscriptionStore:
                     continue
                 sec: list[str] = [f"【{gname}】"]
                 if c_list:
+                    code_games.append((gid, gname, c_list))
+                    code_lines = _format_code_lines(c_list, include_expired=False)
                     sec.append("🎁 新增有效兑换码：")
-                    sec.extend(_format_code_lines(c_list, include_expired=False))
+                    sec.extend(code_lines)
+                    code_plain_chunks.append("\n".join([f"【{gname}】", *code_lines]))
                 if m_list:
+                    maint_lines = _format_maint_lines(m_list)
                     sec.append("🛠️ 维护状态更新：")
-                    sec.extend(_format_maint_lines(m_list))
+                    sec.extend(maint_lines)
+                    maint_chunks.append("\n".join([f"【{gname}】", *maint_lines]))
                 chunks.append("\n".join(sec))
-            if chunks:
-                notifications[umo] = "📡 游戏雷达自动播报\n\n" + "\n\n".join(chunks)
+
+            if not chunks:
+                continue
+
+            plain_text = "📡 游戏雷达自动播报\n\n" + "\n\n".join(chunks)
+            maintenance_text = (
+                "📡 游戏雷达维护更新播报\n\n" + "\n\n".join(maint_chunks)
+                if maint_chunks
+                else None
+            )
+
+            codes_intro: str | None = None
+            codes_nodes: list[tuple[str, str]] = []
+            codes_plain_fallback: str | None = None
+            if code_games:
+                if len(code_games) == 1:
+                    gid, gname, c_list = code_games[0]
+                    src_summary = _summarize_code_sources(c_list)
+                    codes_intro = (
+                        f"📡【新兑换码推送】{gname}（来自 {src_summary}）"
+                        f"新增 {len(c_list)} 个有效兑换码（点击下方合并消息查看 👇）"
+                    )
+                    _append_game_code_nodes(
+                        codes_nodes,
+                        gid,
+                        gname,
+                        c_list,
+                        use_single_cards=len(c_list) <= 15,
+                        safe_chunk=8,
+                        include_expired=False,
+                        server=None,
+                    )
+                else:
+                    game_names = [gname for _, gname, _ in code_games]
+                    games_preview = (
+                        "、".join(game_names)
+                        if len(game_names) <= 3
+                        else f"{'、'.join(game_names[:3])} 等 {len(game_names)} 款游戏"
+                    )
+                    all_new = [c for _, _, c_list in code_games for c in c_list]
+                    src_summary = _summarize_code_sources(all_new)
+                    codes_intro = (
+                        f"📡【新兑换码推送】{games_preview}（来自 {src_summary}）"
+                        f"共新增 {len(all_new)} 个有效兑换码（点击下方合并消息查看 👇）"
+                    )
+                    for gid, gname, c_list in code_games:
+                        _append_game_code_nodes(
+                            codes_nodes,
+                            gid,
+                            gname,
+                            c_list,
+                            use_single_cards=False,
+                            safe_chunk=8,
+                            include_expired=False,
+                            server=None,
+                        )
+                codes_nodes.append(("游戏前瞻雷达", f"数据更新时间：{updated_str} (+08:00)"))
+                codes_plain_fallback = "🎁 新增有效兑换码：\n\n" + "\n\n".join(code_plain_chunks)
+
+            payloads[umo] = PushPayload(
+                plain_text=plain_text,
+                maintenance_text=maintenance_text,
+                codes_intro=codes_intro,
+                codes_nodes=codes_nodes,
+                codes_plain_fallback=codes_plain_fallback,
+            )
 
         self.pushed_codes.update(active_code_keys.keys())
         self.pushed_maintenance.update(active_maint_keys.keys())
         self._prune_pushed_keys(known_keys, data.generated_at)
         self._save()
-        return notifications
+        return payloads
+
+    def compute_push_notifications(self, data: RadarData) -> dict[str, str]:
+        """Determine unseen active codes & upcoming/ongoing maintenance to push."""
+        return {
+            umo: payload.plain_text
+            for umo, payload in self.compute_push_payloads(data).items()
+        }

@@ -101,7 +101,7 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 | 指令 | 权限 | 说明 |
 | --- | --- | --- |
-| `/兑换码 [游戏] [国服\|国际服]` | 所有人 | 查询最新有效前瞻/活动兑换码（支持按游戏、区服筛选，含渠道与标签） |
+| `/兑换码 [游戏] [国服\|国际服]` | 所有人 | 查询最新有效前瞻/活动兑换码（支持按游戏、区服筛选；OneBot/QQ 平台外层提示来源 + 合并转发，其他平台自动降级纯文本） |
 | `/维护 [游戏] [国服\|国际服]` | 所有人 | 查询版本更新停服维护时间与补偿（区分国服/国际服） |
 | `/radar status [游戏] [区服]` | 所有人 | 查看维护状态 + 有效兑换码总览 |
 | `/radar codes [游戏] [区服]` | 所有人 | 同 `/兑换码` |
@@ -122,7 +122,7 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 | `fetch_mode` | `auto` | `auto`（优先拉取 GitHub 仓库 `latest.json`，失败自动直连官方接口）、`direct`（始终直连官方接口）、`remote`（仅拉取远程 JSON） |
 | `data_url` | 仓库 raw 地址 | 远程 `latest.json` 地址（支持逗号分隔多个候选地址；使用默认地址时会自动附带 jsDelivr 镜像回退） |
 | `cache_ttl_minutes` | `15` | 本地缓存有效期（分钟），`0` 表示每次查询实时刷新 |
-| `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线，不补推历史已有条目） |
+| `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线，不补推历史已有条目；OneBot/QQ 平台新增兑换码自动以合并转发推送） |
 | `push_interval_minutes` | `30` | 定时推送轮询间隔（最低 5 分钟） |
 | `default_games` | `["wuthering_waves", "zzz"]` | `/radar sub` 不指定游戏时默认订阅列表 |
 | `enable_llm_fallback` | `false` | 直连抓取时是否使用 OpenAI 兼容模型补全非标准公告（关闭时严格使用纯正则模式） |

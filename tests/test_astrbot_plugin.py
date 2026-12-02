@@ -6,6 +6,7 @@ import sys
 import types
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -19,12 +20,13 @@ from src.service import DEFAULT_DATA_URL
 
 def _install_astrbot_stubs(
     monkeypatch: pytest.MonkeyPatch, data_dir: Path
-) -> list[tuple[str, str]]:
-    sent_messages: list[tuple[str, str]] = []
+) -> list[tuple[str, Any]]:
+    sent_messages: list[tuple[str, Any]] = []
 
     astrbot_mod = types.ModuleType("astrbot")
     api_mod = types.ModuleType("astrbot.api")
     event_mod = types.ModuleType("astrbot.api.event")
+    msg_comp_mod = types.ModuleType("astrbot.api.message_components")
     star_mod = types.ModuleType("astrbot.api.star")
 
     class _Logger:
@@ -50,20 +52,54 @@ def _install_astrbot_stubs(
         pass
 
     class MessageChain:
-        def __init__(self) -> None:
+        def __init__(self, chain: list[Any] | None = None) -> None:
+            self.chain: list[Any] = list(chain) if chain else []
             self.parts: list[str] = []
 
         def message(self, text: str) -> MessageChain:
             self.parts.append(text)
+            self.chain.append(Plain(text))
             return self
 
+    class Plain:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+    class Node:
+        def __init__(self, uin: str | int, name: str, content: list[Any]) -> None:
+            self.uin = uin
+            self.name = name
+            self.content = content
+
+    class Nodes:
+        def __init__(self, nodes: list[Node]) -> None:
+            self.nodes = nodes
+
     class AstrMessageEvent:
-        def __init__(self, umo: str = "qq:group:12345", message_str: str = "") -> None:
+        def __init__(
+            self,
+            umo: str = "qq:group:12345",
+            message_str: str = "",
+            *,
+            platform_name: str = "aiocqhttp",
+            self_id: str = "10086",
+        ) -> None:
             self.unified_msg_origin = umo
             self.message_str = message_str
+            self.platform_name = platform_name
+            self.self_id = self_id
+
+        def get_platform_name(self) -> str:
+            return self.platform_name
+
+        def get_self_id(self) -> str:
+            return self.self_id
 
         def plain_result(self, text: str) -> str:
             return text
+
+        def chain_result(self, chain: list[Any]) -> list[Any]:
+            return chain
 
         def image_result(self, url: str) -> str:
             return f"[IMAGE:{url}]"
@@ -90,7 +126,7 @@ def _install_astrbot_stubs(
 
     class Context:
         async def send_message(self, umo: str, chain: MessageChain) -> None:
-            sent_messages.append((umo, "".join(chain.parts)))
+            sent_messages.append((umo, chain))
 
     class Star:
         def __init__(self, context: Context) -> None:
@@ -106,6 +142,9 @@ def _install_astrbot_stubs(
     event_mod.AstrMessageEvent = AstrMessageEvent
     event_mod.MessageChain = MessageChain
     event_mod.filter = _Filter()
+    msg_comp_mod.Plain = Plain
+    msg_comp_mod.Node = Node
+    msg_comp_mod.Nodes = Nodes
     star_mod.Context = Context
     star_mod.Star = Star
     star_mod.StarTools = StarTools
@@ -113,6 +152,7 @@ def _install_astrbot_stubs(
     monkeypatch.setitem(sys.modules, "astrbot", astrbot_mod)
     monkeypatch.setitem(sys.modules, "astrbot.api", api_mod)
     monkeypatch.setitem(sys.modules, "astrbot.api.event", event_mod)
+    monkeypatch.setitem(sys.modules, "astrbot.api.message_components", msg_comp_mod)
     monkeypatch.setitem(sys.modules, "astrbot.api.star", star_mod)
     return sent_messages
 
@@ -129,8 +169,21 @@ def _load_plugin_as_package(monkeypatch: pytest.MonkeyPatch):
     return importlib.import_module(f"{pkg_name}.main")
 
 
-async def _collect(agen) -> list[str]:
+async def _collect(agen) -> list[Any]:
     return [item async for item in agen]
+
+
+def _extract_forward_nodes(result: Any) -> list[tuple[str | int, str, str]]:
+    from astrbot.api.message_components import Nodes
+
+    assert isinstance(result, list)
+    assert len(result) == 1
+    assert isinstance(result[0], Nodes)
+    extracted: list[tuple[str | int, str, str]] = []
+    for node in result[0].nodes:
+        text = "".join(seg.text for seg in node.content)
+        extracted.append((node.uin, node.name, text))
+    return extracted
 
 
 async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
@@ -199,13 +252,27 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
         mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=remote_payload))
 
         codes_res = await _collect(plugin.cmd_codes(ev, "zzz"))
-        assert len(codes_res) == 1
-        assert "ASTRBOT888" in codes_res[0]
-        assert "ASTRBOTGL1" in codes_res[0]
+        assert len(codes_res) == 2
+        assert isinstance(codes_res[0], str)
+        assert "【绝区零】" in codes_res[0]
+        assert "2 个有效兑换码" in codes_res[0]
+        assert "ASTRBOT888" not in codes_res[0]
+        nodes = _extract_forward_nodes(codes_res[1])
+        assert len(nodes) == 3
+        assert all(uin == "10086" for uin, _, _ in nodes)
+        assert "ASTRBOT888" in nodes[0][2]
+        assert "ASTRBOTGL1" in nodes[1][2]
+        assert "数据更新时间：" in nodes[2][2]
 
         codes_gl = await _collect(plugin.cmd_codes(ev, "绝区零", "国际服"))
-        assert "ASTRBOTGL1" in codes_gl[0]
-        assert "ASTRBOT888" not in codes_gl[0]
+        assert len(codes_gl) == 2
+        assert isinstance(codes_gl[0], str)
+        assert "国际服·Discord" in codes_gl[0]
+        gl_nodes = _extract_forward_nodes(codes_gl[1])
+        assert len(gl_nodes) == 2
+        gl_text = "\n".join(text for _, _, text in gl_nodes)
+        assert "ASTRBOTGL1" in gl_text
+        assert "ASTRBOT888" not in gl_text
 
         maint_res = await _collect(plugin.cmd_maintenance(ev, "鸣潮"))
         assert "暂无近期维护公告" in maint_res[0]
@@ -323,10 +390,18 @@ async def test_astrbot_plugin_llm_toggle_bad_int_config_and_push_once(
         assert await plugin._push_once() == 1
         assert route.call_count == 2
 
-    assert len(sent_messages) == 1
+    assert len(sent_messages) == 2
     assert sent_messages[0][0] == "qq:group:88888"
-    assert "PUSHNEW99" in sent_messages[0][1]
-    assert "PUSHGL99" not in sent_messages[0][1]
+    outside_text = "".join(sent_messages[0][1].parts)
+    assert "绝区零" in outside_text
+    assert "新增 1 个有效兑换码" in outside_text
+    assert "PUSHNEW99" not in outside_text
+
+    assert sent_messages[1][0] == "qq:group:88888"
+    pushed_nodes = _extract_forward_nodes(sent_messages[1][1].chain)
+    pushed_text = "\n".join(text for _, _, text in pushed_nodes)
+    assert "PUSHNEW99" in pushed_text
+    assert "PUSHGL99" not in pushed_text
 
 
 def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
@@ -438,3 +513,215 @@ async def test_astrbot_plugin_prefixed_message_sub_unsub_and_help(
     ev.message_str = "[主人(1061779868)] radar help text"
     help_res = await _collect(plugin.radar_help(ev))
     assert "/radar sub" in help_res[0]
+
+
+async def test_astrbot_plugin_codes_forward_fallbacks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "plugin_data_forward"
+    sent_messages = _install_astrbot_stubs(monkeypatch, data_dir)
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import AstrBotConfig
+    from astrbot.api.event import AstrMessageEvent
+    from astrbot.api.star import Context
+
+    from src.models import MaintenanceInfo
+
+    now = now_cn()
+    remote_payload = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ASTRBOT888",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        rewards="菲林×300",
+                        expire_at=now + timedelta(days=1),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            ),
+        },
+    ).model_dump(mode="json")
+
+    push_payload_new = RadarData(
+        generated_at=now + timedelta(minutes=10),
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ASTRBOT888",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        rewards="菲林×300",
+                        expire_at=now + timedelta(days=1),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="PUSHBOTH99",
+                        game_id="zzz",
+                        server="cn",
+                        channel="官方公告",
+                        rewards="菲林×100",
+                        expire_at=now + timedelta(days=2),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        version="3.5",
+                        title="3.5维护",
+                        start_time=now + timedelta(days=2),
+                        end_time=now + timedelta(days=2, hours=5),
+                        status="upcoming",
+                        updated_at=now,
+                    )
+                ],
+            ),
+        },
+    ).model_dump(mode="json")
+
+    push_payload_fallback = RadarData(
+        generated_at=now + timedelta(minutes=20),
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="FALLBACK77",
+                        game_id="zzz",
+                        server="cn",
+                        channel="B站",
+                        rewards="菲林×60",
+                        expire_at=now + timedelta(days=2),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            ),
+        },
+    ).model_dump(mode="json")
+
+    plugin = plugin_mod.GameRadarPlugin(
+        Context(),
+        AstrBotConfig({"fetch_mode": "remote", "data_url": DEFAULT_DATA_URL}),
+    )
+
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=remote_payload))
+
+        from src.adapters import discover_adapters
+
+        total_games = len(discover_adapters())
+
+        # All games via /兑换码 and /radar codes return Scheme A (intro + Nodes) on aiocqhttp
+        qq_ev = AstrMessageEvent("qq:group:11111", platform_name="aiocqhttp", self_id="bot-abc")
+        all_res = await _collect(plugin.cmd_codes(qq_ev))
+        assert len(all_res) == 2
+        assert isinstance(all_res[0], str)
+        assert "全游戏兑换码" in all_res[0]
+        assert "绝区零" in all_res[0]
+        assert "ASTRBOT888" not in all_res[0]
+        all_nodes = _extract_forward_nodes(all_res[1])
+        assert len(all_nodes) == 3
+        assert all(uin == "10000" for uin, _, _ in all_nodes)
+        assert "ASTRBOT888" in all_nodes[0][2]
+        assert f"暂无有效兑换码（{total_games - 1} 款）：" in all_nodes[1][2]
+        assert "鸣潮" in all_nodes[1][2]
+        assert "数据更新时间：" in all_nodes[2][2]
+
+        radar_codes_res = await _collect(plugin.radar_codes(qq_ev, "zzz"))
+        assert len(radar_codes_res) == 2
+        assert "【绝区零】" in radar_codes_res[0]
+        radar_nodes = _extract_forward_nodes(radar_codes_res[1])
+        assert len(radar_nodes) == 2
+        assert "ASTRBOT888" in radar_nodes[0][2]
+
+        # Empty game falls back to concise plain text even on aiocqhttp
+        empty_res = await _collect(plugin.cmd_codes(qq_ev, "鸣潮"))
+        assert len(empty_res) == 1
+        assert isinstance(empty_res[0], str)
+        assert "暂无有效兑换码" in empty_res[0]
+
+        # Non-forward platform falls back to plain text on query
+        tg_ev = AstrMessageEvent("tg:group:22222", platform_name="telegram", self_id="999")
+        tg_res = await _collect(plugin.cmd_codes(tg_ev, "zzz"))
+        assert len(tg_res) == 1
+        assert isinstance(tg_res[0], str)
+        assert "ASTRBOT888" in tg_res[0]
+
+    # Subscribe both QQ and Telegram, verify push Scheme A + combined maint + fallback
+    qq_ev.message_str = "/radar sub zzz国服"
+    await _collect(plugin.radar_sub(qq_ev))
+    tg_ev.message_str = "/radar sub zzz国服"
+    await _collect(plugin.radar_sub(tg_ev))
+
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL).mock(
+            side_effect=[
+                httpx.Response(200, json=remote_payload),
+                httpx.Response(200, json=push_payload_new),
+            ]
+        )
+        assert await plugin._push_once() == 0
+        assert await plugin._push_once() == 2
+
+    qq_msgs = [chain for umo, chain in sent_messages if umo == "qq:group:11111"]
+    tg_msgs = [chain for umo, chain in sent_messages if umo == "tg:group:22222"]
+    assert len(qq_msgs) == 2
+    qq_outside = "".join(qq_msgs[0].parts)
+    assert "v3.5" in qq_outside
+    assert "新兑换码推送" in qq_outside
+    assert "PUSHBOTH99" not in qq_outside
+    qq_push_nodes = _extract_forward_nodes(qq_msgs[1].chain)
+    assert all(uin == "10000" for uin, _, _ in qq_push_nodes)
+    assert any("PUSHBOTH99" in text for _, _, text in qq_push_nodes)
+
+    assert len(tg_msgs) == 1
+    tg_plain = "".join(tg_msgs[0].parts)
+    assert "v3.5" in tg_plain and "PUSHBOTH99" in tg_plain
+
+    # Verify runtime send failure on forward chain falls back to plain code text
+    sent_messages.clear()
+    orig_send = plugin.context.send_message
+
+    async def flaky_send(umo: str, chain: Any) -> None:
+        from astrbot.api.message_components import Nodes
+
+        if umo == "qq:group:11111" and any(isinstance(seg, Nodes) for seg in chain.chain):
+            raise RuntimeError("forward rejected")
+        await orig_send(umo, chain)
+
+    monkeypatch.setattr(plugin.context, "send_message", flaky_send)
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL).mock(
+            return_value=httpx.Response(200, json=push_payload_fallback)
+        )
+        assert await plugin._push_once() == 2
+
+    qq_fallback_msgs = [
+        "".join(chain.parts) for umo, chain in sent_messages if umo == "qq:group:11111"
+    ]
+    assert len(qq_fallback_msgs) == 2
+    assert "新兑换码推送" in qq_fallback_msgs[0]
+    assert "FALLBACK77" in qq_fallback_msgs[1]
