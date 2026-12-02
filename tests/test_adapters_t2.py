@@ -8,6 +8,7 @@ import httpx
 import pytest
 import respx
 
+from src.adapters import blue_archive as ba_mod
 from src.adapters import discover_adapters
 from src.adapters._web_utils import (
     infer_channel,
@@ -239,11 +240,28 @@ async def test_blue_archive_adapter_partial_failure_and_all_fail() -> None:
                 await adapter.fetch_maintenance()
 
 
-async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches() -> None:
+async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     now = datetime(2026, 11, 24, 12, 0, tzinfo=CN_TZ)
     cn_news = json.loads((FIXTURES / "ba_cn_news.json").read_text(encoding="utf-8"))
     jp_index = json.loads((FIXTURES / "ba_jp_index.json").read_text(encoding="utf-8"))
     jp_notice = (FIXTURES / "ba_jp_notice.html").read_text(encoding="utf-8")
+
+    info_logs: list[str] = []
+    warn_logs: list[str] = []
+
+    class _LogSpy:
+        def debug(self, *a, **kw):
+            pass
+
+        def info(self, msg, *args, **kw):
+            info_logs.append(msg % args if args else str(msg))
+
+        def warning(self, msg, *args, **kw):
+            warn_logs.append(msg % args if args else str(msg))
+
+    monkeypatch.setattr(ba_mod, "logger", _LogSpy())
 
     with respx.mock(assert_all_called=False) as mock:
         mock.get("https://bluearchive-cn.com/api/news/list").mock(
@@ -278,6 +296,28 @@ async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches()
     assert b3217.call_count == 1
     assert b3218.call_count == 0
     assert b3219.call_count == 0
+    assert len(info_logs) == 1
+    assert "HTTP 403" in info_logs[0]
+    assert warn_logs == []
+
+    # If CN + EN(403) + JP all fail, RuntimeError must still be raised
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://bluearchive-cn.com/api/news/list").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://forum.nexon.com/api/v1/board/3217/threads").mock(
+            return_value=httpx.Response(403, text="Forbidden")
+        )
+        mock.get("https://prod-noticeindex.bluearchiveyostar.com/prod/index.json").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = BlueArchiveAdapter(client=client, llm=None, now=now)
+            with pytest.raises(RuntimeError):
+                await adapter.fetch_codes()
+            with pytest.raises(RuntimeError):
+                await adapter.fetch_maintenance()
 
 
 async def test_arknights_adapter_cn_meta_global() -> None:

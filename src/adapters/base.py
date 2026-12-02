@@ -214,7 +214,7 @@ class BaseGameAdapter(ABC):
                             break
 
             if expire_at is None:
-                logger.info(
+                logger.debug(
                     "%s (%s): no expiry found (checked: api, regex, related posts, llm=%s)",
                     code,
                     self.game_id,

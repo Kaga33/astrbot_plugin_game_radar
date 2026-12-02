@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import json
+import ssl
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import certifi
 import httpx
 import pytest
 import respx
 
 from src.config import CN_TZ, now_cn
+from src.http_client import build_ssl_context, format_http_error, is_http_status
 from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
 from src.service import (
     DEFAULT_DATA_URL,
     DEFAULT_FALLBACK_DATA_URL,
+    LEGACY_DATA_URL_MAP,
     RadarService,
     SubscriptionStore,
     _parse_data_urls,
@@ -767,3 +771,68 @@ def test_default_data_urls_and_jsdelivr_mirror_derivation() -> None:
     schema_path = Path(__file__).resolve().parent.parent / "_conf_schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     assert schema["data_url"]["default"] == DEFAULT_DATA_URL
+
+
+def test_legacy_data_url_migration_and_third_party_isolation(tmp_path: Path) -> None:
+    legacy_raw = "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"
+    legacy_refs = (
+        "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/"
+        "refs/heads/main/data/latest.json"
+    )
+    legacy_cdn = (
+        "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@main/data/latest.json"
+    )
+
+    assert set(LEGACY_DATA_URL_MAP) == {legacy_raw, legacy_refs, legacy_cdn}
+    assert _parse_data_urls(legacy_raw) == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]
+    assert _parse_data_urls(legacy_refs) == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]
+    assert _parse_data_urls(legacy_cdn) == [DEFAULT_FALLBACK_DATA_URL]
+    assert _parse_data_urls(f"{legacy_raw}, {legacy_cdn}") == [
+        DEFAULT_DATA_URL,
+        DEFAULT_FALLBACK_DATA_URL,
+    ]
+
+    # Third-party / fork URLs must not be rewritten
+    fork_url = "https://raw.githubusercontent.com/foo/bar/main/data/latest.json"
+    assert _parse_data_urls(fork_url) == [
+        fork_url,
+        "https://cdn.jsdelivr.net/gh/foo/bar@main/data/latest.json",
+    ]
+
+    svc = RadarService(data_dir=tmp_path, fetch_mode="remote", data_url=legacy_raw)
+    assert svc.data_urls == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]
+
+
+def test_build_ssl_context_and_http_error_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    ctx = build_ssl_context()
+    assert isinstance(ctx, ssl.SSLContext)
+    assert ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ctx.check_hostname is True
+
+    monkeypatch.setenv("SSL_CERT_FILE", certifi.where())
+    env_ctx = build_ssl_context()
+    assert isinstance(env_ctx, ssl.SSLContext)
+    assert env_ctx.verify_mode == ssl.CERT_REQUIRED
+    assert env_ctx.check_hostname is True
+
+    req = httpx.Request("GET", "https://example.com/api")
+    resp_403 = httpx.Response(403, request=req)
+    exc_403 = httpx.HTTPStatusError(
+        "Client error '403 Forbidden' for url 'https://example.com/api'\n"
+        "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403",
+        request=req,
+        response=resp_403,
+    )
+    assert is_http_status(exc_403, 403) is True
+    assert is_http_status(exc_403, 500) is False
+    assert is_http_status(RuntimeError("boom"), 403) is False
+
+    formatted = format_http_error(exc_403)
+    assert formatted == "HTTP 403 Forbidden (https://example.com/api)"
+    assert "developer.mozilla.org" not in formatted
+    assert "\n" not in formatted
+
+    multiline_err = RuntimeError("line one\n   line two\tline three")
+    assert format_http_error(multiline_err) == "line one line two line three"

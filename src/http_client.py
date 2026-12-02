@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import ssl
 from typing import Any
 
 import httpx
@@ -17,12 +19,52 @@ DEFAULT_HEADERS = {
 }
 
 
+def build_ssl_context() -> ssl.SSLContext:
+    """Build an SSL context trusting both the OS CA store and certifi's Mozilla bundle."""
+    cert_file = os.environ.get("SSL_CERT_FILE") or None
+    cert_dir = os.environ.get("SSL_CERT_DIR") or None
+    if cert_file or cert_dir:
+        return ssl.create_default_context(cafile=cert_file, capath=cert_dir)
+
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+
+        ca_bundle = certifi.where()
+        if ca_bundle:
+            ctx.load_verify_locations(cafile=ca_bundle)
+    except Exception as exc:
+        logger.debug("加载 certifi CA 证书包失败，将仅使用系统默认证书库：%s", exc)
+    return ctx
+
+
+def is_http_status(exc: Exception, status_code: int) -> bool:
+    """Return True if exc is an HTTPStatusError with the specified status code."""
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == status_code
+
+
+def format_http_error(exc: Exception) -> str:
+    """Format HTTP/network exceptions as a concise single-line summary without MDN noise."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        reason = (exc.response.reason_phrase or "").strip()
+        url = str(exc.request.url) if exc.request is not None else str(exc.response.url)
+        parts = [f"HTTP {code}"]
+        if reason:
+            parts.append(reason)
+        if url:
+            parts.append(f"({url})")
+        return " ".join(parts)
+    return " ".join(str(exc).split())
+
+
 def build_client() -> httpx.AsyncClient:
     """Create a shared async HTTP client with standard timeouts and headers."""
     return httpx.AsyncClient(
         timeout=httpx.Timeout(15.0, connect=10.0),
         follow_redirects=True,
         headers=DEFAULT_HEADERS,
+        verify=build_ssl_context(),
     )
 
 

@@ -10,6 +10,7 @@ import httpx
 
 from ..config import CN_TZ
 from ..extractors import extract_codes, is_code_related, is_maintenance_title
+from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from ._web_utils import (
@@ -282,7 +283,17 @@ class EndfieldAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Endfield code source %s failed: %s", fetcher.__name__, exc)
+                summary = format_http_error(exc)
+                if fetcher == self._fetch_pockettactics_codes and is_http_status(exc, 403):
+                    logger.info(
+                        "Endfield code source %s skipped (HTTP 403, Cloudflare/WAF restricted): %s",
+                        fetcher.__name__,
+                        summary,
+                    )
+                else:
+                    logger.warning(
+                        "Endfield code source %s failed: %s", fetcher.__name__, summary
+                    )
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(f"All Endfield code sources failed: {last_exc}") from last_exc
@@ -304,7 +315,11 @@ class EndfieldAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Endfield maintenance source %s failed: %s", fetcher.__name__, exc)
+                logger.warning(
+                    "Endfield maintenance source %s failed: %s",
+                    fetcher.__name__,
+                    format_http_error(exc),
+                )
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(f"All Endfield maintenance sources failed: {last_exc}") from last_exc

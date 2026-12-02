@@ -13,7 +13,7 @@ import httpx
 from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
 from .config import CN_TZ, atomic_write_text, now_cn
-from .http_client import build_client, request_json
+from .http_client import build_client, format_http_error, request_json
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
@@ -33,6 +33,18 @@ DEFAULT_DATA_URL = (
 DEFAULT_FALLBACK_DATA_URL = (
     "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json"
 )
+LEGACY_DATA_URL_MAP: dict[str, str] = {
+    "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json": (
+        DEFAULT_DATA_URL
+    ),
+    (
+        "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/"
+        "refs/heads/main/data/latest.json"
+    ): DEFAULT_DATA_URL,
+    "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@main/data/latest.json": (
+        DEFAULT_FALLBACK_DATA_URL
+    ),
+}
 REMOTE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 REMOTE_FAIL_COOLDOWN = timedelta(minutes=10)
 FALLBACK_FAIL_COOLDOWN = timedelta(minutes=2)
@@ -57,9 +69,17 @@ def derive_jsdelivr_mirror(url: str) -> str | None:
 
 
 def _parse_data_urls(raw: str) -> list[str]:
-    urls = [part.strip() for part in re.split(r"[\s,]+", raw or "") if part.strip()]
-    if not urls:
-        urls = [DEFAULT_DATA_URL]
+    rewritten: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"[\s,]+", raw or ""):
+        token = part.strip()
+        if not token:
+            continue
+        mapped = LEGACY_DATA_URL_MAP.get(token, token)
+        if mapped not in seen:
+            seen.add(mapped)
+            rewritten.append(mapped)
+    urls = rewritten or [DEFAULT_DATA_URL]
     if len(urls) == 1:
         mirror = derive_jsdelivr_mirror(urls[0])
         if mirror and mirror not in urls:
@@ -370,6 +390,12 @@ class RadarService:
         self.fetch_mode = fetch_mode
         self.data_url = data_url.strip() or DEFAULT_DATA_URL
         self.data_urls = _parse_data_urls(self.data_url)
+        raw_tokens = [part.strip() for part in re.split(r"[\s,]+", self.data_url) if part.strip()]
+        if any(tok in LEGACY_DATA_URL_MAP for tok in raw_tokens):
+            logger.info(
+                "检测到旧版 data_url（main/data/latest.json），已自动迁移至 data 分支地址：%s",
+                DEFAULT_DATA_URL,
+            )
         self.cache_ttl = timedelta(minutes=max(0, cache_ttl_minutes))
         self.llm_parser = llm_parser
         self.bundled_latest_path = bundled_latest_path
@@ -430,8 +456,9 @@ class RadarService:
                     break
                 except Exception as exc:
                     last_exc = exc
-                    errors.append(f"{url}: {exc}")
-                    logger.debug("远程地址 %s 拉取失败：%s", url, exc)
+                    err_summary = format_http_error(exc)
+                    errors.append(f"{url}: {err_summary}")
+                    logger.debug("远程地址 %s 拉取失败：%s", url, err_summary)
 
         if remote_data is None:
             assert last_exc is not None

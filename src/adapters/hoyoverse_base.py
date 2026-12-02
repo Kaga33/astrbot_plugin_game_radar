@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 
 from ..extractors import html_to_text, is_code_related, is_maintenance_title
-from ..http_client import request_json
+from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from .base import BaseGameAdapter
@@ -354,16 +354,19 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                             gl_posts[pid] = post
                 except Exception as exc:
                     gl_exc = exc
-                    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+                    if is_http_status(exc, 403):
                         logger.debug(
                             "[%s] HoYoLAB 资讯 type=%d 返回 403，跳过其余分类：%s",
                             self.game_id,
                             news_type,
-                            exc,
+                            format_http_error(exc),
                         )
                         break
                     logger.warning(
-                        "[%s] HoYoLAB 资讯 type=%d 获取失败：%s", self.game_id, news_type, exc
+                        "[%s] HoYoLAB 资讯 type=%d 获取失败：%s",
+                        self.game_id,
+                        news_type,
+                        format_http_error(exc),
                     )
 
             if gl_ok == 0:
@@ -387,7 +390,18 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     codes_by_key.setdefault(f"global:{item.code}", item)
         except Exception as exc:
             last_exc = exc
-            logger.warning("[%s] HoYoLAB 国际服兑换码抓取失败：%s", self.game_id, exc)
+            if is_http_status(exc, 403):
+                logger.info(
+                    "[%s] HoYoLAB 国际服接口返回 HTTP 403（可能受地区/风控限制），已跳过：%s",
+                    self.game_id,
+                    format_http_error(exc),
+                )
+            else:
+                logger.warning(
+                    "[%s] HoYoLAB 国际服兑换码抓取失败：%s",
+                    self.game_id,
+                    format_http_error(exc),
+                )
 
         if source_success == 0:
             raise RuntimeError(

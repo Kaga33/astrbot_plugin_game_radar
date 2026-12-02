@@ -9,7 +9,7 @@ import httpx
 
 from ..config import CN_TZ
 from ..extractors import extract_codes, is_code_related, is_maintenance_title
-from ..http_client import request_json
+from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from ._web_utils import (
@@ -103,6 +103,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         self._cn_cache: list[dict[str, Any]] | None = None
         self._en_cache: list[tuple[int, int, str, str]] | None = None
         self._en_error: Exception | None = None
+        self._en_error_logged: bool = False
         self._jp_cache: tuple[dict[str, Any], list[tuple[str, str, str]]] | None = None
 
     async def _get_cn_news(self) -> list[dict[str, Any]]:
@@ -177,14 +178,14 @@ class BlueArchiveAdapter(BaseGameAdapter):
                         candidates.append((board_id, int(tid), title))
             except Exception as exc:
                 last_exc = exc
-                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+                if is_http_status(exc, 403):
                     logger.debug(
                         "BA EN board %s returned 403, skipping remaining boards: %s",
                         board_id,
-                        exc,
+                        format_http_error(exc),
                     )
                     break
-                logger.warning("BA EN board %s failed: %s", board_id, exc)
+                logger.warning("BA EN board %s failed: %s", board_id, format_http_error(exc))
 
         if ok_boards == 0 and last_exc is not None:
             self._en_error = last_exc
@@ -456,6 +457,34 @@ class BlueArchiveAdapter(BaseGameAdapter):
             )
         return results
 
+    def _log_source_failure(
+        self,
+        kind: str,
+        fetcher_name: str,
+        *,
+        is_en: bool,
+        exc: Exception,
+    ) -> None:
+        summary = format_http_error(exc)
+        if exc is self._en_error and self._en_error_logged:
+            logger.debug(
+                "Blue Archive %s source %s skipped (cached EN error): %s",
+                kind,
+                fetcher_name,
+                summary,
+            )
+            return
+        if exc is self._en_error:
+            self._en_error_logged = True
+        if is_en and is_http_status(exc, 403):
+            logger.info(
+                "Blue Archive EN source %s skipped (HTTP 403, region/WAF restricted): %s",
+                fetcher_name,
+                summary,
+            )
+            return
+        logger.warning("Blue Archive %s source %s failed: %s", kind, fetcher_name, summary)
+
     async def fetch_codes(self) -> list[RedeemCode]:
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
@@ -472,7 +501,12 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Blue Archive code source %s failed: %s", fetcher.__name__, exc)
+                self._log_source_failure(
+                    "code",
+                    fetcher.__name__,
+                    is_en=(fetcher == self._fetch_en_codes),
+                    exc=exc,
+                )
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(f"All Blue Archive code sources failed: {last_exc}") from last_exc
@@ -498,8 +532,11 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
-                logger.warning(
-                    "Blue Archive maintenance source %s failed: %s", fetcher.__name__, exc
+                self._log_source_failure(
+                    "maintenance",
+                    fetcher.__name__,
+                    is_en=(fetcher == self._fetch_en_maintenance),
+                    exc=exc,
                 )
 
         if succeeded == 0 and last_exc is not None:

@@ -10,14 +10,14 @@
    - 根目录 `main.py` 中的插件类继承 `Star`，**不要使用已废弃的 `@register` 装饰器**。
    - 运行期缓存与订阅数据只能写入 `StarTools.get_data_dir()`（`cache.json`、`subscriptions.json`），禁止写入插件源码目录。
    - 运行期日志必须统一使用 `from astrbot.api import logger`（`src/` 内部统一通过 `from .logger import logger` / `from ..logger import logger` 导入，独立 CLI 模式自动降级为轻量 stderr 输出），严禁使用 Python 内置 `logging` 模块及 `logging.basicConfig`。
-   - 后台异步任务与资源必须在 `terminate()` 中取消清理；新增或修改配置项需同步更新 `_conf_schema.json`；发布功能或修复更新时需同步递增 `metadata.yaml` 与 `pyproject.toml` 的版本号（并打对应 Git Tag），确保 AstrBot 用户能检测到更新。
+   - 后台异步任务与资源必须在 `terminate()` 中取消清理；新增或修改配置项需同步更新 `_conf_schema.json`；发布功能或修复更新时需同步递增 `metadata.yaml`、`pyproject.toml` 与 `uv.lock` 的版本号（并打对应 Git Tag），确保 AstrBot 用户能检测到更新。
    - 指令参数解析须兼容前置插件改写 `event.message_str`（如身份标记前缀 `[主人(uid)] `），手动截取指令尾部严禁使用 `^` 锚定行首，应按边界定位命令词后截取；游戏别名/区服解析须先做完整别名与区服后缀匹配，再以 `rsplit` 按冒号/斜杠拆分，避免破坏含中文冒号 `：` 的官方全称。
-   - 插件市场上架与运行期约束：根目录保留 `256×256` 透明 PNG `logo.png`（由 `assets/logo.svg` 生成，严禁将图片转换依赖写入依赖清单）；`metadata.yaml` 的 `version` 与 `astrbot_version` 均**不带 `v` 前缀**且同步更新 `pyproject.toml` 描述；`.gitattributes` 使用 `export-ignore` 排除非发布目录与文档以保证发行包 `< 16 MB`（目录路径**严禁带末尾斜杠**，新增非运行期顶层文件须同步补充，运行期引用的 `assets/` 与 `data/` 须保留）；运行期严禁引入同步阻塞网络请求（`requests`、`urllib.request`、`httpx.Client` 等），统一使用 `httpx.AsyncClient`。
+   - 插件市场上架与运行期约束：根目录保留 `256×256` 透明 PNG `logo.png`（由 `assets/logo.svg` 生成，严禁将图片转换依赖写入依赖清单）；`metadata.yaml` 的 `version` 与 `astrbot_version` 均**不带 `v` 前缀**且同步更新 `pyproject.toml` 描述；`.gitattributes` 使用 `export-ignore` 排除非发布目录与文档以保证发行包 `< 16 MB`（目录路径**严禁带末尾斜杠**，新增非运行期顶层文件须同步补充，运行期引用的 `assets/` 与 `data/` 须保留）；运行期严禁引入同步阻塞网络请求（`requests`、`urllib.request`、`httpx.Client` 等），统一通过 `src/http_client.py` 的 `build_client()` 构建 `httpx.AsyncClient`，由 `build_ssl_context()` 同时信任系统根证书与 `certifi`（尊重 `SSL_CERT_FILE`/`SSL_CERT_DIR`，严禁 `verify=False`）。
 4. **数据分支隔离与幂等**：
    - `main` 分支只保留插件源码、配置与 `data/manual_override.json`；`data/latest.json` 已加入 `.gitignore`，严禁将其重新纳入 `main` 分支追踪或写入编造/测试假数据（本地手工补录请使用 `data/manual_override.json`）。
-   - GitHub Actions 定时工作流通过 `git worktree` 将 `latest.json` 与 `--readme-out` 生成的独立看板 `README.md` 独占发布至孤儿分支 `data`（严禁向 `main` 提交或推送）；默认远程数据地址与 `_conf_schema.json` 指向 `data` 分支根目录，并由 `derive_jsdelivr_mirror()` 动态推导 `@<ref>/<path>` 镜像回退（禁止写死 `@main/data/`）。
+   - GitHub Actions 定时工作流通过 `git worktree` 将 `latest.json` 与 `--readme-out` 生成的独立看板 `README.md` 独占发布至孤儿分支 `data`（严禁向 `main` 提交或推送）；默认远程数据地址与 `_conf_schema.json` 指向 `data` 分支根目录，并由 `derive_jsdelivr_mirror()` 动态推导 `@<ref>/<path>` 镜像回退（禁止写死 `@main/data/`）；`src/service.py` 的 `LEGACY_DATA_URL_MAP` 须保持对本仓库旧版 `main/data/latest.json` 地址的向后兼容自动迁移，同时不得改写第三方 Fork 地址。
    - 内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交；`update_readme()` 需同时兼容占位符替换（`<!-- RADAR_START -->` / `<!-- RADAR_END -->`）与无占位符时的独立看板生成。
-5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余数据源及游戏；仅当某款游戏的**全部**数据源均失败时抛出异常，以便上层识别失败并触发回退。
+5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余数据源及游戏；仅当某款游戏的**全部**数据源均失败时抛出异常，以便上层识别失败并触发回退。HTTP 异常日志统一通过 `format_http_error()` 输出单行摘要（去除 MDN 链接），已知受地区/WAF 限制的海外或社区备源返回 403 时应短路并仅记一次 `INFO`（仍计为该源失败以保留全源失败抛异常语义），未命中有效期的兑换码明细保持 `DEBUG` 级别。
 6. **帮助卡片与离线零外链**：`src/render_card.py` 必须仅使用 Python 标准库实现，严禁引入 `astrbot`、第三方浏览器/绘图依赖或外部图片/CDN 链接；Logo 与图标统一内联为 Base64 Data URI 并内置缺图 SVG 首字徽章兜底；卡片须在 `html` 元素铺背景并声明数值型 `viewport` 宽度以防白边或裁切；`main.py` 调用 `html_render` 必须显式传入高画质 `options`（避免 AstrBot 默认 `1x + JPEG q40` 模糊），并按“扩展参数 → 标准参数重试 → 降级纯文本”两级容错。
 7. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
 
