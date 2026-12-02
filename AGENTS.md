@@ -1,6 +1,6 @@
 # AGENTS.md — 项目开发规范
 
-本项目 (`astrbot_plugin_game_radar` / `game-pulse-radar`) 采用**双模式共用内核**架构：既可作为 **AstrBot 插件**安装运行，也可独立通过 **GitHub Actions** 更新仓库内的 `data/latest.json` 与 `README.md`。所有改动必须同时保证两种模式正常。
+本项目 (`astrbot_plugin_game_radar` / `game-pulse-radar`) 采用**双模式共用内核**架构：既可作为 **AstrBot 插件**安装运行，也可独立通过 **GitHub Actions** 将定时抓取的 `latest.json` 与实时看板 `README.md` 发布到独立孤儿分支 `data`。所有改动必须同时保证两种模式正常。
 
 ## 1. 核心架构红线
 
@@ -13,9 +13,10 @@
    - 后台异步任务与资源必须在 `terminate()` 中取消清理；新增或修改配置项需同步更新 `_conf_schema.json`；发布功能或修复更新时需同步递增 `metadata.yaml` 与 `pyproject.toml` 的版本号（并打对应 Git Tag），确保 AstrBot 用户能检测到更新。
    - 指令参数解析须兼容前置插件改写 `event.message_str`（如身份标记前缀 `[主人(uid)] `），手动截取指令尾部严禁使用 `^` 锚定行首，应按边界定位命令词后截取；游戏别名/区服解析须先做完整别名与区服后缀匹配，再以 `rsplit` 按冒号/斜杠拆分，避免破坏含中文冒号 `：` 的官方全称。
    - 插件市场上架与运行期约束：根目录保留 `256×256` 透明 PNG `logo.png`（由 `assets/logo.svg` 生成，严禁将图片转换依赖写入依赖清单）；`metadata.yaml` 的 `version` 与 `astrbot_version` 均**不带 `v` 前缀**且同步更新 `pyproject.toml` 描述；`.gitattributes` 使用 `export-ignore` 排除非发布目录与文档以保证发行包 `< 16 MB`（目录路径**严禁带末尾斜杠**，新增非运行期顶层文件须同步补充，运行期引用的 `assets/` 与 `data/` 须保留）；运行期严禁引入同步阻塞网络请求（`requests`、`urllib.request`、`httpx.Client` 等），统一使用 `httpx.AsyncClient`。
-4. **数据安全与幂等**：
-   - 严禁向 `data/latest.json` 写入编造或测试假数据；本地手工补录请使用 `data/manual_override.json`。
-   - 严禁破坏 `README.md` 中的 `<!-- RADAR_START -->` 与 `<!-- RADAR_END -->` 占位符；内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交。
+4. **数据分支隔离与幂等**：
+   - `main` 分支只保留插件源码、配置与 `data/manual_override.json`；`data/latest.json` 已加入 `.gitignore`，严禁将其重新纳入 `main` 分支追踪或写入编造/测试假数据（本地手工补录请使用 `data/manual_override.json`）。
+   - GitHub Actions 定时工作流通过 `git worktree` 将 `latest.json` 与 `--readme-out` 生成的独立看板 `README.md` 独占发布至孤儿分支 `data`（严禁向 `main` 提交或推送）；默认远程数据地址与 `_conf_schema.json` 指向 `data` 分支根目录，并由 `derive_jsdelivr_mirror()` 动态推导 `@<ref>/<path>` 镜像回退（禁止写死 `@main/data/`）。
+   - 内容未实质变化时保持 `generated_at` / `updated_at` 不变，避免产生空提交；`update_readme()` 需同时兼容占位符替换（`<!-- RADAR_START -->` / `<!-- RADAR_END -->`）与无占位符时的独立看板生成。
 5. **数据源合规**：仅使用公开免登录接口，严禁硬编码私有 Cookie/Token 或绕过验证码/风控；多数据源必须各自捕获异常，单源失败不得影响其余数据源及游戏；仅当某款游戏的**全部**数据源均失败时抛出异常，以便上层识别失败并触发回退。
 6. **帮助卡片与离线零外链**：`src/render_card.py` 必须仅使用 Python 标准库实现，严禁引入 `astrbot`、第三方浏览器/绘图依赖或外部图片/CDN 链接；Logo 与图标统一内联为 Base64 Data URI 并内置缺图 SVG 首字徽章兜底；卡片须在 `html` 元素铺背景并声明数值型 `viewport` 宽度以防白边或裁切；`main.py` 调用 `html_render` 必须显式传入高画质 `options`（避免 AstrBot 默认 `1x + JPEG q40` 模糊），并按“扩展参数 → 标准参数重试 → 降级纯文本”两级容错。
 7. **开源协议**：本项目使用 **GNU AGPL-3.0**（`AGPL-3.0-or-later`），新增文件与文档切勿误写为 MIT。
@@ -26,6 +27,7 @@
 2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`；社区聚合源须过滤单账号限用码与已过期码，并将海外时区（UTC / JST / UTC-7 等）统一换算为 `CN_TZ`（`+08:00`）。
 3. 需在 `assets/icons/{game_id}.png` 配备 `96×96` 轻量 PNG 图标（单张 `<= 15 KB`），并在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称，同步将实测可用接口记录到 `docs/DATA_SOURCES.md`。
 4. 在 `tests/fixtures/` 添加脱敏模拟响应；适配器单测按厂商/分组拆分至独立测试文件（如 `tests/test_adapters_hoyoverse.py`、`tests/test_adapters_kuro.py`、`tests/test_adapters_t2.py`），使用 `respx` 覆盖正常解析、部分源失败容错及全源失败抛异常，并在 `tests/test_adapters.py` 同步更新 `discover_adapters()` 全量断言。
+5. 按需同步更新 `metadata.yaml`（`desc`）、`pyproject.toml`（`description`）中的支持游戏数量描述，以及 GitHub 仓库的 About 描述与 Topics。
 
 ## 3. Windows 与运行环境约定
 

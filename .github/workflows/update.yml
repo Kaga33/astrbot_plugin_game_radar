@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: radar-update
+  group: radar-data-update
   cancel-in-progress: false
 
 jobs:
@@ -31,22 +31,40 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --no-dev
 
+      - name: Prepare data branch worktree
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch origin data --depth=1
+            git worktree add -B data _data_branch FETCH_HEAD
+            if [ -f _data_branch/latest.json ]; then
+              mkdir -p data
+              cp _data_branch/latest.json data/latest.json
+            fi
+          else
+            git worktree add --orphan -b data _data_branch
+            git -C _data_branch read-tree --empty
+            git -C _data_branch rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+          fi
+
       - name: Run radar update
-        run: uv run --frozen python -m src.main
+        run: |
+          uv run --frozen --no-dev python -m src.main --readme-out _data_branch/README.md
+          cp data/latest.json _data_branch/latest.json
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
 
-      - name: Commit and push if changed
+      - name: Commit and push data branch if changed
         run: |
-          if [ -z "$(git status --porcelain -- data/latest.json README.md)" ]; then
-            echo "No changes to data/latest.json or README.md"
+          cd _data_branch
+          if git ls-files --error-unmatch latest.json >/dev/null 2>&1 \
+            && git diff --quiet -- latest.json; then
+            echo "No substantive changes to latest.json, skipping commit and push."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/latest.json README.md
-          git commit -m "chore(data): update radar $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
-          git pull --rebase origin "${GITHUB_REF_NAME:-main}"
-          git push
+          git add latest.json README.md
+          git commit -m "chore(data): update game radar snapshot [skip ci]"
+          git push origin data

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from datetime import datetime
@@ -10,6 +11,12 @@ from .models import MaintenanceInfo, RadarData, RedeemCode
 
 RADAR_START = "<!-- RADAR_START -->"
 RADAR_END = "<!-- RADAR_END -->"
+
+MAIN_REPO_URL = "https://github.com/Kaga33/astrbot_plugin_game_radar"
+RAW_DATA_URL = "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
+JSDELIVR_DATA_URL = (
+    "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json"
+)
 
 _MARKER_RE = re.compile(
     rf"({re.escape(RADAR_START)})(.*?)({re.escape(RADAR_END)})",
@@ -101,33 +108,82 @@ def render_dashboard(data: RadarData) -> str:
     return "\n".join(lines).rstrip()
 
 
-def update_readme(path: Path, dashboard_block: str) -> bool:
-    """Replace content between RADAR_START and RADAR_END markers in README.md."""
+def has_radar_markers(path: Path) -> bool:
+    """Return True if path exists and contains RADAR_START/RADAR_END markers."""
     if not path.exists():
-        raise FileNotFoundError(f"README 文件不存在：{path}")
-    original = path.read_text(encoding="utf-8")
-    if not _MARKER_RE.search(original):
-        raise ValueError(f"在 {path} 中未找到占位符 {RADAR_START} 与 {RADAR_END}")
-
-    updated = _MARKER_RE.sub(
-        lambda m: f"{m.group(1)}\n{dashboard_block}\n{m.group(3)}",
-        original,
-        count=1,
-    )
-    if updated == original:
         return False
-    atomic_write_text(path, updated)
+    return _MARKER_RE.search(path.read_text(encoding="utf-8")) is not None
+
+
+def render_standalone_readme(dashboard_block: str) -> str:
+    """Render a standalone live radar dashboard Markdown document for the data branch."""
+    header = "\n".join(
+        [
+            "# Game Pulse Radar · 实时数据看板",
+            "",
+            (
+                "> 本分支 (`data`) 由 GitHub Actions 定时自动更新，"
+                "用于托管标准化雷达数据与实时看板。返回主仓库："
+                f"[Kaga33/astrbot_plugin_game_radar]({MAIN_REPO_URL})"
+            ),
+            "",
+            f"- GitHub Raw：`{RAW_DATA_URL}`",
+            f"- jsDelivr 镜像：`{JSDELIVR_DATA_URL}`",
+            "",
+            "---",
+            "",
+        ]
+    )
+    return f"{header}{dashboard_block.rstrip()}\n"
+
+
+def update_readme(
+    path: Path,
+    dashboard_block: str,
+    *,
+    standalone_if_missing_markers: bool = True,
+) -> bool:
+    """Update RADAR_START..RADAR_END section or write a standalone dashboard Markdown."""
+    if path.exists():
+        original = path.read_text(encoding="utf-8")
+        if _MARKER_RE.search(original):
+            updated = _MARKER_RE.sub(
+                lambda m: f"{m.group(1)}\n{dashboard_block}\n{m.group(3)}",
+                original,
+                count=1,
+            )
+        else:
+            if not standalone_if_missing_markers:
+                raise ValueError(f"在 {path} 中未找到占位符 {RADAR_START} 与 {RADAR_END}")
+            updated = render_standalone_readme(dashboard_block)
+        if updated == original:
+            return False
+        atomic_write_text(path, updated)
+        return True
+
+    if not standalone_if_missing_markers:
+        raise FileNotFoundError(f"README 文件不存在：{path}")
+    rendered = render_standalone_readme(dashboard_block)
+    atomic_write_text(path, rendered)
     return True
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="根据 latest.json 生成实时雷达看板 Markdown")
+    parser.add_argument(
+        "--readme-out",
+        default=None,
+        help="指定看板 Markdown 输出路径（默认更新主仓库 README.md）",
+    )
+    args = parser.parse_args(argv)
     if not LATEST_PATH.exists():
         print(f"未找到数据文件：{LATEST_PATH}", file=sys.stderr)
         return 1
     data = RadarData.model_validate_json(LATEST_PATH.read_text(encoding="utf-8"))
     block = render_dashboard(data)
-    changed = update_readme(README_PATH, block)
-    print(f"README 已更新：{changed}")
+    target = Path(args.readme_out) if args.readme_out else README_PATH
+    changed = update_readme(target, block, standalone_if_missing_markers=True)
+    print(f"README 已更新：{changed} ({target})")
     return 0
 
 

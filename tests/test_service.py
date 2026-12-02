@@ -15,6 +15,8 @@ from src.service import (
     DEFAULT_FALLBACK_DATA_URL,
     RadarService,
     SubscriptionStore,
+    _parse_data_urls,
+    derive_jsdelivr_mirror,
     format_codes_message,
     format_games_message,
     format_maintenance_message,
@@ -730,3 +732,38 @@ def test_subscription_store_legacy_migration_and_per_server_push(tmp_path: Path)
     # Partial unsubscribe removes only cn from legacy session
     rem = store.unsubscribe_targets("qq:group:legacy", {"zzz": ["cn"]})
     assert rem == {"zzz": ["global"]}
+
+
+def test_default_data_urls_and_jsdelivr_mirror_derivation() -> None:
+    assert (
+        DEFAULT_DATA_URL
+        == "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
+    )
+    assert (
+        DEFAULT_FALLBACK_DATA_URL
+        == "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json"
+    )
+
+    assert derive_jsdelivr_mirror(DEFAULT_DATA_URL) == DEFAULT_FALLBACK_DATA_URL
+    assert (
+        derive_jsdelivr_mirror(
+            "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/refs/heads/data/latest.json"
+        )
+        == DEFAULT_FALLBACK_DATA_URL
+    )
+    assert (
+        derive_jsdelivr_mirror("https://raw.githubusercontent.com/foo/bar/main/path/file.json")
+        == "https://cdn.jsdelivr.net/gh/foo/bar@main/path/file.json"
+    )
+    assert derive_jsdelivr_mirror("https://example.com/latest.json") is None
+
+    assert _parse_data_urls("") == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]
+    assert _parse_data_urls(DEFAULT_DATA_URL) == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]
+    assert _parse_data_urls("https://example.com/a.json, https://example.com/b.json") == [
+        "https://example.com/a.json",
+        "https://example.com/b.json",
+    ]
+
+    schema_path = Path(__file__).resolve().parent.parent / "_conf_schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert schema["data_url"]["default"] == DEFAULT_DATA_URL

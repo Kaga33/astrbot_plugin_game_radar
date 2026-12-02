@@ -28,23 +28,42 @@ from .models import (
 )
 
 DEFAULT_DATA_URL = (
-    "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json"
+    "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
 )
 DEFAULT_FALLBACK_DATA_URL = (
-    "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@main/data/latest.json"
+    "https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json"
 )
 REMOTE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 REMOTE_FAIL_COOLDOWN = timedelta(minutes=10)
 FALLBACK_FAIL_COOLDOWN = timedelta(minutes=2)
 PUSH_KEY_RETENTION = timedelta(days=60)
 
+_GITHUB_RAW_RE = re.compile(
+    r"^https://raw\.githubusercontent\.com/"
+    r"(?P<owner>[^/]+)/(?P<repo>[^/]+)/"
+    r"(?:refs/heads/)?(?P<ref>[^/]+)/(?P<path>.+)$"
+)
+
+
+def derive_jsdelivr_mirror(url: str) -> str | None:
+    """Derive a jsDelivr CDN mirror URL from a raw.githubusercontent.com URL."""
+    match = _GITHUB_RAW_RE.match(url.strip())
+    if not match:
+        return None
+    return (
+        f"https://cdn.jsdelivr.net/gh/{match.group('owner')}/{match.group('repo')}"
+        f"@{match.group('ref')}/{match.group('path')}"
+    )
+
 
 def _parse_data_urls(raw: str) -> list[str]:
     urls = [part.strip() for part in re.split(r"[\s,]+", raw or "") if part.strip()]
     if not urls:
         urls = [DEFAULT_DATA_URL]
-    if urls == [DEFAULT_DATA_URL]:
-        urls.append(DEFAULT_FALLBACK_DATA_URL)
+    if len(urls) == 1:
+        mirror = derive_jsdelivr_mirror(urls[0])
+        if mirror and mirror not in urls:
+            urls.append(mirror)
     return urls
 
 GAME_ALIASES: dict[str, str] = {

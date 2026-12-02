@@ -17,47 +17,29 @@
 - **明日方舟** (`arknights`) · 别名：`明日方舟` / `方舟` / `粥` / `ak`
 - **明日方舟：终末地** (`endfield`) · 别名：`终末地` / `zmd` / `endfield`
 
-下游机器人插件、前端页面或脚本可以直接拉取仓库内的标准化 JSON 数据文件：
+下游机器人插件、前端页面或脚本可以直接拉取仓库 `data` 分支内的标准化 JSON 数据文件：
 
 ```text
-https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json
+# GitHub Raw
+https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json
+
+# jsDelivr 镜像回退
+https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 ```
 
 ---
 
 ## 实时雷达看板
 
-<!-- RADAR_START -->
-> 最后更新：`2026-12-01 01:45:11 +0800`（东八区）
+> 本项目已将 GitHub Actions 定时抓取产出的实时看板与 `latest.json` 拆分托管至独立孤儿分支 [`data`](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)，以保持 `main` 分支纯净。
 
-### 鸣潮 (`wuthering_waves`)
-
-#### 版本更新维护
-
-| 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
-| --- | --- | --- | --- | --- | --- |
-| 3.8 | [《鸣潮》3.8版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5723) | 2026-11-12 04:00 | 2026-11-12 11:00 | 🟢 已完成 | 星声*300、结晶溶剂*2 |
-
-#### 有效兑换码
-
-暂无有效兑换码。
-
-### 绝区零 (`zzz`)
-
-#### 版本更新维护
-
-| 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
-| --- | --- | --- | --- | --- | --- |
-| 3.3 | [3.3版本「重返天空的旅程」更新公告](https://www.miyoushe.com/zzz/article/79036482) | 2026-10-21 06:00 | 2026-10-21 11:00 | 🟢 已完成 | 菲林*300 |
-
-#### 有效兑换码
-
-暂无有效兑换码。
-<!-- RADAR_END -->
+- 📊 **在线查看实时看板（维护与兑换码表格）**：[前往 `data` 分支看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)
+- 📦 **GitHub Raw JSON**：`https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json`
+- ⚡ **jsDelivr 镜像**：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
 
-## 数据结构 (`data/latest.json`)
+## 数据结构 (`latest.json`)
 
 所有时间字段均为 ISO-8601 格式且统一为东八区（`+08:00`）。
 
@@ -154,10 +136,14 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 ### 1. 直接读取仓库 JSON
 
-仓库内置的 GitHub Actions 工作流会定时运行并更新 [data/latest.json](data/latest.json) 与本看板，其他机器人（NoneBot、Koishi 等）或前端网页可直接读取：
+仓库内置的 GitHub Actions 工作流会定时运行并将最新的 `latest.json` 与 [data 分支实时看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data) 推送到独立 `data` 分支，其他机器人（NoneBot、Koishi 等）或前端网页可直接读取：
 
 ```text
-https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/latest.json
+# GitHub Raw
+https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json
+
+# jsDelivr 镜像回退
+https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 ```
 
 ### 2. 本地独立运行与开发
@@ -168,8 +154,14 @@ https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/main/data/lat
 # 1. 安装依赖（首次运行会自动配置好 Python 与虚拟环境）
 uv sync
 
-# 2. 执行一次完整抓取并更新 data/latest.json 与 README.md
+# 2. 执行一次完整抓取并更新本地 data/latest.json（主 README 无标记块时自动跳过写入）
 uv run python -m src.main
+
+# 导出独立实时雷达看板 Markdown（例如用于 data 分支或本地预览）
+uv run python -m src.main --readme-out dashboard.md
+
+# 明确跳过看板写入（仅更新 data/latest.json）
+uv run python -m src.main --no-readme
 
 # 仅模拟运行，不写入文件
 uv run python -m src.main --dry-run

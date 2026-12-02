@@ -15,7 +15,7 @@ from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
 from .render_card import build_help_card_html
-from .render_readme import render_dashboard, update_readme
+from .render_readme import has_radar_markers, render_dashboard, update_readme
 
 
 async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
@@ -34,7 +34,13 @@ async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
     return adapter.game_id, ScrapeResult(codes=codes, maintenance=maintenance)
 
 
-async def run_radar(*, dry_run: bool = False, only_game: str | None = None) -> int:
+async def run_radar(
+    *,
+    dry_run: bool = False,
+    only_game: str | None = None,
+    readme_out: Path | None = None,
+    no_readme: bool = False,
+) -> int:
     load_dotenv()
 
     now = now_cn()
@@ -73,15 +79,31 @@ async def run_radar(*, dry_run: bool = False, only_game: str | None = None) -> i
     )
 
     if dry_run:
-        logger.info("dry-run 模式：跳过写入 latest.json 和 README.md")
+        logger.info("dry-run 模式：跳过写入 latest.json 和看板 Markdown")
     else:
         json_changed = dump_json(merged, LATEST_PATH)
-        dashboard = render_dashboard(merged)
-        readme_changed = update_readme(README_PATH, dashboard)
+        if no_readme:
+            readme_status = "已跳过（--no-readme）"
+        elif readme_out is not None:
+            dashboard = render_dashboard(merged)
+            readme_changed = update_readme(
+                readme_out, dashboard, standalone_if_missing_markers=True
+            )
+            readme_status = (
+                f"已更新（{readme_out}）" if readme_changed else f"无变化（{readme_out}）"
+            )
+        elif has_radar_markers(README_PATH):
+            dashboard = render_dashboard(merged)
+            readme_changed = update_readme(
+                README_PATH, dashboard, standalone_if_missing_markers=False
+            )
+            readme_status = "已更新" if readme_changed else "无变化"
+        else:
+            readme_status = "已跳过（主 README 不含动态标记，如需导出独立看板请使用 --readme-out）"
         logger.info(
-            "输出完成：latest.json %s，README.md %s",
+            "输出完成：latest.json %s，看板 %s",
             "已更新" if json_changed else "无变化",
-            "已更新" if readme_changed else "无变化",
+            readme_status,
         )
 
     # Summary log
@@ -118,6 +140,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="仅抓取和合并，不写入文件")
     parser.add_argument("--only", dest="only_game", default=None, help="仅抓取指定 game_id")
     parser.add_argument(
+        "--readme-out",
+        default=None,
+        help="指定实时看板 Markdown 输出路径（目标不存在或不含标记块时自动生成独立看板）",
+    )
+    parser.add_argument(
+        "--no-readme",
+        action="store_true",
+        help="跳过实时看板 Markdown 写入",
+    )
+    parser.add_argument(
         "--export-help-html",
         default=None,
         help="导出静态 HTML 帮助卡片到指定路径并退出",
@@ -129,7 +161,15 @@ def main(argv: list[str] | None = None) -> int:
         atomic_write_text(out_path, html_doc)
         logger.info("已导出静态 HTML 帮助卡片至：%s", out_path)
         return 0
-    return asyncio.run(run_radar(dry_run=args.dry_run, only_game=args.only_game))
+    readme_out = Path(args.readme_out) if args.readme_out else None
+    return asyncio.run(
+        run_radar(
+            dry_run=args.dry_run,
+            only_game=args.only_game,
+            readme_out=readme_out,
+            no_readme=args.no_readme,
+        )
+    )
 
 
 if __name__ == "__main__":
