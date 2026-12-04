@@ -66,19 +66,31 @@ async def test_nikke_adapter_normal_and_filtering() -> None:
     now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
     cd_keys_html = (FIXTURES / "nikke_cd_keys.html").read_text(encoding="utf-8")
     pt_html = (FIXTURES / "nikke_pockettactics.html").read_text(encoding="utf-8")
-    news_html = (FIXTURES / "nikke_news.html").read_text(encoding="utf-8")
+    news_html = (
+        (FIXTURES / "nikke_news.html").read_text(encoding="utf-8")
+        + '\n<article><h2 class="entry-title">'
+        '<a href="https://nikke.gg/december-cd-keys-live/">December CD Keys</a>'
+        "</h2></article>"
+    )
     patch_html = (FIXTURES / "nikke_patch_notes.html").read_text(encoding="utf-8")
+    news_code_html = (
+        "<html><body><p>Redeem code: EXPIREDTABLE1 - Gems x300</p>"
+        "<p>Redeem code: NEWSCODE2026 - Gems x100</p></body></html>"
+    )
 
-    with respx.mock() as mock:
+    with respx.mock(assert_all_called=False) as mock:
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(200, text=cd_keys_html)
         )
-        mock.get("https://www.pockettactics.com/nikke/codes").mock(
+        pt_route = mock.get("https://www.pockettactics.com/nikke/codes").mock(
             return_value=httpx.Response(200, text=pt_html)
         )
         mock.get("https://nikke.gg/news/").mock(return_value=httpx.Response(200, text=news_html))
         mock.get("https://nikke.gg/december-3-patch-notes/").mock(
             return_value=httpx.Response(200, text=patch_html)
+        )
+        mock.get("https://nikke.gg/december-cd-keys-live/").mock(
+            return_value=httpx.Response(200, text=news_code_html)
         )
 
         async with httpx.AsyncClient() as client:
@@ -86,16 +98,19 @@ async def test_nikke_adapter_normal_and_filtering() -> None:
             codes = await adapter.fetch_codes()
             maint = await adapter.fetch_maintenance()
 
+    # Primary nikke.gg succeeded -> PocketTactics must not be called
+    assert pt_route.call_count == 0
     by_code = {c.code: c for c in codes}
-    assert set(by_code) == {"NIKKE2026LIVE", "NIKKE1104", "NIKKEDISCORD1"}
+    assert set(by_code) == {"NIKKE2026LIVE", "NIKKE1104", "NIKKEOLD2025", "NEWSCODE2026"}
     assert by_code["NIKKE2026LIVE"].channel == "前瞻直播"
     assert "限额" in by_code["NIKKE2026LIVE"].tags
-    assert by_code["NIKKEDISCORD1"].channel == "Discord"
+    assert "常驻" in by_code["NIKKE1104"].tags
+    assert "往期" in by_code["NIKKEOLD2025"].tags
+    assert "MAXEDCODE88" not in by_code
     assert "SINGLEUSE999" not in by_code
-    assert "ONEPERACCT01" not in by_code
     assert "OLDROWCODE" not in by_code
     assert "EXPIREDTABLE1" not in by_code
-    assert "EXPIREDPT99" not in by_code
+    assert "NIKKEDISCORD1" not in by_code
 
     assert len(maint) == 1
     assert maint[0].server == "global"
@@ -104,15 +119,57 @@ async def test_nikke_adapter_normal_and_filtering() -> None:
     assert "Gems x300" in maint[0].compensation
 
 
+async def test_nikke_adapter_pockettactics_fallback_when_primary_fails_or_empty() -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
+    pt_html = (FIXTURES / "nikke_pockettactics.html").read_text(encoding="utf-8")
+
+    # 1. nikke.gg fails (500) -> falls back to PocketTactics
+    with respx.mock() as mock:
+        mock.get("https://nikke.gg/cd-keys-guide/").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        pt_route = mock.get("https://www.pockettactics.com/nikke/codes").mock(
+            return_value=httpx.Response(200, text=pt_html)
+        )
+        mock.get("https://nikke.gg/news/").mock(return_value=httpx.Response(500, text="down"))
+
+        async with httpx.AsyncClient() as client:
+            adapter = NikkeAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    assert pt_route.call_count == 1
+    assert {c.code for c in codes} == {"NIKKEDISCORD1", "NIKKE2026LIVE"}
+    assert {c.channel for c in codes if c.code == "NIKKEDISCORD1"} == {"Discord"}
+
+    # 2. nikke.gg returns empty table -> falls back to PocketTactics
+    with respx.mock() as mock:
+        mock.get("https://nikke.gg/cd-keys-guide/").mock(
+            return_value=httpx.Response(200, text="<html><body></body></html>")
+        )
+        pt_route2 = mock.get("https://www.pockettactics.com/nikke/codes").mock(
+            return_value=httpx.Response(200, text=pt_html)
+        )
+        mock.get("https://nikke.gg/news/").mock(
+            return_value=httpx.Response(200, text="<html><body></body></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NikkeAdapter(client=client, llm=None, now=now)
+            codes_empty = await adapter.fetch_codes()
+
+    assert pt_route2.call_count == 1
+    assert {c.code for c in codes_empty} == {"NIKKEDISCORD1", "NIKKE2026LIVE"}
+
+
 async def test_nikke_adapter_partial_failure_and_all_fail() -> None:
     now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
     cd_keys_html = (FIXTURES / "nikke_cd_keys.html").read_text(encoding="utf-8")
 
-    with respx.mock() as mock:
+    with respx.mock(assert_all_called=False) as mock:
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(200, text=cd_keys_html)
         )
-        mock.get("https://www.pockettactics.com/nikke/codes").mock(
+        pt_route = mock.get("https://www.pockettactics.com/nikke/codes").mock(
             return_value=httpx.Response(500, text="error")
         )
         mock.get("https://nikke.gg/news/").mock(return_value=httpx.Response(500, text="error"))
@@ -123,7 +180,8 @@ async def test_nikke_adapter_partial_failure_and_all_fail() -> None:
             with pytest.raises(RuntimeError):
                 await adapter.fetch_maintenance()
 
-    assert {c.code for c in codes} == {"NIKKE2026LIVE", "NIKKE1104"}
+    assert pt_route.call_count == 0
+    assert {c.code for c in codes} == {"NIKKE2026LIVE", "NIKKE1104", "NIKKEOLD2025"}
 
     with respx.mock() as mock:
         mock.get("https://nikke.gg/cd-keys-guide/").mock(

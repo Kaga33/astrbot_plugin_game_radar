@@ -41,6 +41,7 @@ class BaseGameAdapter(ABC):
     aliases: ClassVar[tuple[str, ...]] = ()
     supported_servers: ClassVar[tuple[ServerRegion, ...]] = ("cn", "global")
     icon_filename: ClassVar[str] = ""
+    authoritative_code_sources: ClassVar[tuple[str, ...]] = ()
 
     def __init__(
         self,

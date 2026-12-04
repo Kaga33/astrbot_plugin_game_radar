@@ -33,6 +33,12 @@
     },
     "default": ["wuthering_waves", "zzz"]
   },
+  "card_theme": {
+    "description": "帮助与订阅卡片视觉主题（dark=深色护眼模式，light=浅色模式，auto=按东八区昼夜自动切换）",
+    "type": "string",
+    "options": ["dark", "light", "auto"],
+    "default": "dark"
+  },
   "enable_llm_fallback": {
     "description": "直连抓取时是否启用 OpenAI 兼容大模型补全非标准公告字段（不开启则使用纯正则模式）",
     "type": "bool",

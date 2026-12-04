@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from ..config import CN_TZ
 from ..extractors import extract_codes
 from ..http_client import format_http_error, is_http_status
 from ..logger import logger
@@ -43,6 +44,46 @@ _NEWS_LINK_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _LIMITED_RE = re.compile(r"(?:usage\s*limit|limited\s*(?:quantity|uses?)|限额|限量)", re.IGNORECASE)
+_EXPIRED_STATUS_WORDS = (
+    "expired",
+    "invalid",
+    "not working",
+    "inactive",
+    "max usage",
+    "maxed",
+    "limit reached",
+    "fully redeemed",
+    "redeemed",
+    "outdated",
+    "dead",
+    "unknown",
+    "unverified",
+)
+_PERMANENT_STATUS_WORDS = ("launch", "permanent", "forever", "always")
+_REL_DATE_MDY_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(20\d{2})$")
+_REL_DATE_YMD_RE = re.compile(r"^(20\d{2})-(\d{1,2})-(\d{1,2})$")
+_REL_DATE_MY_RE = re.compile(r"^(\d{1,2})/(20\d{2})$")
+_REL_DATE_Y_RE = re.compile(r"^(20\d{2})$")
+
+
+def _parse_release_date(raw: str) -> datetime | None:
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if m := _REL_DATE_MDY_RE.fullmatch(cleaned):
+        month, day, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    elif m := _REL_DATE_YMD_RE.fullmatch(cleaned):
+        year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    elif m := _REL_DATE_MY_RE.fullmatch(cleaned):
+        month, year, day = int(m.group(1)), int(m.group(2)), 1
+    elif m := _REL_DATE_Y_RE.fullmatch(cleaned):
+        year, month, day = int(m.group(1)), 1, 1
+    else:
+        return None
+    try:
+        return datetime(year, month, day, tzinfo=CN_TZ)
+    except ValueError:
+        return None
 
 
 def _clean_cell(raw_html: str) -> str:
@@ -80,6 +121,7 @@ class NikkeAdapter(BaseGameAdapter):
     aliases = ("妮姬", "nikke", "胜利女神")
     supported_servers = ("cn", "global")
     icon_filename = "nikke.png"
+    authoritative_code_sources = (NIKKE_GG_CODES_URL, POCKETTACTICS_CODES_URL)
 
     def __init__(
         self,
@@ -126,9 +168,10 @@ class NikkeAdapter(BaseGameAdapter):
         self._news_cache = articles
         return articles
 
-    async def _fetch_nikke_gg_codes(self) -> list[RedeemCode]:
+    async def _fetch_nikke_gg_codes(self) -> tuple[list[RedeemCode], set[str]]:
         page_html = await request_text(self.client, "GET", NIKKE_GG_CODES_URL)
         results: list[RedeemCode] = []
+        expired_codes: set[str] = set()
 
         for table_match in _TABLE_RE.finditer(page_html):
             table_html = table_match.group(1)
@@ -140,6 +183,13 @@ class NikkeAdapter(BaseGameAdapter):
             if any("expired" in h for h in header_cells) and not any(
                 "status" in h or "release" in h for h in header_cells
             ):
+                for row_html in rows[1:]:
+                    cells = [_clean_cell(c) for c in _CELL_RE.findall(row_html)]
+                    if not cells:
+                        continue
+                    raw_expired = cells[0].strip()
+                    if is_valid_promo_code(raw_expired):
+                        expired_codes.add(raw_expired.upper())
                 continue
 
             for row_html in rows[1:]:
@@ -152,10 +202,10 @@ class NikkeAdapter(BaseGameAdapter):
                 status_text = cells[3] if len(cells) >= 4 else ""
                 row_summary = " ".join(cells)
 
-                if any(
-                    bad in status_text.lower()
-                    for bad in ("expired", "invalid", "not working", "inactive")
-                ):
+                status_lower = status_text.lower()
+                if any(bad in status_lower for bad in _EXPIRED_STATUS_WORDS):
+                    if is_valid_promo_code(raw_code):
+                        expired_codes.add(raw_code.strip().upper())
                     continue
                 if is_single_use_code_line(row_summary):
                     continue
@@ -164,6 +214,13 @@ class NikkeAdapter(BaseGameAdapter):
 
                 channel = infer_channel(f"{reward} {status_text} {release_date}", default="")
                 tags = ["限额"] if _LIMITED_RE.search(row_summary) else []
+                if any(perm in status_lower for perm in _PERMANENT_STATUS_WORDS):
+                    tags.append("常驻")
+                else:
+                    rel_dt = _parse_release_date(release_date)
+                    if rel_dt is not None and (self.now - rel_dt).days > 180:
+                        tags.append("往期")
+
                 built = await self.build_codes_from_text(
                     title="NIKKE CD Keys Guide",
                     text=f"{raw_code} {reward} {status_text}",
@@ -175,7 +232,7 @@ class NikkeAdapter(BaseGameAdapter):
                 )
                 results.extend(built)
 
-        return results
+        return results, expired_codes
 
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
         page_html = await request_text(self.client, "GET", POCKETTACTICS_CODES_URL)
@@ -228,28 +285,60 @@ class NikkeAdapter(BaseGameAdapter):
 
     async def fetch_codes(self) -> list[RedeemCode]:
         all_codes: list[RedeemCode] = []
+        expired_codes: set[str] = set()
         succeeded = 0
+        gg_succeeded = False
         last_exc: Exception | None = None
 
-        for fetcher in (
-            self._fetch_nikke_gg_codes,
-            self._fetch_pockettactics_codes,
-            self._fetch_news_codes,
-        ):
+        try:
+            gg_codes, expired_codes = await self._fetch_nikke_gg_codes()
+            all_codes = _merge_codes(all_codes, gg_codes)
+            succeeded += 1
+            gg_succeeded = True
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(
+                "NIKKE code source %s failed: %s",
+                self._fetch_nikke_gg_codes.__name__,
+                format_http_error(exc),
+            )
+
+        try:
+            news_codes = [c for c in await self._fetch_news_codes() if c.code not in expired_codes]
+            all_codes = _merge_codes(all_codes, news_codes)
+            succeeded += 1
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(
+                "NIKKE code source %s failed: %s",
+                self._fetch_news_codes.__name__,
+                format_http_error(exc),
+            )
+
+        if not gg_succeeded or not all_codes:
             try:
-                all_codes = _merge_codes(all_codes, await fetcher())
+                pt_codes = [
+                    c
+                    for c in await self._fetch_pockettactics_codes()
+                    if c.code not in expired_codes
+                ]
+                all_codes = _merge_codes(all_codes, pt_codes)
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
                 summary = format_http_error(exc)
-                if fetcher == self._fetch_pockettactics_codes and is_http_status(exc, 403):
+                if is_http_status(exc, 403):
                     logger.info(
                         "NIKKE code source %s skipped (HTTP 403, Cloudflare/WAF restricted): %s",
-                        fetcher.__name__,
+                        self._fetch_pockettactics_codes.__name__,
                         summary,
                     )
                 else:
-                    logger.warning("NIKKE code source %s failed: %s", fetcher.__name__, summary)
+                    logger.warning(
+                        "NIKKE code source %s failed: %s",
+                        self._fetch_pockettactics_codes.__name__,
+                        summary,
+                    )
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(f"All NIKKE code sources failed: {last_exc}") from last_exc

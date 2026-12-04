@@ -80,9 +80,9 @@
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
-| NIKKE.gg 兑换码汇总 | `GET https://nikke.gg/cd-keys-guide/` | ✅ `200 OK` | 解析 Active HTML 表格，自动跳过 Expired 表/行及单账号限用码；按上下文标注 `channel`。 |
-| PocketTactics 兑换码汇总 | `GET https://www.pockettactics.com/nikke/codes` | ✅ `200 OK` | 解析有效列表并过滤过期区块与社交导航词。 |
-| NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | ✅ `200 OK` | 提取含 CD-Key/Livestream 的公告码，以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
+| NIKKE.gg 兑换码汇总（主源） | `GET https://nikke.gg/cd-keys-guide/` | ✅ `200 OK` | 解析 Active HTML 表格，过滤 Expired/Max usage/限单账号码并读取 Expired 列表做交叉剔除；标注 `channel` 与 `常驻`/`往期` 标签；作为权威聚合金源，列表下架的无过期时间码会在合并时自动退役。 |
+| PocketTactics 兑换码汇总（备源） | `GET https://www.pockettactics.com/nikke/codes` | ✅ `200 OK` | 仅在 `nikke.gg` 失败或无有效码时作为故障回退，避免陈年聚合码混入，并过滤过期区块与已知失效码。 |
+| NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | ✅ `200 OK` | 提取含 CD-Key/Livestream 的公告码（剔除已知 Expired 码），以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
 
 ---
 

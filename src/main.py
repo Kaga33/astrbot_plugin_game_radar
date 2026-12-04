@@ -14,7 +14,7 @@ from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
-from .render_card import build_help_card_html
+from .render_card import build_help_card_html, build_subs_card_html
 from .render_readme import has_radar_markers, render_dashboard, update_readme
 
 
@@ -154,12 +154,45 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="导出静态 HTML 帮助卡片到指定路径并退出",
     )
+    parser.add_argument(
+        "--export-subs-html",
+        default=None,
+        help="导出静态 HTML 订阅看板卡片到指定路径并退出",
+    )
+    parser.add_argument(
+        "--card-theme",
+        choices=("dark", "light", "auto"),
+        default="dark",
+        help="导出卡片时的主题（默认 dark）",
+    )
     args = parser.parse_args(argv)
     if args.export_help_html:
         out_path = Path(args.export_help_html)
-        html_doc = build_help_card_html()
+        history = load_history(LATEST_PATH)
+        html_doc = build_help_card_html(
+            radar_data=history,
+            data_source="cache" if history is not None else "",
+            theme=args.card_theme,
+        )
         atomic_write_text(out_path, html_doc)
         logger.info("已导出静态 HTML 帮助卡片至：%s", out_path)
+        return 0
+    if args.export_subs_html:
+        out_path = Path(args.export_subs_html)
+        history = load_history(LATEST_PATH)
+        sample_subs = {
+            "wuthering_waves": ["cn", "global"],
+            "zzz": ["cn"],
+        }
+        html_doc = build_subs_card_html(
+            sample_subs,
+            radar_data=history,
+            data_source="cache" if history is not None else "",
+            enable_push=True,
+            theme=args.card_theme,
+        )
+        atomic_write_text(out_path, html_doc)
+        logger.info("已导出静态 HTML 订阅卡片至：%s", out_path)
         return 0
     readme_out = Path(args.readme_out) if args.readme_out else None
     return asyncio.run(

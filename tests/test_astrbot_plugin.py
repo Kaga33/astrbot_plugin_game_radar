@@ -83,11 +83,16 @@ def _install_astrbot_stubs(
             *,
             platform_name: str = "aiocqhttp",
             self_id: str = "10086",
+            is_admin: bool = True,
         ) -> None:
             self.unified_msg_origin = umo
             self.message_str = message_str
             self.platform_name = platform_name
             self.self_id = self_id
+            self._is_admin = is_admin
+
+        def is_admin(self) -> bool:
+            return self._is_admin
 
         def get_platform_name(self) -> str:
             return self.platform_name
@@ -299,7 +304,11 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
         assert "zzz(国服 / 国际服)" in batch_res[0]
 
         refresh_res = await _collect(plugin.radar_refresh(ev))
+        assert len(refresh_res) == 2
         assert "数据源：remote" in refresh_res[0]
+        assert "ASTRBOT888" not in refresh_res[0]
+        refresh_nodes = _extract_forward_nodes(refresh_res[1])
+        assert any("ASTRBOT888" in text for _, _, text in refresh_nodes)
 
         llm_out = await plugin.query_game_radar(ev, game="绝区零", topic="codes", server="global")
         assert "ASTRBOTGL1" in llm_out
@@ -725,3 +734,180 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
     assert len(qq_fallback_msgs) == 2
     assert "新兑换码推送" in qq_fallback_msgs[0]
     assert "FALLBACK77" in qq_fallback_msgs[1]
+
+
+async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "plugin_data_routing"
+    sent_messages = _install_astrbot_stubs(monkeypatch, data_dir)
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import AstrBotConfig
+    from astrbot.api.event import AstrMessageEvent
+    from astrbot.api.star import Context
+
+    from src.models import MaintenanceInfo
+
+    now = now_cn()
+    many_nikke_codes = [
+        RedeemCode(
+            code=f"NIKKECODE{i:02d}",
+            game_id="nikke",
+            server="global",
+            channel="社区聚合",
+            rewards=f"Gems x{i * 100}",
+            status="active",
+            first_seen_at=now - timedelta(minutes=i),
+            updated_at=now,
+        )
+        for i in range(1, 13)
+    ]
+    payload = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "nikke": GameData(
+                name="胜利女神：妮姬",
+                codes=many_nikke_codes,
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="nikke",
+                        server="global",
+                        title="Update Maintenance",
+                        start_time=now - timedelta(hours=3),
+                        end_time=now - timedelta(hours=1),
+                        status="completed",
+                        updated_at=now,
+                    )
+                ],
+            ),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ZZZGLONE",
+                        game_id="zzz",
+                        server="global",
+                        channel="Discord",
+                        rewards="Polychrome x300",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            ),
+        },
+    ).model_dump(mode="json")
+
+    plugin = plugin_mod.GameRadarPlugin(
+        Context(),
+        AstrBotConfig({"fetch_mode": "remote", "data_url": DEFAULT_DATA_URL}),
+    )
+
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=payload))
+
+        # 1. /radar nikke -> shortcut for radar_status(nikke), forward nodes on aiocqhttp
+        ev_nikke = AstrMessageEvent("qq:group:33333", message_str="/radar nikke")
+        res_nikke = await _collect(plugin.cmd_radar(ev_nikke))
+        assert len(res_nikke) == 2
+        assert "【胜利女神：妮姬 (nikke)】" in res_nikke[0]
+        assert "版本维护" in res_nikke[0]
+        assert "NIKKECODE01" not in res_nikke[0]
+        nikke_nodes = _extract_forward_nodes(res_nikke[1])
+        assert any("NIKKECODE12" in text for _, _, text in nikke_nodes)
+
+        # 2. Prefixed message + server, and identity tag containing 'radar'
+        ev_prefixed = AstrMessageEvent(
+            "qq:group:33333", message_str="[主人(1061779868)] /radar 绝区零 国际服"
+        )
+        res_zzz = await _collect(plugin.cmd_radar(ev_prefixed))
+        assert len(res_zzz) == 2
+        assert "绝区零" in res_zzz[0]
+        zzz_nodes = _extract_forward_nodes(res_zzz[1])
+        assert any("ZZZGLONE" in text for _, _, text in zzz_nodes)
+
+        ev_radar_nick = AstrMessageEvent(
+            "qq:group:33333", message_str="[radar(123)] /radar 绝区零"
+        )
+        res_nick = await _collect(plugin.cmd_radar(ev_radar_nick))
+        assert len(res_nick) == 2
+        assert "绝区零" in res_nick[0]
+
+        # 3. /radar (empty) -> help fallback text
+        res_help = await _collect(plugin.cmd_radar(AstrMessageEvent("qq:group:33333", "/radar")))
+        assert len(res_help) == 1
+        assert "/radar status" in res_help[0]
+
+        # 4. /radar unknown -> friendly hint
+        res_unknown = await _collect(
+            plugin.cmd_radar(AstrMessageEvent("qq:group:33333", "/radar unknown_xxx"))
+        )
+        assert len(res_unknown) == 1
+        assert "未识别的子命令或游戏" in res_unknown[0]
+
+        # 5. /radar sub via cmd_radar
+        res_sub = await _collect(
+            plugin.cmd_radar(AstrMessageEvent("qq:group:33333", "/radar sub nikke"))
+        )
+        assert "nikke(国服 / 国际服)" in res_sub[0]
+
+        # 6. /radar refresh admin check
+        res_non_admin = await _collect(
+            plugin.cmd_radar(
+                AstrMessageEvent("qq:group:33333", "/radar refresh", is_admin=False)
+            )
+        )
+        assert "权限不足" in res_non_admin[0]
+
+        res_admin = await _collect(
+            plugin.cmd_radar(
+                AstrMessageEvent("qq:group:33333", "/radar refresh", is_admin=True)
+            )
+        )
+        assert len(res_admin) == 2
+        assert "数据源：remote" in res_admin[0]
+
+        # 7. radar_status on empty game and non-forward platform falls back to plain text
+        res_empty_status = await _collect(plugin.radar_status(ev_nikke, "鸣潮"))
+        assert len(res_empty_status) == 1
+        assert "暂无有效兑换码" in res_empty_status[0]
+
+        tg_ev = AstrMessageEvent("tg:group:44444", platform_name="telegram", self_id="999")
+        res_tg_status = await _collect(plugin.radar_status(tg_ev, "绝区零"))
+        assert len(res_tg_status) == 1
+        assert "ZZZGLONE" in res_tg_status[0]
+
+        # 8. query_game_radar on aiocqhttp with > 5 active codes sends forward card + concise text
+        sent_messages.clear()
+        llm_fwd = await plugin.query_game_radar(ev_nikke, game="nikke", topic="all")
+        assert len(sent_messages) == 1
+        assert sent_messages[0][0] == "qq:group:33333"
+        fwd_nodes = _extract_forward_nodes(sent_messages[0][1].chain)
+        assert any("NIKKECODE12" in text for _, _, text in fwd_nodes)
+        assert "共 12 个（前 5 条预览）" in llm_fwd
+        assert "切勿逐条复述兑换码" in llm_fwd
+
+        # 9. query_game_radar on non-forward platform truncates to 10 items
+        llm_tg = await plugin.query_game_radar(tg_ev, game="nikke", topic="codes")
+        assert "NIKKECODE10" in llm_tg
+        assert "NIKKECODE11" not in llm_tg
+        assert "其余 2 个有效兑换码已省略" in llm_tg
+
+        # 10. query_game_radar with <= 5 codes does not forward
+        sent_messages.clear()
+        llm_small = await plugin.query_game_radar(ev_nikke, game="zzz", topic="codes")
+        assert sent_messages == []
+        assert "ZZZGLONE" in llm_small
+
+        # 11. query_game_radar forward send failure degrades cleanly to truncated text
+        async def fail_send(umo: str, chain: Any) -> None:
+            raise RuntimeError("send failed")
+
+        monkeypatch.setattr(plugin.context, "send_message", fail_send)
+        llm_fallback = await plugin.query_game_radar(ev_nikke, game="nikke", topic="codes")
+        assert "NIKKECODE10" in llm_fallback
+        assert "NIKKECODE11" not in llm_fallback
+        assert "其余 2 个有效兑换码已省略" in llm_fallback

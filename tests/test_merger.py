@@ -341,3 +341,145 @@ def test_merge_same_code_across_servers_channel_tags_and_maint_server() -> None:
     assert cn_code.server == "cn"
     assert cn_code.channel == "前瞻直播"
     assert cn_code.tags == ["限时", "全平台"]
+
+
+def test_merge_retires_missing_authoritative_codes_and_preserves_idempotency() -> None:
+    class _DummyNikke(BaseGameAdapter):
+        game_id = "nikke"
+        display_name = "胜利女神：妮姬"
+        authoritative_code_sources = (
+            "https://nikke.gg/cd-keys-guide/",
+            "https://www.pockettactics.com/nikke/codes",
+        )
+
+        async def fetch_codes(self) -> list[RedeemCode]:
+            return []
+
+        async def fetch_maintenance(self) -> list[MaintenanceInfo]:
+            return []
+
+    t0 = datetime(2026, 12, 1, 10, 0, tzinfo=CN_TZ)
+    t1 = datetime(2026, 12, 2, 10, 0, tzinfo=CN_TZ)
+    t2 = datetime(2026, 12, 3, 10, 0, tzinfo=CN_TZ)
+
+    history = RadarData(
+        generated_at=t0,
+        games={
+            "nikke": GameData(
+                name="胜利女神：妮姬",
+                codes=[
+                    # Should retire immediately when absent from authoritative scrape
+                    RedeemCode(
+                        code="PTOLD01",
+                        game_id="nikke",
+                        server="global",
+                        source_url="https://www.pockettactics.com/nikke/codes",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    # Has explicit future expiry -> stays active even if absent
+                    RedeemCode(
+                        code="WITHEXPIRY",
+                        game_id="nikke",
+                        server="global",
+                        source_url="https://nikke.gg/cd-keys-guide/",
+                        expire_at=t0 + timedelta(days=10),
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    # Non-authoritative news source -> stays active until TTL
+                    RedeemCode(
+                        code="NEWSKEEP",
+                        game_id="nikke",
+                        server="global",
+                        source_url="https://nikke.gg/news/special/",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    # Manual override code -> stays active even if from auth URL
+                    RedeemCode(
+                        code="MANUALKEEP",
+                        game_id="nikke",
+                        server="global",
+                        source_url="https://nikke.gg/cd-keys-guide/",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                ],
+                maintenance=[],
+            )
+        },
+    )
+
+    # 1. Scrape failed (codes=None) -> nothing retired
+    out_fail = merge(
+        history=history,
+        scraped={"nikke": ScrapeResult(codes=None, maintenance=[])},
+        manual=ManualOverride(),
+        adapters=[_DummyNikke],
+        now=t1,
+    )
+    assert {c.code: c.status for c in out_fail.games["nikke"].codes}["PTOLD01"] == "active"
+
+    # 2. Authoritative scrape succeeded without PTOLD01 -> PTOLD01 retires immediately
+    scraped_ok = {
+        "nikke": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="GGACTIVE",
+                    game_id="nikke",
+                    server="global",
+                    source_url="https://nikke.gg/cd-keys-guide/",
+                    expire_at=None,
+                    status="active",
+                    first_seen_at=t1,
+                    updated_at=t1,
+                )
+            ],
+            maintenance=[],
+        )
+    }
+    manual = ManualOverride(codes=[ManualCode(code="MANUALKEEP", game_id="nikke", server="global")])
+    out1 = merge(
+        history=history,
+        scraped=scraped_ok,
+        manual=manual,
+        adapters=[_DummyNikke],
+        now=t1,
+    )
+    by_code1 = {c.code: c for c in out1.games["nikke"].codes}
+    assert by_code1["PTOLD01"].status == "expired"
+    assert by_code1["PTOLD01"].updated_at == t1
+    assert by_code1["WITHEXPIRY"].status == "active"
+    assert by_code1["NEWSKEEP"].status == "active"
+    assert by_code1["MANUALKEEP"].status == "active"
+    assert by_code1["GGACTIVE"].status == "active"
+
+    # 3. Subsequent unchanged run keeps retired updated_at and generated_at idempotent
+    out2 = merge(
+        history=out1,
+        scraped=scraped_ok,
+        manual=manual,
+        adapters=[_DummyNikke],
+        now=t2,
+    )
+    assert out2.generated_at == out1.generated_at
+    by_code2 = {c.code: c for c in out2.games["nikke"].codes}
+    assert by_code2["PTOLD01"].updated_at == t1
+
+    # 4. After retention window -> retired code is pruned
+    out3 = merge(
+        history=out2,
+        scraped=scraped_ok,
+        manual=manual,
+        adapters=[_DummyNikke],
+        now=t1 + timedelta(days=35),
+    )
+    assert "PTOLD01" not in {c.code for c in out3.games["nikke"].codes}

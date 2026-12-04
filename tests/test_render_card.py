@@ -7,20 +7,24 @@ import re
 import struct
 import sys
 import types
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from src.adapters.base import BaseGameAdapter
-from src.config import ROOT_DIR
+from src.config import CN_TZ, ROOT_DIR, now_cn
 from src.main import main as cli_main
+from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
 from src.render_card import (
     ASSETS_DIR,
     build_help_card_html,
     build_help_text,
+    build_subs_card_html,
     get_project_version,
     load_game_icon_data_uri,
     load_logo_data_uri,
+    resolve_card_theme,
 )
 
 EXPECTED_GAME_IDS = (
@@ -95,16 +99,85 @@ def test_visual_assets_exist_and_within_budget() -> None:
     assert total_bytes < 120 * 1024, f"Total icons size {total_bytes} bytes >= 120 KB"
 
 
+def test_resolve_card_theme() -> None:
+    assert resolve_card_theme(None) == "dark"
+    assert resolve_card_theme("dark") == "dark"
+    assert resolve_card_theme("深色") == "dark"
+    assert resolve_card_theme("light") == "light"
+    assert resolve_card_theme("浅色") == "light"
+
+    day_dt = datetime(2026, 6, 1, 13, 0, tzinfo=CN_TZ)
+    night_dt = datetime(2026, 6, 1, 22, 0, tzinfo=CN_TZ)
+    assert resolve_card_theme("auto", now=day_dt) == "light"
+    assert resolve_card_theme("自动", now=night_dt) == "dark"
+
+
 def test_build_help_card_html_and_escaping(tmp_path: Path) -> None:
-    html_doc = build_help_card_html(adapters=[_DummyAdapterA, _DummyXSSAdapter], version="0.2.0")
+    now = now_cn()
+    sample_data = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(
+                name="鸣潮",
+                codes=[
+                    RedeemCode(
+                        code="WWLIVE999",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        rewards="星声×100",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="wuthering_waves",
+                        server="cn",
+                        version="3.5",
+                        title="3.5版本维护",
+                        start_time=now - timedelta(hours=1),
+                        end_time=now + timedelta(hours=3),
+                        status="ongoing",
+                        updated_at=now,
+                    )
+                ],
+            ),
+        },
+    )
+
+    html_doc = build_help_card_html(
+        adapters=[_DummyAdapterA, _DummyXSSAdapter],
+        version="0.2.0",
+        radar_data=sample_data,
+        data_source="cache",
+        subscriptions={"wuthering_waves": ["cn"]},
+        enable_push=True,
+        theme="dark",
+    )
     assert html_doc.lstrip().startswith("<!DOCTYPE html>")
-    assert "<html" in html_doc and "</html>" in html_doc
+    assert '<html lang="zh-CN" class="theme-dark">' in html_doc
     assert "游戏前瞻雷达 · Game Pulse Radar" in html_doc
     assert "v0.2.0" in html_doc
     assert "2 款游戏支持" in html_doc
+    assert "已订阅 1 款 · 推送已开" in html_doc
     assert "鸣潮" in html_doc
+    assert "维护中" in html_doc
+    assert "未知" in html_doc
+    assert "1 码" in html_doc
+    assert "本地缓存(实时状态)" in html_doc
     assert '<meta name="viewport" content="width=860, initial-scale=1">' in html_doc
     assert "max-width: 860px;" in html_doc
+
+    # Light theme & no data fallback
+    light_doc = build_help_card_html(
+        adapters=[_DummyAdapterA],
+        version="0.2.0",
+        radar_data=None,
+        theme="light",
+    )
+    assert '<html lang="zh-CN" class="theme-light">' in light_doc
+    assert "实时状态暂未同步（拉取失败），游戏状态标记为未知" in light_doc
 
     # Verify XSS escaping
     assert '<script>alert("xss")</script>' not in html_doc
@@ -122,6 +195,76 @@ def test_build_help_card_html_and_escaping(tmp_path: Path) -> None:
     # Missing logo directory falls back cleanly to inline SVG data URI
     fallback_logo = load_logo_data_uri(assets_dir=tmp_path / "no_assets")
     assert fallback_logo.startswith("data:image/svg+xml;base64,")
+
+
+def test_build_subs_card_html_active_and_empty() -> None:
+    now = now_cn()
+    sample_data = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(
+                name="鸣潮",
+                codes=[
+                    RedeemCode(
+                        code="SUBCODE1",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        rewards="星声×100",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="wuthering_waves",
+                        server="global",
+                        version="3.5",
+                        title="Global Maintenance",
+                        start_time=now + timedelta(hours=2),
+                        end_time=now + timedelta(hours=7),
+                        end_time_estimated=True,
+                        compensation="Astrite×300",
+                        status="upcoming",
+                        updated_at=now,
+                    )
+                ],
+            ),
+        },
+    )
+
+    subs_html = build_subs_card_html(
+        {"wuthering_waves": ["cn", "global"], '<script>bad</script>': ["cn"]},
+        radar_data=sample_data,
+        data_source="remote",
+        enable_push=True,
+        push_interval_minutes=15,
+        adapters=[_DummyAdapterA],
+        version="0.2.5",
+        theme="dark",
+    )
+    assert '<html lang="zh-CN" class="theme-dark">' in subs_html
+    assert "当前会话订阅看板 · Radar Subscriptions" in subs_html
+    assert "定时推送已开启" in subs_html
+    assert "每 15 分钟自动检查" in subs_html
+    assert "共订阅 2 款游戏" in subs_html
+    assert "即将维护" in subs_html
+    assert "1 个有效码" in subs_html
+    assert "(预计)" in subs_html
+    assert "远程最新" in subs_html
+    assert '<script>bad</script>' not in subs_html
+    assert "&lt;script&gt;bad&lt;/script&gt;" in subs_html
+
+    img_srcs = re.findall(r'<img[^>]+src="([^"]+)"', subs_html)
+    assert len(img_srcs) >= 2
+    for src in img_srcs:
+        assert src.startswith("data:image/")
+        assert ";base64," in src
+
+    empty_html = build_subs_card_html({}, enable_push=False, theme="light")
+    assert '<html lang="zh-CN" class="theme-light">' in empty_html
+    assert "当前会话暂未订阅任何游戏" in empty_html
+    assert "定时推送未开启" in empty_html
 
 
 def test_load_game_icon_fallback_badge(tmp_path: Path) -> None:
@@ -153,23 +296,32 @@ def test_build_help_text_contains_commands_and_games() -> None:
         "/radar games",
         "/radar sub",
         "/radar unsub",
-        "/radar subs",
+        "/radar subs [dark|light|text]",
         "/radar refresh",
-        "/radar help [text]",
+        "/radar help [dark|light|text]",
         "鸣潮",
         "wuthering_waves",
     ):
         assert expected in text
 
 
-def test_cli_export_help_html(tmp_path: Path) -> None:
-    out_file = tmp_path / "help_preview.html"
-    rc = cli_main(["--export-help-html", str(out_file)])
+def test_cli_export_help_and_subs_html(tmp_path: Path) -> None:
+    help_file = tmp_path / "help_preview.html"
+    rc = cli_main(["--export-help-html", str(help_file), "--card-theme", "light"])
     assert rc == 0
-    assert out_file.is_file()
-    content = out_file.read_text(encoding="utf-8")
+    assert help_file.is_file()
+    content = help_file.read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in content
+    assert 'class="theme-light"' in content
     assert "游戏前瞻雷达 · Game Pulse Radar" in content
+
+    subs_file = tmp_path / "subs_preview.html"
+    rc_subs = cli_main(["--export-subs-html", str(subs_file), "--card-theme", "dark"])
+    assert rc_subs == 0
+    assert subs_file.is_file()
+    subs_content = subs_file.read_text(encoding="utf-8")
+    assert 'class="theme-dark"' in subs_content
+    assert "当前会话订阅看板 · Radar Subscriptions" in subs_content
 
 
 def test_render_card_pure_stdlib_no_astrbot_or_logging() -> None:
@@ -318,9 +470,38 @@ async def test_plugin_radar_help_renders_image_and_supports_text_and_fallback(
 ) -> None:
     warnings = _install_local_astrbot_stubs(monkeypatch, tmp_path / "data", with_html_render=True)
     mod, EventCls, star_mod = _load_root_plugin_module(monkeypatch, "with_render")
-    plugin = mod.GameRadarPlugin(star_mod.Context(), {})
+    plugin = mod.GameRadarPlugin(star_mod.Context(), {"fetch_mode": "remote"})
+    assert plugin.card_theme == "dark"
 
-    # 1. html_render succeeds -> passes high-res options and yields image_result
+    now = now_cn()
+    sample_radar = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(
+                name="鸣潮",
+                codes=[
+                    RedeemCode(
+                        code="HELP999",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        rewards="星声×100",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+    )
+
+    async def fake_get_data(*, force_refresh: bool = False):
+        return sample_radar, "cache"
+
+    monkeypatch.setattr(plugin.service, "get_data", fake_get_data)
+    plugin.subscriptions.subscribe_targets("qq:group:help_test", {"wuthering_waves": ["cn"]})
+
+    # 1. html_render succeeds -> defaults to dark theme, embeds live status + sub highlights
     rendered_calls: list[tuple[str, dict | None]] = []
 
     async def fake_render(html_str: str, data: dict, options: dict | None = None) -> str:
@@ -331,6 +512,9 @@ async def test_plugin_radar_help_renders_image_and_supports_text_and_fallback(
     res1 = await _collect_results(plugin.radar_help(EventCls("/radar help")))
     assert res1 == [("image", "https://example.invalid/help.png")]
     assert len(rendered_calls) == 1
+    assert 'class="theme-dark"' in rendered_calls[0][0]
+    assert "已订阅 1 款" in rendered_calls[0][0]
+    assert "1 码" in rendered_calls[0][0]
     assert "游戏前瞻雷达 · Game Pulse Radar" in rendered_calls[0][0]
     assert rendered_calls[0][1] == {
         "type": "jpeg",
@@ -340,12 +524,44 @@ async def test_plugin_radar_help_renders_image_and_supports_text_and_fallback(
         "device_scale_factor_level": "ultra",
     }
 
-    # 2. /radar help text -> skips html_render, yields plain text
+    # 1b. /radar help light -> overrides theme to light
+    res_light = await _collect_results(plugin.radar_help(EventCls("/radar help light")))
+    assert res_light == [("image", "https://example.invalid/help.png")]
+    assert 'class="theme-light"' in rendered_calls[-1][0]
+
+    # 1c. /radar subs -> renders dedicated subscription card; /radar subs light -> light theme
+    res_subs = await _collect_results(plugin.radar_subs(EventCls("/radar subs")))
+    assert res_subs == [("image", "https://example.invalid/help.png")]
+    assert "当前会话订阅看板 · Radar Subscriptions" in rendered_calls[-1][0]
+    assert 'class="theme-dark"' in rendered_calls[-1][0]
+    assert "1 个有效码" in rendered_calls[-1][0]
+
+    res_subs_light = await _collect_results(plugin.radar_subs(EventCls("/radar subs light")))
+    assert res_subs_light == [("image", "https://example.invalid/help.png")]
+    assert 'class="theme-light"' in rendered_calls[-1][0]
+
+    # 2. /radar help text & /radar subs text -> skip html_render, yield plain text
+    calls_before_text = len(rendered_calls)
     res2 = await _collect_results(plugin.radar_help(EventCls("/radar help text")))
     assert len(res2) == 1
     assert res2[0][0] == "plain"
-    assert "/radar help [text]" in res2[0][1]
-    assert len(rendered_calls) == 1
+    assert "/radar help [dark|light|text]" in res2[0][1]
+
+    res2_subs = await _collect_results(plugin.radar_subs(EventCls("/radar subs text")))
+    assert len(res2_subs) == 1
+    assert res2_subs[0][0] == "plain"
+    assert "wuthering_waves" in res2_subs[0][1]
+    assert len(rendered_calls) == calls_before_text
+
+    # 2b. get_data failure degrades gracefully to 未知 while still rendering card image
+    async def broken_get_data(*, force_refresh: bool = False):
+        raise RuntimeError("network unreachable")
+
+    monkeypatch.setattr(plugin.service, "get_data", broken_get_data)
+    res_degraded = await _collect_results(plugin.radar_help(EventCls("/radar help")))
+    assert res_degraded == [("image", "https://example.invalid/help.png")]
+    assert "实时状态暂未同步（拉取失败），游戏状态标记为未知" in rendered_calls[-1][0]
+    assert any("network unreachable" in w for w in warnings)
 
     # 3. Extended options rejected -> logs warning & retries with standard compat options
     compat_calls: list[dict | None] = []
@@ -383,6 +599,11 @@ async def test_plugin_radar_help_renders_image_and_supports_text_and_fallback(
     assert res3[0][0] == "plain"
     assert "/兑换码" in res3[0][1]
     assert any("playwright crashed" in w for w in warnings)
+
+    res3_subs = await _collect_results(plugin.radar_subs(EventCls("/radar subs")))
+    assert len(res3_subs) == 1
+    assert res3_subs[0][0] == "plain"
+    assert "鸣潮 (`wuthering_waves`)" in res3_subs[0][1]
 
 
 @pytest.mark.asyncio

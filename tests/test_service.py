@@ -21,11 +21,14 @@ from src.service import (
     SubscriptionStore,
     _parse_data_urls,
     build_codes_forward_bundle,
+    count_active_codes,
     derive_jsdelivr_mirror,
     format_codes_message,
     format_games_message,
+    format_llm_radar_result,
     format_maintenance_message,
     format_overview_message,
+    format_overview_without_codes,
     format_subscriptions_message,
     parse_game_and_server,
     parse_subscription_targets,
@@ -1132,3 +1135,88 @@ def test_subscription_store_push_payloads_and_session_meta(tmp_path: Path) -> No
     # Unsubscribing all clears session_meta
     reloaded.unsubscribe_targets("qq:group:1001", None)
     assert reloaded.get_session_meta("qq:group:1001") == {}
+
+
+def test_overview_without_codes_and_llm_radar_result_anti_spam() -> None:
+    now = datetime(2026, 12, 3, 12, 0, tzinfo=CN_TZ)
+    codes = [
+        RedeemCode(
+            code=f"NIKKE{idx:02d}",
+            game_id="nikke",
+            server="global" if idx <= 10 else "cn",
+            channel="社区聚合",
+            rewards=f"Gems x{idx * 10}",
+            status="active",
+            first_seen_at=now - timedelta(minutes=idx),
+            updated_at=now,
+        )
+        for idx in range(1, 13)
+    ]
+    data = RadarData(
+        generated_at=now,
+        games={
+            "nikke": GameData(
+                name="胜利女神：妮姬",
+                codes=codes,
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="nikke",
+                        server="global",
+                        title="Patch Maintenance",
+                        start_time=now - timedelta(hours=2),
+                        end_time=now - timedelta(hours=1),
+                        status="completed",
+                        updated_at=now,
+                    )
+                ],
+            )
+        },
+    )
+
+    assert count_active_codes(data, "nikke") == 12
+    assert count_active_codes(data, "nikke", server="global") == 10
+    assert count_active_codes(data, "nikke", server="cn") == 2
+
+    bundle = build_codes_forward_bundle(data, "nikke")
+    assert bundle is not None
+    outside = format_overview_without_codes(
+        data, "nikke", source_tag="remote", codes_intro=bundle.intro
+    )
+    assert "数据源：remote" in outside
+    assert "版本维护" in outside
+    assert "已完成" in outside
+    assert bundle.intro in outside
+    assert "NIKKE01" not in outside
+
+    # forwarded_codes=True -> maintenance + preview + system prompt telling LLM not to list all
+    fwd_summary = format_llm_radar_result(
+        data,
+        "nikke",
+        topic="all",
+        source_tag="remote",
+        forwarded_codes=True,
+        preview_limit=3,
+    )
+    assert "共 12 个（前 3 条预览）" in fwd_summary
+    assert "NIKKE01" in fwd_summary
+    assert "NIKKE03" in fwd_summary
+    assert "NIKKE04" not in fwd_summary
+    assert "其余 9 个已收进合并转发卡片" in fwd_summary
+    assert "切勿逐条复述兑换码" in fwd_summary
+
+    # forwarded_codes=False with > plain_max_codes -> truncates to plain_max_codes
+    trunc_summary = format_llm_radar_result(
+        data,
+        "nikke",
+        topic="codes",
+        forwarded_codes=False,
+        plain_max_codes=4,
+    )
+    assert "NIKKE01" in trunc_summary
+    assert "NIKKE04" in trunc_summary
+    assert "NIKKE05" not in trunc_summary
+    assert "其余 8 个有效兑换码已省略" in trunc_summary
+
+    # maintenance topic -> full maintenance message
+    maint_only = format_llm_radar_result(data, "nikke", topic="maintenance")
+    assert "版本停服维护情报" in maint_only

@@ -103,17 +103,18 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 | --- | --- | --- |
 | `/兑换码 [游戏] [国服\|国际服]` | 所有人 | 查询最新有效前瞻/活动兑换码（支持按游戏、区服筛选；OneBot/QQ 平台外层提示来源 + 合并转发，其他平台自动降级纯文本） |
 | `/维护 [游戏] [国服\|国际服]` | 所有人 | 查询版本更新停服维护时间与补偿（区分国服/国际服） |
+| `/radar [游戏] [区服]` | 所有人 | 快捷查看游戏维护状态与有效兑换码总览（等价于 `/radar status [游戏] [区服]`；OneBot/QQ 下维护外显 + 兑换码合并转发） |
 | `/radar status [游戏] [区服]` | 所有人 | 查看维护状态 + 有效兑换码总览 |
 | `/radar codes [游戏] [区服]` | 所有人 | 同 `/兑换码` |
 | `/radar maint [游戏] [区服]` | 所有人 | 同 `/维护` |
 | `/radar games` | 所有人 | 查看支持的所有游戏、简称与区服 |
 | `/radar sub [游戏[区服] ...]` | 所有人 | 批量订阅推送（如 `/radar sub 鸣潮 原神全服 明日方舟国际服`；留空订阅默认列表） |
 | `/radar unsub [游戏[区服] ...]` | 所有人 | 批量退订指定游戏/区服（留空清空当前会话全部订阅） |
-| `/radar subs` | 所有人 | 查看当前会话已订阅的游戏及各自区服与推送开关状态 |
+| `/radar subs [dark\|light\|text]` | 所有人 | 查看当前会话订阅看板卡片（展示分服实时状态与有效码数，带 `text` 输出纯文本） |
 | `/radar refresh` | 管理员 | 强制立即刷新雷达数据 |
-| `/radar help [text]` | 所有人 | 渲染浅色二次元清新风帮助卡片（`html_render` 不可用或传 `text` 时自动输出纯文本） |
+| `/radar help [dark\|light\|text]` | 所有人 | 渲染深色/浅色帮助卡片，高亮本会话已订阅游戏并显示实时状态（带 `text` 输出纯文本） |
 
-- **大模型 Tool**：内置 `query_game_radar` 工具（支持 `game`、`topic`、`server` 参数），开启 AstrBot Agent/工具调用后，可直接用自然语言提问（例如“妮姬国际服最近有什么兑换码？”、“蔚蓝档案国服什么时候维护？”）。
+- **大模型 Tool**：内置 `query_game_radar` 工具（支持 `game`、`topic`、`server` 参数），开启 AstrBot Agent/工具调用后，可直接用自然语言提问（例如“妮姬国际服最近有什么兑换码？”、“蔚蓝档案国服什么时候维护？”）。在 OneBot/QQ 会话中若命中超过 5 个有效兑换码，工具会自动先通过合并转发发送完整列表，再返回精简摘要给模型以防刷屏。
 
 ### 3. WebUI 插件配置说明
 
@@ -125,6 +126,7 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 | `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线，不补推历史已有条目；OneBot/QQ 平台新增兑换码自动以合并转发推送） |
 | `push_interval_minutes` | `30` | 定时推送轮询间隔（最低 5 分钟） |
 | `default_games` | `["wuthering_waves", "zzz"]` | `/radar sub` 不指定游戏时默认订阅列表 |
+| `card_theme` | `dark` | 帮助与订阅卡片主题（`dark` 深色护眼 / `light` 浅色 / `auto` 东八区昼夜自动切换） |
 | `enable_llm_fallback` | `false` | 直连抓取时是否使用 OpenAI 兼容模型补全非标准公告（关闭时严格使用纯正则模式） |
 | `llm_api_key` | `""` | 可选：大模型 API Key（仅 `enable_llm_fallback` 为 `true` 时生效） |
 | `llm_base_url` | `https://api.openai.com/v1` | 可选：OpenAI 兼容接口 Base URL |
@@ -242,5 +244,5 @@ uv run pytest -q
 ## 免责声明与开源许可
 
 - 本项目为非官方开源工具，仅供学习交流与信息聚合使用。
-- 抓取到的游戏公告、活动文本、兑换码及商标版权归各自游戏研发与发行厂商（库洛游戏、米哈游等）所有。
+- 抓取到的游戏公告、活动文本、兑换码及商标、游戏图标版权归各自游戏研发与发行厂商（库洛游戏、米哈游等）所有。
 - 本项目代码基于 [GNU AGPL-3.0 License](LICENSE) 开源。

@@ -194,16 +194,21 @@ def merge(
         )
 
         # --- Codes ---
+        auth_sources = tuple(getattr(adapter_cls, "authoritative_code_sources", ()))
         code_map: dict[tuple[str, ServerRegion], RedeemCode] = dict(hist_codes_map)
         scrape_res = scraped.get(gid)
+        scraped_keys: set[tuple[str, ServerRegion]] | None = None
         if scrape_res is not None and scrape_res.codes is not None:
+            scraped_keys = {(item.code, item.server) for item in scrape_res.codes}
             for item in scrape_res.codes:
                 code_key = (item.code, item.server)
                 code_map[code_key] = _merge_code(code_map.get(code_key), item)
 
         manual_forced_status: dict[tuple[str, ServerRegion], str] = {}
+        manual_keys: set[tuple[str, ServerRegion]] = set()
         for mc in manual_codes_by_game.get(gid, []):
             code_key = (mc.code, mc.server)
+            manual_keys.add(code_key)
             prev = code_map.get(code_key)
             if mc.status is not None:
                 manual_forced_status[code_key] = mc.status
@@ -245,24 +250,41 @@ def merge(
             ):
                 continue
 
+            retired_from_auth = (
+                scraped_keys is not None
+                and bool(auth_sources)
+                and code_key not in scraped_keys
+                and code_key not in manual_keys
+                and item.expire_at is None
+                and bool(item.source_url)
+                and any(item.source_url.startswith(prefix) for prefix in auth_sources)
+            )
+            prev_hist = hist_codes_map.get(code_key)
+
             forced = manual_forced_status.get(code_key)
             if forced == "expired":
                 status = "expired"
             elif item.expire_at is not None:
                 status = "expired" if now >= item.expire_at else "active"
+            elif retired_from_auth:
+                status = "expired"
             else:
                 status = "expired" if (now - item.first_seen_at) > ttl_delta else "active"
 
-            expiry_point = (
-                item.expire_at
-                if item.expire_at is not None
-                else (item.first_seen_at + ttl_delta)
-            )
+            if item.expire_at is not None:
+                expiry_point = item.expire_at
+            elif retired_from_auth:
+                expiry_point = (
+                    prev_hist.updated_at
+                    if prev_hist is not None and prev_hist.status == "expired"
+                    else now
+                )
+            else:
+                expiry_point = item.first_seen_at + ttl_delta
             if status == "expired" and expiry_point < (now - retention_delta):
                 continue
 
             candidate = item.model_copy(update={"status": status})
-            prev_hist = hist_codes_map.get(code_key)
             if prev_hist is not None and candidate.model_dump(
                 exclude={"updated_at"}
             ) == prev_hist.model_dump(exclude={"updated_at"}):

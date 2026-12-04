@@ -568,6 +568,7 @@ def parse_pockettactics_codes(
     results: list[tuple[str, str, str, list[str], str]] = []
     seen: set[str] = set()
     in_expired = False
+    entered_expired_section = False
 
     for m in _PT_BLOCK_RE.finditer(page_html):
         tag = m.group(1).lower()
@@ -582,8 +583,17 @@ def parse_pockettactics_codes(
                 )
             ):
                 in_expired = True
-            elif tag.startswith("h") and any(
-                kw in heading for kw in ("active", "working", "new ")
+                if "expired" in heading:
+                    entered_expired_section = True
+            elif (
+                tag.startswith("h")
+                and "expired" not in heading
+                and "how" not in heading
+                and "what" not in heading
+                and (
+                    any(kw in heading for kw in ("active", "working"))
+                    or (not entered_expired_section and "new " in heading)
+                )
             ):
                 in_expired = False
             continue

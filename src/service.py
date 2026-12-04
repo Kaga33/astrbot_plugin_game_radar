@@ -666,14 +666,16 @@ def _format_code_lines(
     *,
     include_expired: bool = False,
     server: ServerRegion | None = None,
+    limit: int | None = None,
 ) -> list[str]:
     selected = _filter_codes(codes, include_expired=include_expired, server=server)
     if not selected:
         if server is not None:
             return [f"  暂无{_SERVER_LABEL[server]}有效兑换码。"]
         return ["  暂无有效兑换码。"]
+    displayed = selected[:limit] if limit is not None and limit > 0 else selected
     lines: list[str] = []
-    for c in selected:
+    for c in displayed:
         srv_meta = _code_server_meta(c)
         tags_str = f" [{'、'.join(c.tags)}]" if c.tags else ""
         exp = _fmt_dt(c.expire_at)
@@ -681,6 +683,11 @@ def _format_code_lines(
         tag = "[已过期] " if c.status == "expired" else ""
         lines.append(
             f"  - {tag}{c.code}（{srv_meta}）{tags_str} | 奖励：{reward} | 过期：{exp}"
+        )
+    omitted = len(selected) - len(displayed)
+    if omitted > 0:
+        lines.append(
+            f"  ... 其余 {omitted} 个有效兑换码已省略，请发送 /兑换码 查看完整合并转发列表。"
         )
     return lines
 
@@ -950,6 +957,149 @@ def format_overview_message(
         parts.append("• 有效兑换码：")
         parts.extend(_format_code_lines(gdata.codes, include_expired=False, server=server))
     parts.append(f"\n数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+    return "\n".join(parts)
+
+
+def count_active_codes(
+    data: RadarData,
+    game_id: str | None = None,
+    *,
+    server: ServerRegion | None = None,
+) -> int:
+    """Count active redeem codes across matching target games and optional server."""
+    return sum(
+        len(_filter_codes(gdata.codes, include_expired=False, server=server))
+        for _, gdata in _iter_target_games(data, game_id)
+    )
+
+
+def _format_overview_header(
+    source_tag: str = "",
+    *,
+    server: ServerRegion | None = None,
+) -> str:
+    header = "📡 游戏前瞻与维护雷达"
+    tags: list[str] = []
+    if server is not None:
+        tags.append(_SERVER_LABEL[server])
+    if source_tag:
+        tags.append(f"数据源：{source_tag}")
+    if tags:
+        header += f"（{'，'.join(tags)}）"
+    return header
+
+
+def format_overview_without_codes(
+    data: RadarData,
+    game_id: str | None = None,
+    source_tag: str = "",
+    *,
+    server: ServerRegion | None = None,
+    codes_intro: str | None = None,
+) -> str:
+    """Format maintenance overview outside message when codes are sent via forward nodes."""
+    targets = _iter_target_games(data, game_id)
+    if not targets:
+        return "未找到该游戏的数据。"
+    parts: list[str] = [_format_overview_header(source_tag, server=server)]
+    for gid, gdata in targets:
+        parts.append(f"\n【{gdata.name} ({gid})】")
+        parts.append("• 版本维护：")
+        parts.extend(_format_maint_lines(gdata.maintenance, server=server))
+    if codes_intro:
+        parts.append(f"\n{codes_intro}")
+    parts.append(f"\n数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+    return "\n".join(parts)
+
+
+def format_llm_radar_result(
+    data: RadarData,
+    game_id: str | None = None,
+    *,
+    topic: str = "all",
+    source_tag: str = "",
+    server: ServerRegion | None = None,
+    forwarded_codes: bool = False,
+    preview_limit: int = 5,
+    plain_max_codes: int = 10,
+) -> str:
+    """Format concise tool output for LLM agents with anti-spam truncation or forward notice."""
+    normalized_topic = (topic or "all").strip().lower()
+    if normalized_topic in {"maintenance", "maint", "维护"}:
+        return format_maintenance_message(data, game_id, server=server)
+
+    targets = _iter_target_games(data, game_id)
+    if not targets:
+        return "未找到该游戏的数据。"
+
+    is_codes_only = normalized_topic in {"codes", "code", "兑换码"}
+    if not forwarded_codes:
+        max_count = max(
+            len(_filter_codes(gdata.codes, include_expired=False, server=server))
+            for _, gdata in targets
+        )
+        if max_count <= plain_max_codes:
+            if is_codes_only:
+                return format_codes_message(data, game_id, server=server)
+            return format_overview_message(data, game_id, source_tag=source_tag, server=server)
+
+        header = "🎁 游戏前瞻/活动兑换码" if is_codes_only else _format_overview_header(
+            source_tag, server=server
+        )
+        if is_codes_only and server is not None:
+            header += f"（{_SERVER_LABEL[server]}）"
+        parts: list[str] = [header]
+        for gid, gdata in targets:
+            parts.append(f"\n【{gdata.name} ({gid})】")
+            if not is_codes_only:
+                parts.append("• 版本维护：")
+                parts.extend(_format_maint_lines(gdata.maintenance, server=server))
+                parts.append("• 有效兑换码：")
+            parts.extend(
+                _format_code_lines(
+                    gdata.codes,
+                    include_expired=False,
+                    server=server,
+                    limit=plain_max_codes,
+                )
+            )
+        time_label = "更新时间" if is_codes_only else "数据生成时间"
+        parts.append(f"\n{time_label}：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+        return "\n".join(parts)
+
+    total_active = count_active_codes(data, game_id, server=server)
+    parts = [
+        "🎁 游戏前瞻/活动兑换码"
+        if is_codes_only
+        else _format_overview_header(source_tag, server=server)
+    ]
+    if is_codes_only and server is not None:
+        parts[0] += f"（{_SERVER_LABEL[server]}）"
+
+    for gid, gdata in targets:
+        active = _filter_codes(gdata.codes, include_expired=False, server=server)
+        parts.append(f"\n【{gdata.name} ({gid})】")
+        if not is_codes_only:
+            parts.append("• 版本维护：")
+            parts.extend(_format_maint_lines(gdata.maintenance, server=server))
+        preview_cnt = min(preview_limit, len(active))
+        parts.append(f"• 有效兑换码：共 {len(active)} 个（前 {preview_cnt} 条预览）")
+        if active:
+            for c in active[:preview_limit]:
+                srv_meta = _code_server_meta(c)
+                reward = c.rewards or "详见公告"
+                exp = _fmt_dt(c.expire_at)
+                parts.append(f"  - {c.code}（{srv_meta}） | 奖励：{reward} | 过期：{exp}")
+            if len(active) > preview_limit:
+                parts.append(f"  ... 其余 {len(active) - preview_limit} 个已收进合并转发卡片。")
+        else:
+            parts.extend(_format_code_lines(gdata.codes, include_expired=False, server=server))
+
+    parts.append(
+        f"\n【系统提示】全部 {total_active} 个有效兑换码已通过合并转发卡片直接发送至当前会话；"
+        "请仅结合以上维护状态与要点简短回复用户，切勿逐条复述兑换码或询问是否需要完整列表。"
+    )
+    parts.append(f"数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 

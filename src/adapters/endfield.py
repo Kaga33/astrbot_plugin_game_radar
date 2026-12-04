@@ -86,6 +86,7 @@ class EndfieldAdapter(BaseGameAdapter):
     aliases = ("终末地", "endfield", "zmd")
     supported_servers = ("cn", "global")
     icon_filename = "endfield.png"
+    authoritative_code_sources = (EF_POCKETTACTICS_CODES_URL,)
 
     def __init__(
         self,
