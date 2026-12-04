@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-04 17:23:39 +0800`（东八区）
+> 最后更新：`2026-12-05 03:31:33 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -95,74 +95,20 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `2026EATBETTER` | 国际服 (global) | Advanced Recruit Voucher x2 Growth Set: 24H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026HAPPYNEWYEAR` | 国际服 (global) | Advanced Recruit Voucher x2 New Year rewards | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026KEEPTACTICAL` | 国际服 (global) | Advanced Recruit Voucher x2 Burst Manual Box x2 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026LETSDANCE` | 国际服 (global) | Advanced Recruit Voucher x2 Skill Manual Box x2 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026WORKHARDER` | 国际服 (global) | Advanced Recruit Voucher x2 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2YEARSANDCOUNTING` | 国际服 (global) | ten recruit vouchers | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `30MONTHSTOGETHER` | 国际服 (global) | Growth Set x6 Recruit Voucher x10 Ultra Boost Module x10 Skill Manual Box x5 Profile Custom Pack x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `3ANDHALFWITHCOMMANDER` | 国际服 (global) | ten recruit vouchers | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `3YEARSWITHCOMMANDER` | 国际服 (global) | Gems x900 Advanced Recruit Voucher x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `3YEARSWITHNIKKE` | 国际服 (global) | Recruit Voucher x10 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `BECOMMANDERNOW` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `BUBBLEPARADISEYO` | 国际服 (global) | ten recruit vouchers | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `CATCHMEIFYOUCAN717` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `CHEERFORANIS` | 国际服 (global) | 300 gems, 50 code manual selection boxes, and two synchro expansions | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `COMMANDERLOVETRIAL` | 国际服 (global) | 20 ultra boost modules, 20 code manual selection boxes, one skill manual selection box, one burst manual box, and one da | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `COMMANDERS` | 国际服 (global) | 50 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `DEARRAPICARRYON` | 国际服 (global) | free rewards | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `DUAKOMALIMATAHUNNIKKE` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `DWAVECOMING` | 国际服 (global) | 300 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `EEEEEEEEENTERTAINMENT` | 国际服 (global) | five recruit vouchers, two synchro expansions, and 60 code selection boxes | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `ENCOUNTERONCEMORE` | 国际服 (global) | five recruit vouchers and 3.5th anniversary cake | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `EVATADAN` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `FORYOURSUPPORT` | 国际服 (global) | 50 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `FURANLILITHVOL9WZLY` | 国际服 (global) | 300 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `IAMNAYUTA` | 国际服 (global) | five recruit vouchers | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `KANAESATORUVOL10BQID` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `MUNTINGSIRENA` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NAKAMANIAITAI` | 国际服 (global) | 150 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKE1104` | 国际服 (global) | Credit 2H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKE2023` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKE2NDANNIVKRKOL` | 国际服 (global) | 600 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKE777` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKECHRISTMASPARTY` | 国际服 (global) | Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKECONCERT2025` | 国际服 (global) | Gems x300 Special title | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKEFOR2023` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKEFOR2024` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKEFORYOU` | 国际服 (global) | credit 2h | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKEMYSGTWOHALFANNI` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKEONSATELLITE` | 国际服 (global) | one recruit voucher and anniversary cake | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKEORIGIN` | 国际服 (global) | one recruit voucher | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKEPC` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `NIKKESTELLARBLADE` | 国际服 (global) | Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKEUNDERSEA` | 国际服 (global) | five recruit vouchers | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `ONLYMISSILISCANDO` | 国际服 (global) | ten recruit vouchers | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `PROTECTARKSTAR` | 国际服 (global) | 600 gems, 50 ultra boost modules, five darling for a day, and one 12-hour growth set | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `PUNYQUEEN` | 国际服 (global) | Advanced Recruit Voucher x10 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `RAPIKANHATI1446H` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `RUBIANAVOL9SNWR` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `SALAMINSALAMIN` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `SB06NK12EVETH` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `STELLARNIKKEMYSG` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `STOPN0924` | 国际服 (global) | 300 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `TACTICALBUBBLE` | 国际服 (global) | 600 gems and other rewards | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `THAINIKKEDAY11MAY` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `THANKYOU` | 国际服 (global) | 50 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `THXFOR960000` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `THXFOR970000` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `THXFOR990000` | 国际服 (global) | Growth Box: 1H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `THXMISSILIS` | 国际服 (global) | 300 gems and other rewards | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `TRINAYKOTALAGA` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `TWOANDAHALFYEARS` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `ULANGTAHUNNIKKE2ID` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `V04Z18KFG` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `W04Z17JII` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `WAVETOYOU2026` | 国际服 (global) | ten advanced recruit vouchers, one 24-hour growth set, three darling for a day tickets, and 50 ultra boost modules | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `WECAUGHTTHEGHOST` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `X04Z1AJBM` | 国际服 (global) | 100 gems | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
-| `YROMEM` | 国际服 (global) | free rewards | 未公布 | [PocketTactics NIKKE Codes](https://www.pockettactics.com/nikke/codes) |
+| `2026EATBETTER` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Growth Set: 24H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `2026HAPPYNEWYEAR` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 New Year rewards | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `2026KEEPTACTICAL` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Burst Manual Box x2 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `2026LETSDANCE` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Skill Manual Box x2 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `2026WORKHARDER` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `30MONTHSTOGETHER` | 国际服 (global) [往期] | Growth Set x6 Recruit Voucher x10 Ultra Boost Module x10 Skill Manual Box x5 Profile Custom Pack x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `3YEARSWITHCOMMANDER` | 国际服 (global) [往期] | Gems x900 Advanced Recruit Voucher x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `3YEARSWITHNIKKE` | 国际服 (global) [往期] | Recruit Voucher x10 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `NIKKE1104` | 国际服 (global) [常驻] | Credit 2H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `NIKKECHRISTMASPARTY` | 国际服 (global) [往期] | Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `NIKKECONCERT2025` | 国际服 (global) [往期] | Gems x300 Special title | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `NIKKESTELLARBLADE` | 国际服 (global) [往期] | Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `PUNYQUEEN` | 国际服 (global) [往期] | Advanced Recruit Voucher x10 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+| `THXFOR990000` | 国际服 (global) [往期] | Growth Box: 1H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
 
 ### 战双帕弥什 (`pgr`)
 

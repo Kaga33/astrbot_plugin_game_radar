@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04T17:23:39+08:00",
+  "generated_at": "2026-12-05T03:31:33+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -280,70 +280,224 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "往期"
+          ],
           "rewards": "Advanced Recruit Voucher x2 Growth Set: 24H x1",
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "2026HAPPYNEWYEAR",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "往期"
+          ],
           "rewards": "Advanced Recruit Voucher x2 New Year rewards",
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "2026KEEPTACTICAL",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "往期"
+          ],
           "rewards": "Advanced Recruit Voucher x2 Burst Manual Box x2",
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "2026LETSDANCE",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "往期"
+          ],
           "rewards": "Advanced Recruit Voucher x2 Skill Manual Box x2",
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "2026WORKHARDER",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "往期"
+          ],
           "rewards": "Advanced Recruit Voucher x2 Ultra Boost Module x50",
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "30MONTHSTOGETHER",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Growth Set x6 Recruit Voucher x10 Ultra Boost Module x10 Skill Manual Box x5 Profile Custom Pack x50",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "3YEARSWITHCOMMANDER",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Gems x900 Advanced Recruit Voucher x1",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "3YEARSWITHNIKKE",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Recruit Voucher x10",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "NIKKE1104",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "常驻"
+          ],
+          "rewards": "Credit 2H x1",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "NIKKECHRISTMASPARTY",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "NIKKECONCERT2025",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Gems x300 Special title",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "NIKKESTELLARBLADE",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "PUNYQUEEN",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Advanced Recruit Voucher x10",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "THXFOR990000",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Growth Box: 1H x1",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "2YEARSANDCOUNTING",
@@ -355,23 +509,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "30MONTHSTOGETHER",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Growth Set x6 Recruit Voucher x10 Ultra Boost Module x10 Skill Manual Box x5 Profile Custom Pack x50",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "3ANDHALFWITHCOMMANDER",
@@ -383,37 +523,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "3YEARSWITHCOMMANDER",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Gems x900 Advanced Recruit Voucher x1",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "3YEARSWITHNIKKE",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Recruit Voucher x10",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "BECOMMANDERNOW",
@@ -425,9 +537,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "BUBBLEPARADISEYO",
@@ -439,9 +551,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "CATCHMEIFYOUCAN717",
@@ -453,9 +565,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "CHEERFORANIS",
@@ -467,9 +579,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "COMMANDERLOVETRIAL",
@@ -481,9 +593,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "COMMANDERS",
@@ -495,9 +607,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "DEARRAPICARRYON",
@@ -509,9 +621,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "DUAKOMALIMATAHUNNIKKE",
@@ -523,9 +635,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "DWAVECOMING",
@@ -537,9 +649,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "EEEEEEEEENTERTAINMENT",
@@ -551,9 +663,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "ENCOUNTERONCEMORE",
@@ -565,9 +677,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "EVATADAN",
@@ -579,9 +691,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "FORYOURSUPPORT",
@@ -593,9 +705,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "FURANLILITHVOL9WZLY",
@@ -607,9 +719,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "IAMNAYUTA",
@@ -621,9 +733,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "KANAESATORUVOL10BQID",
@@ -635,9 +747,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "MUNTINGSIRENA",
@@ -649,9 +761,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NAKAMANIAITAI",
@@ -663,23 +775,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "NIKKE1104",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Credit 2H x1",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKE2023",
@@ -691,9 +789,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKE2NDANNIVKRKOL",
@@ -705,9 +803,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKE777",
@@ -719,37 +817,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "NIKKECHRISTMASPARTY",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "NIKKECONCERT2025",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Gems x300 Special title",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEFOR2023",
@@ -761,9 +831,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEFOR2024",
@@ -775,9 +845,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEFORYOU",
@@ -789,9 +859,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEMYSGTWOHALFANNI",
@@ -803,9 +873,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEONSATELLITE",
@@ -817,9 +887,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEORIGIN",
@@ -831,9 +901,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEPC",
@@ -845,23 +915,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "NIKKESTELLARBLADE",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "NIKKEUNDERSEA",
@@ -873,9 +929,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "ONLYMISSILISCANDO",
@@ -887,9 +943,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "PROTECTARKSTAR",
@@ -901,23 +957,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "PUNYQUEEN",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Advanced Recruit Voucher x10",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "RAPIKANHATI1446H",
@@ -929,9 +971,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "RUBIANAVOL9SNWR",
@@ -943,9 +985,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "SALAMINSALAMIN",
@@ -957,9 +999,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "SB06NK12EVETH",
@@ -971,9 +1013,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "STELLARNIKKEMYSG",
@@ -985,9 +1027,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "STOPN0924",
@@ -999,9 +1041,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "TACTICALBUBBLE",
@@ -1013,9 +1055,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "THAINIKKEDAY11MAY",
@@ -1027,9 +1069,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "THANKYOU",
@@ -1041,9 +1083,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "THXFOR960000",
@@ -1055,9 +1097,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "THXFOR970000",
@@ -1069,23 +1111,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "code": "THXFOR990000",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Growth Box: 1H x1",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "THXMISSILIS",
@@ -1097,9 +1125,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "TRINAYKOTALAGA",
@@ -1111,9 +1139,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "TWOANDAHALFYEARS",
@@ -1125,9 +1153,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "ULANGTAHUNNIKKE2ID",
@@ -1139,9 +1167,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "V04Z18KFG",
@@ -1153,9 +1181,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "W04Z17JII",
@@ -1167,9 +1195,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "WAVETOYOU2026",
@@ -1181,9 +1209,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "WECAUGHTTHEGHOST",
@@ -1195,9 +1223,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "X04Z1AJBM",
@@ -1209,9 +1237,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
           "code": "YROMEM",
@@ -1223,9 +1251,9 @@
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T03:31:33+08:00"
         }
       ],
       "maintenance": [
