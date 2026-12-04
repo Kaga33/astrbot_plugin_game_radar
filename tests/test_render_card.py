@@ -165,9 +165,36 @@ def test_build_help_card_html_and_escaping(tmp_path: Path) -> None:
     assert "维护中" in html_doc
     assert "未知" in html_doc
     assert "1 码" in html_doc
+    assert "数据更新时间：" in html_doc
     assert "本地缓存(实时状态)" in html_doc
+    assert 'class="badge-label"' in html_doc
+    assert "M2.0 5.6L4.6 8.2L10.0 2.8" in html_doc
     assert '<meta name="viewport" content="width=860, initial-scale=1">' in html_doc
     assert "max-width: 860px;" in html_doc
+
+    # When checked_at differs from generated_at, footer shows both sync & content change times
+    synced_doc = build_help_card_html(
+        adapters=[_DummyAdapterA],
+        version="0.2.5",
+        radar_data=sample_data,
+        data_source="cache",
+        checked_at=now + timedelta(hours=5),
+        theme="dark",
+    )
+    assert "最近同步：" in synced_doc
+    assert "内容变更：" in synced_doc
+
+    # When checked_at equals generated_at, footer keeps 数据更新时间：
+    equal_sync_doc = build_help_card_html(
+        adapters=[_DummyAdapterA],
+        version="0.2.5",
+        radar_data=sample_data,
+        data_source="cache",
+        checked_at=now,
+        theme="dark",
+    )
+    assert "数据更新时间：" in equal_sync_doc
+    assert "最近同步：" not in equal_sync_doc
 
     # Light theme & no data fallback
     light_doc = build_help_card_html(

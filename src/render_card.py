@@ -84,7 +84,7 @@ _FALLBACK_LOGO_SVG = (
 _CHECK_ICON_SVG = (
     '<svg class="sub-check-icon" viewBox="0 0 12 12" width="10" height="10" '
     'fill="none" aria-hidden="true">'
-    '<path d="M2.2 6.3L4.8 8.9L9.8 3.3" stroke="currentColor" stroke-width="1.8" '
+    '<path d="M2.0 5.6L4.6 8.2L10.0 2.8" stroke="currentColor" stroke-width="1.8" '
     'stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )
@@ -356,12 +356,28 @@ def _derive_game_status(
     )
 
 
-def _format_data_meta(radar_data: Any | None, data_source: str) -> str:
+def _format_data_meta(
+    radar_data: Any | None,
+    data_source: str,
+    checked_at: datetime | None = None,
+) -> str:
     if radar_data is None:
         return "实时状态暂未同步（拉取失败），游戏状态标记为未知"
     gen_dt = _parse_optional_dt(_get_field(radar_data, "generated_at", None))
-    time_text = gen_dt.strftime("%Y-%m-%d %H:%M (+08:00)") if gen_dt else "时间未知"
     src_label = _SOURCE_LABELS.get(data_source.strip().lower(), data_source.strip() or "缓存")
+    if checked_at is not None and gen_dt is not None:
+        checked_dt = checked_at.astimezone(CN_TZ) if checked_at.tzinfo else checked_at.replace(
+            tzinfo=CN_TZ
+        )
+        checked_str = checked_dt.strftime("%Y-%m-%d %H:%M")
+        if checked_str != gen_dt.strftime("%Y-%m-%d %H:%M"):
+            gen_short = (
+                gen_dt.strftime("%H:%M")
+                if checked_dt.date() == gen_dt.date()
+                else gen_dt.strftime("%m-%d %H:%M")
+            )
+            return f"最近同步：{checked_str} · 内容变更：{gen_short} (+08:00) · 来源：{src_label}"
+    time_text = gen_dt.strftime("%Y-%m-%d %H:%M (+08:00)") if gen_dt else "时间未知"
     return f"数据更新时间：{time_text} · 来源：{src_label}"
 
 
@@ -399,7 +415,7 @@ def _render_status_badge(status: str) -> str:
     return (
         f'<span class="status-badge status-{safe_status}">'
         '<span class="status-dot"></span>'
-        f"<span>{html.escape(label, quote=True)}</span>"
+        f'<span class="badge-label">{html.escape(label, quote=True)}</span>'
         "</span>"
     )
 
@@ -439,7 +455,7 @@ def _render_game_card_html(
         server_pills.append(
             f'<span class="{" ".join(cls_parts)}">'
             f'<span class="srv-dot status-{srv_status}"></span>'
-            f"<span>{html.escape(label, quote=True)}</span>"
+            f'<span class="badge-label">{html.escape(label, quote=True)}</span>'
             f"{check_html}"
             "</span>"
         )
@@ -447,7 +463,9 @@ def _render_game_card_html(
     code_badge_html = ""
     if snapshot.total_active_codes > 0:
         code_badge_html = (
-            f'<span class="code-badge">{snapshot.total_active_codes} 码</span>'
+            '<span class="code-badge">'
+            f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
+            "</span>"
         )
 
     card_cls = "game-card is-subscribed" if is_game_subbed else "game-card"
@@ -631,7 +649,7 @@ def _build_shared_card_css() -> str:
     font-family: var(--font-sans);
     background: transparent;
     color: var(--text-primary);
-    padding: 22px;
+    padding: 18px;
     width: 100%;
     max-width: 860px;
     margin: 0 auto;
@@ -642,7 +660,7 @@ def _build_shared_card_css() -> str:
     background: var(--shell-bg);
     border: 1.5px solid var(--shell-border);
     border-radius: 24px;
-    padding: 22px;
+    padding: 18px;
     box-shadow: var(--shell-shadow);
   }
   .header {
@@ -844,7 +862,7 @@ def _build_shared_card_css() -> str:
     align-items: center;
     justify-content: center;
     gap: 4px;
-    height: 19px;
+    height: 20px;
     padding: 0 7px;
     border-radius: 999px;
     font-size: 10px;
@@ -852,6 +870,11 @@ def _build_shared_card_css() -> str:
     line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;
+  }
+  .badge-label {
+    display: inline-block;
+    line-height: 1;
+    transform: translateY(0.5px);
   }
   .status-dot,
   .srv-dot {
@@ -909,8 +932,8 @@ def _build_shared_card_css() -> str:
     align-items: center;
     justify-content: center;
     gap: 3px;
-    height: 19px;
-    padding: 0 6px;
+    height: 20px;
+    padding: 0 5.5px;
     border-radius: 999px;
     font-size: 9.5px;
     font-weight: 700;
@@ -943,8 +966,8 @@ def _build_shared_card_css() -> str:
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 19px;
-    padding: 0 6px;
+    height: 20px;
+    padding: 0 5.5px;
     border-radius: 999px;
     font-size: 9.5px;
     font-weight: 700;
@@ -1006,7 +1029,7 @@ def _build_shared_card_css() -> str:
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    padding: 3px 8px;
+    padding: 4px 8px 3px;
     font-family: var(--font-mono);
     font-size: 11.5px;
     font-weight: 700;
@@ -1172,6 +1195,7 @@ def build_help_card_html(
     *,
     radar_data: Any | None = None,
     data_source: str = "",
+    checked_at: datetime | None = None,
     subscriptions: Mapping[str, Sequence[str]] | None = None,
     enable_push: bool | None = None,
     theme: str | None = None,
@@ -1197,9 +1221,17 @@ def build_help_card_html(
             )
             sub_label = f"已订阅 {sub_count} 款{push_suffix}"
             escaped_sub_label = html.escape(sub_label, quote=True)
-            sub_pill_html = f'<span class="pill pill-sub">{escaped_sub_label}</span>'
+            sub_pill_html = (
+                '<span class="pill pill-sub">'
+                f'<span class="badge-label">{escaped_sub_label}</span>'
+                "</span>"
+            )
         else:
-            sub_pill_html = '<span class="pill pill-off">本会话暂未订阅</span>'
+            sub_pill_html = (
+                '<span class="pill pill-off">'
+                '<span class="badge-label">本会话暂未订阅</span>'
+                "</span>"
+            )
 
     if adapter_list:
         games_grid_html = "".join(
@@ -1219,7 +1251,10 @@ def build_help_card_html(
         if subscriptions is not None and any(sub_map.get(a.game_id) for a in adapter_list)
         else ""
     )
-    data_meta_line = html.escape(_format_data_meta(radar_data, data_source), quote=True)
+    data_meta_line = html.escape(
+        _format_data_meta(radar_data, data_source, checked_at=checked_at),
+        quote=True,
+    )
     shared_css = _build_shared_card_css()
 
     return f"""<!DOCTYPE html>
@@ -1244,8 +1279,10 @@ def build_help_card_html(
       </div>
       <div class="header-pills">
         <div class="header-pills-row">
-          <span class="pill pill-version">{version_badge}</span>
-          <span class="pill pill-count">{game_count_label}</span>
+          <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+          <span class="pill pill-count">
+            <span class="badge-label">{game_count_label}</span>
+          </span>
         </div>
         {sub_pill_html}
       </div>
@@ -1350,6 +1387,7 @@ def build_subs_card_html(
     *,
     radar_data: Any | None = None,
     data_source: str = "",
+    checked_at: datetime | None = None,
     enable_push: bool = False,
     push_interval_minutes: int = 30,
     adapters: Sequence[type[BaseGameAdapter]] | None = None,
@@ -1398,9 +1436,15 @@ def build_subs_card_html(
             safe_gid = html.escape(gid, quote=True)
             overall_badge = _render_status_badge(snapshot.overall)
             total_codes_badge = (
-                f'<span class="code-badge">{snapshot.total_active_codes} 个有效码</span>'
+                '<span class="code-badge">'
+                f'<span class="badge-label">{snapshot.total_active_codes} 个有效码</span>'
+                "</span>"
                 if snapshot.total_active_codes > 0
-                else '<span class="pill pill-off">暂无有效码</span>'
+                else (
+                    '<span class="pill pill-off">'
+                    '<span class="badge-label">暂无有效码</span>'
+                    "</span>"
+                )
             )
 
             srv_rows: list[str] = []
@@ -1424,7 +1468,7 @@ def build_subs_card_html(
                     '<div class="sub-srv-left">'
                     f'<span class="{srv_cls}">'
                     f'<span class="srv-dot status-{srv_info.status}"></span>'
-                    f"<span>{html.escape(srv_label, quote=True)}</span>"
+                    f'<span class="badge-label">{html.escape(srv_label, quote=True)}</span>'
                     "</span>"
                     f"{_render_status_badge(srv_info.status)}"
                     f'<span class="sub-srv-detail">{detail_text}</span>'
@@ -1466,7 +1510,10 @@ def build_subs_card_html(
             "</div>"
         )
 
-    data_meta_line = html.escape(_format_data_meta(radar_data, data_source), quote=True)
+    data_meta_line = html.escape(
+        _format_data_meta(radar_data, data_source, checked_at=checked_at),
+        quote=True,
+    )
     shared_css = _build_shared_card_css()
 
     return f"""<!DOCTYPE html>
@@ -1489,10 +1536,14 @@ def build_subs_card_html(
       </div>
       <div class="header-pills">
         <div class="header-pills-row">
-          <span class="pill pill-version">{version_badge}</span>
-          <span class="{push_badge_cls}">{push_badge_text}</span>
+          <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+          <span class="{push_badge_cls}">
+            <span class="badge-label">{push_badge_text}</span>
+          </span>
         </div>
-        <span class="pill pill-count">共订阅 {sub_count} 款游戏</span>
+        <span class="pill pill-count">
+          <span class="badge-label">共订阅 {sub_count} 款游戏</span>
+        </span>
       </div>
     </header>
 

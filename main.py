@@ -633,10 +633,12 @@ class GameRadarPlugin(Star):
             return
 
         radar_data, data_source = await self._fetch_card_data()
+        checked_at = self.service.get_last_checked_at()
         html_str = build_subs_card_html(
             subs,
             radar_data=radar_data,
             data_source=data_source,
+            checked_at=checked_at,
             enable_push=self.enable_push,
             push_interval_minutes=self.push_interval_minutes,
             theme=theme,
@@ -674,10 +676,12 @@ class GameRadarPlugin(Star):
             return
 
         radar_data, data_source = await self._fetch_card_data()
+        checked_at = self.service.get_last_checked_at()
         subs = self.subscriptions.get_subscription_details(event.unified_msg_origin)
         html_str = build_help_card_html(
             radar_data=radar_data,
             data_source=data_source,
+            checked_at=checked_at,
             subscriptions=subs,
             enable_push=self.enable_push,
             theme=theme,

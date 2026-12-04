@@ -417,16 +417,22 @@ class RadarService:
             logger.warning("读取本地人工兜底文件失败，已忽略：%s", exc)
             return ManualOverride()
 
+    def get_last_checked_at(self) -> datetime | None:
+        """Return timestamp of the latest successful sync (memory or local cache mtime)."""
+        if self._memory_fetched_at is not None:
+            return self._memory_fetched_at
+        if self.cache_path.exists():
+            try:
+                mtime = self.cache_path.stat().st_mtime
+                return datetime.fromtimestamp(mtime, tz=CN_TZ).replace(microsecond=0)
+            except OSError:
+                return None
+        return None
+
     def _is_cache_fresh(self, now: datetime) -> bool:
         if self.cache_ttl <= timedelta(0):
             return False
-        fetched_at = self._memory_fetched_at
-        if fetched_at is None and self.cache_path.exists():
-            try:
-                mtime = self.cache_path.stat().st_mtime
-                fetched_at = datetime.fromtimestamp(mtime, tz=CN_TZ)
-            except OSError:
-                return False
+        fetched_at = self.get_last_checked_at()
         if fetched_at is None:
             return False
         return (now - fetched_at) < self.cache_ttl
