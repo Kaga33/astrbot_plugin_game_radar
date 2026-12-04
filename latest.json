@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-05T03:31:33+08:00",
+  "generated_at": "2026-12-05T04:03:52+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -261,14 +261,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-05T04:03:52+08:00"
         }
       ]
     },
