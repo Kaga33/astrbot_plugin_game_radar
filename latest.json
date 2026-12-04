@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-03T22:07:29+08:00",
+  "generated_at": "2026-12-04T17:23:39+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -51,6 +51,19 @@
       "name": "蔚蓝档案",
       "codes": [],
       "maintenance": [
+        {
+          "game_id": "blue_archive",
+          "server": "global",
+          "version": null,
+          "title": "12/8(Tue) Maintenance Notice",
+          "start_time": "2026-12-08T10:00:00+08:00",
+          "end_time": "2026-12-08T15:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "Pyroxene x600",
+          "status": "upcoming",
+          "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911",
+          "updated_at": "2026-12-04T17:23:39+08:00"
+        },
         {
           "game_id": "blue_archive",
           "server": "cn",
