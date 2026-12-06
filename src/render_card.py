@@ -413,8 +413,8 @@ def _render_status_badge(status: str) -> str:
     label = _STATUS_LABELS.get(status, "未知")
     safe_status = status if status in _STATUS_LABELS else "unknown"
     return (
-        f'<span class="status-badge status-{safe_status}">'
-        '<span class="status-dot"></span>'
+        f'<span class="sw-badge status-{safe_status}">'
+        f'<span class="sw-dot status-{safe_status}"></span>'
         f'<span class="badge-label">{html.escape(label, quote=True)}</span>'
         "</span>"
     )
@@ -448,43 +448,55 @@ def _render_game_card_html(
         srv_info = snapshot.servers.get(srv)
         srv_status = srv_info.status if srv_info else "unknown"
         is_srv_subbed = srv in sub_set
-        cls_parts = ["srv-pill", f"srv-{srv if srv in {'cn', 'global'} else 'other'}"]
+        cls_parts = ["sw-srv", f"srv-{srv if srv in {'cn', 'global'} else 'other'}"]
         if is_srv_subbed:
             cls_parts.append("is-subbed")
         check_html = _CHECK_ICON_SVG if is_srv_subbed else ""
         server_pills.append(
             f'<span class="{" ".join(cls_parts)}">'
-            f'<span class="srv-dot status-{srv_status}"></span>'
+            f'<span class="sw-dot status-{srv_status}"></span>'
             f'<span class="badge-label">{html.escape(label, quote=True)}</span>'
             f"{check_html}"
             "</span>"
         )
 
-    code_badge_html = ""
     if snapshot.total_active_codes > 0:
         code_badge_html = (
-            '<span class="code-badge">'
+            '<span class="code-badge has">'
             f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
             "</span>"
         )
+    else:
+        code_badge_html = (
+            '<span class="code-badge none"><span class="badge-label">暂无</span></span>'
+        )
 
-    card_cls = "game-card is-subscribed" if is_game_subbed else "game-card"
+    sub_tag_html = (
+        '<span class="sw-sub-pill"><span class="badge-label">已订阅</span></span>'
+        if is_game_subbed
+        else ""
+    )
+    safe_overall = snapshot.overall if snapshot.overall in _STATUS_LABELS else "unknown"
+    row_cls = f"sw-row status-{safe_overall}" + (" is-subscribed" if is_game_subbed else "")
     status_badge_html = _render_status_badge(snapshot.overall)
 
     return (
-        f'<div class="{card_cls}">'
-        f'<img class="game-icon" src="{icon_uri}" alt="{safe_name}" width="44" height="44">'
-        '<div class="game-meta">'
-        '<div class="game-top-row">'
-        f'<div class="game-name">{safe_name}</div>'
-        f"{status_badge_html}"
+        f'<div class="{row_cls}">'
+        '<div class="sw-col-game">'
+        '<div class="sw-icon-box">'
+        f'<img class="sw-icon" src="{icon_uri}" alt="{safe_name}" width="42" height="42">'
         "</div>"
-        f'<div class="game-aliases">简称：{safe_aliases}</div>'
-        '<div class="game-bottom-row">'
-        f'<div class="game-servers">{"".join(server_pills)}</div>'
-        f"{code_badge_html}"
+        '<div class="sw-game-text">'
+        '<div class="sw-name-line">'
+        f'<span class="sw-name">{safe_name}</span>'
+        f"{sub_tag_html}"
+        "</div>"
+        f'<div class="sw-alias">简称：{safe_aliases}</div>'
         "</div>"
         "</div>"
+        f'<div class="sw-col-srvs">{"".join(server_pills)}</div>'
+        f'<div class="sw-col-codes">{code_badge_html}</div>'
+        f'<div class="sw-col-state">{status_badge_html}</div>'
         "</div>"
     )
 
@@ -507,207 +519,142 @@ def _build_shared_card_css() -> str:
     --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", "Microsoft YaHei UI",
       "PingFang SC", monospace;
   }
-  html.theme-dark {
-    --page-bg: linear-gradient(145deg, #090E1A 0%, #0F172A 52%, #15182B 100%);
-    --shell-bg: radial-gradient(circle at 92% 6%, rgba(99, 102, 241, 0.14), transparent 36%),
-      radial-gradient(circle at 8% 94%, rgba(6, 182, 212, 0.12), transparent 38%),
-      rgba(15, 23, 42, 0.86);
-    --shell-border: rgba(148, 163, 184, 0.22);
-    --shell-shadow: 0 18px 42px rgba(2, 6, 23, 0.60), 0 2px 10px rgba(15, 23, 42, 0.40);
-    --header-bg: linear-gradient(120deg, rgba(30, 41, 59, 0.90), rgba(22, 33, 54, 0.92));
-    --header-border: rgba(100, 116, 139, 0.30);
-    --panel-bg: rgba(30, 41, 59, 0.72);
-    --panel-border: rgba(148, 163, 184, 0.18);
-    --panel-shadow: 0 3px 10px rgba(2, 6, 23, 0.28);
-    --sub-card-bg: rgba(30, 58, 95, 0.42);
-    --sub-card-border: rgba(56, 189, 248, 0.55);
-    --sub-row-bg: rgba(15, 23, 42, 0.56);
-    --sub-row-border: rgba(148, 163, 184, 0.16);
-    --text-primary: #F1F5F9;
-    --text-secondary: #CBD5E1;
-    --text-muted: #94A3B8;
-    --divider: rgba(148, 163, 184, 0.20);
-    --pill-count-bg: rgba(124, 58, 237, 0.22);
-    --pill-count-text: #DDD6FE;
-    --pill-count-border: rgba(167, 139, 250, 0.38);
-    --pill-sub-bg: rgba(14, 165, 233, 0.20);
-    --pill-sub-text: #7DD3FC;
-    --pill-sub-border: rgba(56, 189, 248, 0.40);
-    --pill-off-bg: rgba(100, 116, 139, 0.22);
-    --pill-off-text: #CBD5E1;
-    --pill-off-border: rgba(148, 163, 184, 0.30);
-    --srv-cn-bg: rgba(59, 130, 246, 0.15);
-    --srv-cn-text: #93C5FD;
-    --srv-cn-border: rgba(96, 165, 250, 0.32);
-    --srv-gl-bg: rgba(6, 182, 212, 0.15);
-    --srv-gl-text: #67E8F9;
-    --srv-gl-border: rgba(34, 211, 238, 0.32);
-    --srv-sub-bg: rgba(14, 165, 233, 0.30);
-    --srv-sub-text: #E0F2FE;
-    --srv-sub-border: rgba(56, 189, 248, 0.65);
-    --code-badge-bg: rgba(245, 158, 11, 0.18);
-    --code-badge-text: #FCD34D;
-    --code-badge-border: rgba(251, 191, 36, 0.34);
-    --status-normal-bg: rgba(16, 185, 129, 0.16);
-    --status-normal-text: #6EE7B7;
-    --status-normal-border: rgba(52, 211, 153, 0.32);
-    --status-normal-dot: #34D399;
-    --status-upcoming-bg: rgba(245, 158, 11, 0.18);
-    --status-upcoming-text: #FCD34D;
-    --status-upcoming-border: rgba(251, 191, 36, 0.36);
-    --status-upcoming-dot: #FBBF24;
-    --status-ongoing-bg: rgba(244, 63, 94, 0.20);
-    --status-ongoing-text: #FDA4AF;
-    --status-ongoing-border: rgba(251, 113, 133, 0.42);
-    --status-ongoing-dot: #FB7185;
-    --status-unknown-bg: rgba(100, 116, 139, 0.20);
-    --status-unknown-text: #CBD5E1;
-    --status-unknown-border: rgba(148, 163, 184, 0.28);
-    --status-unknown-dot: #94A3B8;
-    --cmd-title-query: #60A5FA;
-    --cmd-title-sub: #C084FC;
-    --cmd-title-admin: #22D3EE;
-    --cmd-code-bg: rgba(30, 58, 138, 0.35);
-    --cmd-code-text: #93C5FD;
-    --cmd-code-border: rgba(96, 165, 250, 0.32);
-    --footer-bg: rgba(15, 23, 42, 0.72);
-    --footer-border: rgba(148, 163, 184, 0.20);
-    --repo-text: #60A5FA;
-  }
   html.theme-light {
-    --page-bg: linear-gradient(135deg, #EEF4FF 0%, #F4F8FF 48%, #F6F2FF 100%);
-    --shell-bg: radial-gradient(circle at 92% 8%, rgba(168, 85, 247, 0.08), transparent 36%),
-      radial-gradient(circle at 8% 92%, rgba(6, 182, 212, 0.09), transparent 38%),
-      rgba(255, 255, 255, 0.76);
-    --shell-border: rgba(147, 197, 253, 0.60);
-    --shell-shadow: 0 14px 36px rgba(59, 130, 246, 0.10), 0 2px 8px rgba(15, 23, 42, 0.04);
-    --header-bg: linear-gradient(120deg, rgba(255, 255, 255, 0.96), rgba(239, 246, 255, 0.92));
-    --header-border: rgba(147, 197, 253, 0.65);
-    --panel-bg: rgba(255, 255, 255, 0.90);
-    --panel-border: rgba(191, 219, 254, 0.88);
-    --panel-shadow: 0 2px 8px rgba(59, 130, 246, 0.05);
-    --sub-card-bg: rgba(239, 246, 255, 0.95);
-    --sub-card-border: rgba(59, 130, 246, 0.55);
-    --sub-row-bg: rgba(248, 250, 252, 0.92);
-    --sub-row-border: rgba(203, 213, 225, 0.75);
-    --text-primary: #0F172A;
-    --text-secondary: #334155;
-    --text-muted: #64748B;
-    --divider: rgba(147, 197, 253, 0.65);
-    --pill-count-bg: rgba(243, 232, 255, 0.95);
-    --pill-count-text: #7E22CE;
-    --pill-count-border: rgba(192, 132, 252, 0.48);
-    --pill-sub-bg: #E0F2FE;
-    --pill-sub-text: #0369A1;
-    --pill-sub-border: #7DD3FC;
-    --pill-off-bg: #F1F5F9;
-    --pill-off-text: #475569;
-    --pill-off-border: #CBD5E1;
-    --srv-cn-bg: #EFF6FF;
-    --srv-cn-text: #1D4ED8;
-    --srv-cn-border: #BFDBFE;
-    --srv-gl-bg: #ECFEFF;
-    --srv-gl-text: #0E7490;
-    --srv-gl-border: #A5F3FC;
-    --srv-sub-bg: #DBEAFE;
-    --srv-sub-text: #1E40AF;
-    --srv-sub-border: #60A5FA;
-    --code-badge-bg: #FEF3C7;
-    --code-badge-text: #B45309;
-    --code-badge-border: #FCD34D;
+    --bg: #FFFFFF;
+    --band: #F4F5F7;
+    --line: #E2E5EA;
+    --line-strong: #111827;
+    --ink: #0B0D11;
+    --ink-2: #374151;
+    --muted: #59616E;
+    --icon-border: #D1D5DB;
+    --icon-bg: #FFFFFF;
+    --row-sub-bg: #FAFCFF;
+    --row-ongoing-bg: #FFF8F8;
+    --row-upcoming-bg: #FFFDF5;
+    --pill-ver-bg: #0B0D11;
+    --pill-ver-text: #FFFFFF;
+    --pill-count-bg: #F4F5F7;
+    --pill-count-text: #0B0D11;
+    --pill-sub-bg: #EFF6FF;
+    --pill-sub-text: #1D4ED8;
+    --pill-off-bg: #F3F4F6;
+    --pill-off-text: #4B5563;
+    --sub-accent: #1D4ED8;
+    --code-accent: #B45309;
+    --cmd-code-bg: #FFFFFF;
+    --cmd-code-text: #0B0D11;
     --status-normal-bg: #ECFDF5;
     --status-normal-text: #047857;
-    --status-normal-border: #A7F3D0;
-    --status-normal-dot: #10B981;
+    --status-normal-dot: #047857;
     --status-upcoming-bg: #FFFBEB;
     --status-upcoming-text: #B45309;
-    --status-upcoming-border: #FDE68A;
-    --status-upcoming-dot: #F59E0B;
-    --status-ongoing-bg: #FFF1F2;
-    --status-ongoing-text: #BE123C;
-    --status-ongoing-border: #FECDD3;
-    --status-ongoing-dot: #F43F5E;
-    --status-unknown-bg: #F1F5F9;
-    --status-unknown-text: #475569;
-    --status-unknown-border: #CBD5E1;
-    --status-unknown-dot: #94A3B8;
-    --cmd-title-query: #2563EB;
-    --cmd-title-sub: #7C3AED;
-    --cmd-title-admin: #0891B2;
-    --cmd-code-bg: #EFF6FF;
-    --cmd-code-text: #1D4ED8;
-    --cmd-code-border: #DBEAFE;
-    --footer-bg: rgba(248, 250, 252, 0.90);
-    --footer-border: rgba(203, 213, 225, 0.80);
-    --repo-text: #2563EB;
+    --status-upcoming-dot: #B45309;
+    --status-ongoing-bg: #DC2626;
+    --status-ongoing-text: #FFFFFF;
+    --status-ongoing-dot: #DC2626;
+    --status-unknown-bg: #F3F4F6;
+    --status-unknown-text: #4B5563;
+    --status-unknown-dot: #6B7280;
+    --cmd-divider: #D5DAE2;
+  }
+  html.theme-dark {
+    --bg: #0D1014;
+    --band: #161B22;
+    --line: #262C36;
+    --line-strong: #E6EDF3;
+    --ink: #F3F4F6;
+    --ink-2: #D1D5DB;
+    --muted: #9CA3AF;
+    --icon-border: #434D5D;
+    --icon-bg: #1C232D;
+    --row-sub-bg: #111A28;
+    --row-ongoing-bg: #221318;
+    --row-upcoming-bg: #1E1A11;
+    --pill-ver-bg: #F3F4F6;
+    --pill-ver-text: #0D1014;
+    --pill-count-bg: #1E242E;
+    --pill-count-text: #E5E7EB;
+    --pill-sub-bg: rgba(59, 130, 246, 0.22);
+    --pill-sub-text: #93C5FD;
+    --pill-off-bg: #1E242E;
+    --pill-off-text: #9CA3AF;
+    --sub-accent: #60A5FA;
+    --code-accent: #FBBF24;
+    --cmd-code-bg: #0D1014;
+    --cmd-code-text: #F3F4F6;
+    --status-normal-bg: rgba(16, 185, 129, 0.16);
+    --status-normal-text: #34D399;
+    --status-normal-dot: #34D399;
+    --status-upcoming-bg: rgba(245, 158, 11, 0.18);
+    --status-upcoming-text: #FBBF24;
+    --status-upcoming-dot: #FBBF24;
+    --status-ongoing-bg: #E11D48;
+    --status-ongoing-text: #FFFFFF;
+    --status-ongoing-dot: #FB7185;
+    --status-unknown-bg: #1E242E;
+    --status-unknown-text: #9CA3AF;
+    --status-unknown-dot: #9CA3AF;
+    --cmd-divider: #2D3542;
   }
   html {
-    background: var(--page-bg);
+    background: var(--bg);
     min-height: 100%;
   }
   body {
-    font-family: var(--font-sans);
-    background: transparent;
-    color: var(--text-primary);
-    padding: 18px;
     width: 100%;
     max-width: 860px;
     margin: 0 auto;
+    padding: 24px 26px;
+    font-family: var(--font-sans);
+    background: transparent;
+    color: var(--ink);
     line-height: 1.45;
   }
-  .card-shell {
-    position: relative;
-    background: var(--shell-bg);
-    border: 1.5px solid var(--shell-border);
-    border-radius: 24px;
-    padding: 18px;
-    box-shadow: var(--shell-shadow);
-  }
-  .header {
+  .sw-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 15px 18px;
-    background: var(--header-bg);
-    border: 1px solid var(--header-border);
-    border-radius: 18px;
-    margin-bottom: 16px;
+    padding-bottom: 16px;
+    border-bottom: 2px solid var(--line-strong);
   }
-  .brand {
+  .sw-brand {
     display: flex;
     align-items: center;
     gap: 14px;
     min-width: 0;
   }
-  .brand-logo {
-    width: 56px;
-    height: 56px;
-    border-radius: 14px;
+  .sw-logo {
+    width: 54px;
+    height: 54px;
+    border-radius: 12px;
+    border: 1px solid var(--icon-border);
+    background: var(--icon-bg);
     flex-shrink: 0;
-    box-shadow: 0 6px 16px rgba(59, 130, 246, 0.22);
+    display: block;
   }
-  .brand-title {
-    font-size: 20px;
+  .sw-title {
+    font-size: 23px;
     font-weight: 800;
-    color: var(--text-primary);
-    letter-spacing: -0.2px;
-    line-height: 1.25;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
   }
-  .brand-sub {
+  .sw-sub {
     margin-top: 3px;
-    font-size: 12.5px;
-    color: var(--text-muted);
+    font-size: 13px;
+    color: var(--ink-2);
     line-height: 1.35;
   }
-  .header-pills {
+  .sw-header-right {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 6px;
     flex-shrink: 0;
   }
-  .header-pills-row {
+  .sw-top-badges {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -718,345 +665,344 @@ def _build_shared_card_css() -> str:
     justify-content: center;
     gap: 5px;
     height: 24px;
-    padding: 0 11px;
-    border-radius: 999px;
-    font-size: 11.5px;
+    padding: 0 10px;
+    border-radius: 4px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
   }
   .pill-version {
-    background: linear-gradient(90deg, #3B82F6, #06B6D4);
-    color: #FFFFFF;
-    box-shadow: 0 3px 10px rgba(59, 130, 246, 0.28);
+    background: var(--pill-ver-bg);
+    color: var(--pill-ver-text);
+    font-family: var(--font-mono);
   }
   .pill-count {
     background: var(--pill-count-bg);
     color: var(--pill-count-text);
-    border: 1px solid var(--pill-count-border);
   }
   .pill-sub {
     background: var(--pill-sub-bg);
     color: var(--pill-sub-text);
-    border: 1px solid var(--pill-sub-border);
   }
   .pill-off {
     background: var(--pill-off-bg);
     color: var(--pill-off-text);
-    border: 1px solid var(--pill-off-border);
-  }
-  .section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 0 2px 10px;
-  }
-  .section-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14.5px;
-    font-weight: 800;
-    color: var(--text-primary);
-    line-height: 1.2;
-  }
-  .section-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: linear-gradient(135deg, #3B82F6, #06B6D4);
-    flex-shrink: 0;
-  }
-  .section-hint {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 11.5px;
-    color: var(--text-muted);
-    line-height: 1.2;
-  }
-  .legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    line-height: 1;
-  }
-  .games-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-  .game-card {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 10px 10px;
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 14px;
-    box-shadow: var(--panel-shadow);
-  }
-  .game-card.is-subscribed {
-    background: var(--sub-card-bg);
-    border-color: var(--sub-card-border);
-  }
-  .game-icon {
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
-    flex-shrink: 0;
-    object-fit: cover;
-    display: block;
-    box-shadow: 0 2px 8px rgba(2, 6, 23, 0.25);
-  }
-  .game-meta {
-    min-width: 0;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .game-top-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    min-width: 0;
-  }
-  .game-name {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.25;
-    min-width: 0;
-  }
-  .game-aliases {
-    font-size: 10.5px;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.25;
-  }
-  .game-bottom-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
-    margin-top: 2px;
-  }
-  .game-servers {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: nowrap;
-    min-width: 0;
-  }
-  .status-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    height: 20px;
-    padding: 0 7px;
-    border-radius: 999px;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1;
-    white-space: nowrap;
-    flex-shrink: 0;
   }
   .badge-label {
     display: inline-block;
     line-height: 1;
-    transform: translateY(0.5px);
   }
-  .status-dot,
-  .srv-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    flex-shrink: 0;
+  .sw-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 0 8px;
   }
-  .status-normal {
-    background: var(--status-normal-bg);
-    color: var(--status-normal-text);
-    border: 1px solid var(--status-normal-border);
+  .sw-sec-title {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.2;
   }
-  .status-dot.status-normal,
-  .srv-dot.status-normal,
-  .status-normal .status-dot {
-    background: var(--status-normal-dot);
-    border: none;
-  }
-  .status-upcoming {
-    background: var(--status-upcoming-bg);
-    color: var(--status-upcoming-text);
-    border: 1px solid var(--status-upcoming-border);
-  }
-  .status-dot.status-upcoming,
-  .srv-dot.status-upcoming,
-  .status-upcoming .status-dot {
-    background: var(--status-upcoming-dot);
-    border: none;
-  }
-  .status-ongoing {
-    background: var(--status-ongoing-bg);
-    color: var(--status-ongoing-text);
-    border: 1px solid var(--status-ongoing-border);
-  }
-  .status-dot.status-ongoing,
-  .srv-dot.status-ongoing,
-  .status-ongoing .status-dot {
-    background: var(--status-ongoing-dot);
-    border: none;
-  }
-  .status-unknown {
-    background: var(--status-unknown-bg);
-    color: var(--status-unknown-text);
-    border: 1px solid var(--status-unknown-border);
-  }
-  .status-dot.status-unknown,
-  .srv-dot.status-unknown,
-  .status-unknown .status-dot {
-    background: var(--status-unknown-dot);
-    border: none;
-  }
-  .srv-pill {
+  .sw-legend {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 3px;
-    height: 20px;
-    padding: 0 5.5px;
-    border-radius: 999px;
-    font-size: 9.5px;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--ink-2);
+    line-height: 1.2;
+  }
+  .sw-lg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    line-height: 1;
+  }
+  .sw-lg-sub {
+    color: var(--sub-accent);
     font-weight: 700;
+  }
+  .sw-feed-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 184px 86px 102px;
+    gap: 12px;
+    padding: 7px 12px;
+    background: var(--band);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .sw-feed-head .right {
+    text-align: right;
+  }
+  .sw-feed {
+    border-bottom: 1.5px solid var(--line-strong);
+  }
+  .sw-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 184px 86px 102px;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    border-left: 4px solid transparent;
+  }
+  .sw-row:last-child {
+    border-bottom: none;
+  }
+  .sw-row.is-subscribed {
+    border-left-color: var(--sub-accent);
+    background: var(--row-sub-bg);
+  }
+  .sw-row.status-upcoming {
+    border-left-color: var(--status-upcoming-dot);
+    background: var(--row-upcoming-bg);
+  }
+  .sw-row.status-ongoing {
+    border-left-color: var(--status-ongoing-dot);
+    background: var(--row-ongoing-bg);
+  }
+  .sw-col-game {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .sw-icon-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 9px;
+    border: 1px solid var(--icon-border);
+    overflow: hidden;
+    background: var(--icon-bg);
+    flex-shrink: 0;
+  }
+  .sw-icon {
+    width: 42px;
+    height: 42px;
+    display: block;
+    object-fit: cover;
+  }
+  .sw-game-text {
+    min-width: 0;
+  }
+  .sw-name-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sw-name {
+    font-size: 15.5px;
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.25;
+  }
+  .sw-sub-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    background: var(--pill-sub-bg);
+    color: var(--pill-sub-text);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .sw-alias {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+  .sw-col-srvs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+    min-width: 0;
+  }
+  .sw-srv {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-2);
     line-height: 1;
     white-space: nowrap;
   }
-  .srv-cn {
-    background: var(--srv-cn-bg);
-    color: var(--srv-cn-text);
-    border: 1px solid var(--srv-cn-border);
-  }
-  .srv-global,
-  .srv-other {
-    background: var(--srv-gl-bg);
-    color: var(--srv-gl-text);
-    border: 1px solid var(--srv-gl-border);
-  }
-  .srv-pill.is-subbed {
-    background: var(--srv-sub-bg);
-    color: var(--srv-sub-text);
-    border-color: var(--srv-sub-border);
+  .sw-srv.is-subbed {
+    color: var(--sub-accent);
+    font-weight: 700;
   }
   .sub-check-icon {
     display: block;
-    width: 9px;
-    height: 9px;
+    width: 11px;
+    height: 11px;
+    color: var(--sub-accent);
     flex-shrink: 0;
+  }
+  .sw-col-codes {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
   }
   .code-badge {
     display: inline-flex;
     align-items: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .code-badge.has {
+    font-weight: 700;
+    color: var(--code-accent);
+  }
+  .code-badge.none {
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .sw-col-state {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .sw-badge {
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
-    height: 20px;
-    padding: 0 5.5px;
-    border-radius: 999px;
-    font-size: 9.5px;
+    gap: 5px;
+    min-width: 84px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 4px;
+    font-size: 12.5px;
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;
-    background: var(--code-badge-bg);
-    color: var(--code-badge-text);
-    border: 1px solid var(--code-badge-border);
   }
-  .cmd-grid {
+  .sw-badge.status-normal {
+    background: var(--status-normal-bg);
+    color: var(--status-normal-text);
+  }
+  .sw-badge.status-upcoming {
+    background: var(--status-upcoming-bg);
+    color: var(--status-upcoming-text);
+  }
+  .sw-badge.status-ongoing {
+    background: var(--status-ongoing-bg);
+    color: var(--status-ongoing-text);
+  }
+  .sw-badge.status-unknown {
+    background: var(--status-unknown-bg);
+    color: var(--status-unknown-text);
+  }
+  .sw-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .sw-dot.status-normal {
+    background: var(--status-normal-dot);
+  }
+  .sw-dot.status-upcoming {
+    background: var(--status-upcoming-dot);
+  }
+  .sw-dot.status-ongoing {
+    background: var(--status-ongoing-dot);
+  }
+  .sw-badge.status-ongoing .sw-dot {
+    background: #FFFFFF;
+  }
+  .sw-dot.status-unknown {
+    background: var(--status-unknown-dot);
+  }
+  .sw-cmd-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: 14px;
+    margin-top: 8px;
   }
-  .cmd-panel {
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 16px;
+  .sw-cmd-group {
+    background: var(--band);
     padding: 13px 15px;
-    box-shadow: var(--panel-shadow);
+    border-radius: 6px;
   }
-  .cmd-panel-wide {
+  .sw-cmd-wide {
     grid-column: 1 / -1;
   }
-  .cmd-panel-title {
-    font-size: 12.5px;
+  .sw-cmd-title {
+    font-size: 13.5px;
     font-weight: 800;
-    color: var(--cmd-title-query);
+    color: var(--ink);
     margin-bottom: 9px;
-    padding-bottom: 6px;
-    border-bottom: 1px dashed var(--divider);
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--cmd-divider);
     line-height: 1.2;
   }
-  .cmd-panel-title.sub {
-    color: var(--cmd-title-sub);
-  }
-  .cmd-panel-title.admin {
-    color: var(--cmd-title-admin);
-  }
-  .cmd-list {
+  .sw-cmd-items {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
-  .cmd-list-wide {
+  .sw-cmd-wide .sw-cmd-items {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
-  .cmd-item {
+  .sw-cmd-item {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 3px;
   }
   .cmd-code {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 4px 8px 3px;
+    display: inline-block;
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 12.5px;
     font-weight: 700;
-    line-height: 1.15;
     color: var(--cmd-code-text);
     background: var(--cmd-code-bg);
-    border: 1px solid var(--cmd-code-border);
-    border-radius: 7px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    line-height: 1.25;
   }
-  .cmd-desc {
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    padding-left: 2px;
+  .sw-cmd-desc {
+    font-size: 12px;
+    color: var(--ink-2);
     line-height: 1.4;
   }
-  .subs-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-bottom: 16px;
+  .subs-feed {
+    border-top: 1px solid var(--line);
+    border-bottom: 1.5px solid var(--line-strong);
   }
-  .sub-game-card {
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 16px;
-    padding: 13px 15px;
-    box-shadow: var(--panel-shadow);
+  .sub-game-block {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    border-left: 4px solid var(--sub-accent);
+    background: var(--bg);
+  }
+  .sub-game-block:last-child {
+    border-bottom: none;
+  }
+  .sub-game-block.status-upcoming {
+    border-left-color: var(--status-upcoming-dot);
+    background: var(--row-upcoming-bg);
+  }
+  .sub-game-block.status-ongoing {
+    border-left-color: var(--status-ongoing-dot);
+    background: var(--row-ongoing-bg);
   }
   .sub-game-head {
     display: flex;
@@ -1068,89 +1014,83 @@ def _build_shared_card_css() -> str:
   .sub-game-ident {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 12px;
     min-width: 0;
   }
   .sub-game-title-wrap {
     min-width: 0;
   }
   .sub-game-name {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
-    color: var(--text-primary);
+    color: var(--ink);
     line-height: 1.25;
   }
   .sub-game-id {
     font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-muted);
+    font-size: 12px;
+    color: var(--muted);
     margin-top: 2px;
+    line-height: 1.2;
   }
   .sub-game-badges {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
     flex-shrink: 0;
   }
   .sub-srv-list {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
   }
   .sub-srv-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: 76px 96px minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
     gap: 10px;
-    padding: 8px 10px;
-    background: var(--sub-row-bg);
-    border: 1px solid var(--sub-row-border);
-    border-radius: 11px;
-  }
-  .sub-srv-left {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    flex: 1;
+    padding: 8px 11px;
+    background: var(--band);
+    border-radius: 4px;
   }
   .sub-srv-detail {
-    font-size: 12px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.3;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    line-height: 1.4;
+    min-width: 0;
+    word-break: break-word;
   }
   .sub-srv-codes {
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--text-muted);
-    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    text-align: right;
     line-height: 1;
   }
   .sub-srv-codes.has-codes {
-    color: var(--code-badge-text);
+    font-weight: 700;
+    color: var(--code-accent);
   }
   .empty-state {
-    grid-column: 1 / -1;
     text-align: center;
-    padding: 24px 18px;
-    color: var(--text-secondary);
-    background: var(--panel-bg);
-    border: 1px dashed var(--divider);
-    border-radius: 16px;
+    padding: 26px 20px;
+    color: var(--ink-2);
+    background: var(--band);
+    border-top: 1px solid var(--line);
+    border-bottom: 1.5px solid var(--line-strong);
   }
   .empty-state-title {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
-    color: var(--text-primary);
+    color: var(--ink);
     margin-bottom: 6px;
   }
   .empty-state-desc {
-    font-size: 12.5px;
-    color: var(--text-muted);
-    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 14px;
   }
   .empty-state-cmds {
     display: flex;
@@ -1158,32 +1098,30 @@ def _build_shared_card_css() -> str:
     gap: 10px;
     flex-wrap: wrap;
   }
-  .footer {
+  .sw-footer {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px;
-    padding: 11px 16px;
-    background: var(--footer-bg);
-    border: 1px solid var(--footer-border);
-    border-radius: 13px;
-    font-size: 11.5px;
-    color: var(--text-muted);
+    font-size: 12px;
     line-height: 1.45;
   }
-  .footer-meta {
-    color: var(--text-secondary);
-    font-weight: 600;
-  }
-  .footer-llm {
-    color: var(--text-secondary);
-    margin-top: 2px;
-  }
-  .footer-repo {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--repo-text);
+  .sw-footer-meta {
     font-weight: 700;
+    color: var(--ink);
+  }
+  .sw-footer-llm {
+    margin-top: 2px;
+    color: var(--muted);
+  }
+  .sw-footer-repo {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
     flex-shrink: 0;
   }
 """
@@ -1234,7 +1172,7 @@ def build_help_card_html(
             )
 
     if adapter_list:
-        games_grid_html = "".join(
+        games_rows_html = "".join(
             _render_game_card_html(
                 adapter,
                 radar_data=radar_data,
@@ -1243,11 +1181,20 @@ def build_help_card_html(
             )
             for adapter in adapter_list
         )
+        games_section_body = (
+            '<div class="sw-feed-head">'
+            "<div>游戏与简称</div>"
+            "<div>分服状态</div>"
+            '<div class="right">有效兑换码</div>'
+            '<div class="right">当前总览</div>'
+            "</div>"
+            f'<div class="sw-feed">{games_rows_html}</div>'
+        )
     else:
-        games_grid_html = '<div class="empty-state">暂未注册游戏适配器</div>'
+        games_section_body = '<div class="empty-state">暂未注册游戏适配器</div>'
 
     sub_hint_html = (
-        '<span class="legend-item">蓝框与勾选=已订阅</span>'
+        '<span class="sw-lg-item sw-lg-sub">蓝条与勾选=已订阅</span>'
         if subscriptions is not None and any(sub_map.get(a.game_id) for a in adapter_list)
         else ""
     )
@@ -1266,117 +1213,113 @@ def build_help_card_html(
 <style>{shared_css}</style>
 </head>
 <body>
-  <div class="card-shell">
-    <header class="header">
-      <div class="brand">
-        <img class="brand-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="56" height="56">
-        <div>
-          <div class="brand-title">游戏前瞻雷达 · Game Pulse Radar</div>
-          <div class="brand-sub">
-            前瞻直播兑换码 · 版本停服维护时间 · 多游戏分服实时状态与订阅推送
-          </div>
-        </div>
-      </div>
-      <div class="header-pills">
-        <div class="header-pills-row">
-          <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
-          <span class="pill pill-count">
-            <span class="badge-label">{game_count_label}</span>
-          </span>
-        </div>
-        {sub_pill_html}
-      </div>
-    </header>
-
-    <section>
-      <div class="section-head">
-        <div class="section-title"><span class="section-dot"></span>支持游戏清单与实时状态</div>
-        <div class="section-hint">
-          <span class="legend-item"><span class="status-dot status-normal"></span>正常</span>
-          <span class="legend-item"><span class="status-dot status-upcoming"></span>即将维护</span>
-          <span class="legend-item"><span class="status-dot status-ongoing"></span>维护中</span>
-          {sub_hint_html}
-        </div>
-      </div>
-      <div class="games-grid">
-        {games_grid_html}
-      </div>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <div class="section-title"><span class="section-dot"></span>常用指令速查</div>
-        <div class="section-hint">区服可选：国服 / 国际服（留空默认全部）</div>
-      </div>
-      <div class="cmd-grid">
-        <div class="cmd-panel">
-          <div class="cmd-panel-title">即时查询</div>
-          <div class="cmd-list">
-            <div class="cmd-item">
-              <code class="cmd-code">/兑换码 [游戏] [国服|国际服]</code>
-              <span class="cmd-desc">查询最新有效前瞻/活动兑换码（别名：/radar codes）</span>
-            </div>
-            <div class="cmd-item">
-              <code class="cmd-code">/维护 [游戏] [国服|国际服]</code>
-              <span class="cmd-desc">查询版本更新停服维护时间与补偿（别名：/radar maint）</span>
-            </div>
-            <div class="cmd-item">
-              <code class="cmd-code">/radar [游戏] [区服]</code>
-              <span class="cmd-desc">快捷查看指定游戏维护状态与兑换码（同 /radar status）</span>
-            </div>
-            <div class="cmd-item">
-              <code class="cmd-code">/radar games</code>
-              <span class="cmd-desc">查看当前支持的全部游戏、常用简称与区服</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="cmd-panel">
-          <div class="cmd-panel-title sub">推送订阅</div>
-          <div class="cmd-list">
-            <div class="cmd-item">
-              <code class="cmd-code">/radar sub [游戏[区服] ...]</code>
-              <span class="cmd-desc">
-                批量订阅推送，例：/radar sub 鸣潮 原神全服 明日方舟国际服
-              </span>
-            </div>
-            <div class="cmd-item">
-              <code class="cmd-code">/radar unsub [游戏[区服] ...]</code>
-              <span class="cmd-desc">退订指定游戏或区服，不传参数则清空当前会话订阅</span>
-            </div>
-            <div class="cmd-item">
-              <code class="cmd-code">/radar subs [dark|light|text]</code>
-              <span class="cmd-desc">查看当前会话订阅状态详情卡片，附加 text 输出纯文本</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="cmd-panel cmd-panel-wide">
-          <div class="cmd-panel-title admin">管理与帮助</div>
-          <div class="cmd-list-wide">
-            <div class="cmd-item">
-              <code class="cmd-code">/radar refresh</code>
-              <span class="cmd-desc">强制立即刷新全量雷达数据（仅管理员可用）</span>
-            </div>
-            <div class="cmd-item">
-              <code class="cmd-code">/radar help [dark|light|text]</code>
-              <span class="cmd-desc">显示图文帮助卡片（支持切换深/浅色）；传 text 输出纯文本</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <footer class="footer">
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
       <div>
-        <div class="footer-meta">{data_meta_line}</div>
-        <div class="footer-llm">
-          支持自然语言直接问机器人（LLM Tool），例如“鸣潮有什么新兑换码？” · 图标归原厂商所有
+        <div class="sw-title">游戏前瞻雷达 · Game Pulse Radar</div>
+        <div class="sw-sub">
+          前瞻直播兑换码 · 版本停服维护时间 · 多游戏分服实时状态与订阅推送
         </div>
       </div>
-      <div class="footer-repo">Kaga33/astrbot_plugin_game_radar</div>
-    </footer>
-  </div>
+    </div>
+    <div class="sw-header-right">
+      <div class="sw-top-badges">
+        <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+        <span class="pill pill-count">
+          <span class="badge-label">{game_count_label}</span>
+        </span>
+      </div>
+      {sub_pill_html}
+    </div>
+  </header>
+
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">支持游戏清单与实时状态</div>
+      <div class="sw-legend">
+        <span class="sw-lg-item"><span class="sw-dot status-normal"></span>正常</span>
+        <span class="sw-lg-item"><span class="sw-dot status-upcoming"></span>即将维护</span>
+        <span class="sw-lg-item"><span class="sw-dot status-ongoing"></span>维护中</span>
+        {sub_hint_html}
+      </div>
+    </div>
+    {games_section_body}
+  </section>
+
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">常用指令速查</div>
+      <div class="sw-legend">区服可选：国服 / 国际服（留空默认全部）</div>
+    </div>
+    <div class="sw-cmd-grid">
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">即时查询</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/兑换码 [游戏] [国服|国际服]</code>
+            <span class="sw-cmd-desc">查询最新有效前瞻/活动兑换码（别名：/radar codes）</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/维护 [游戏] [国服|国际服]</code>
+            <span class="sw-cmd-desc">查询版本更新停服维护时间与补偿（别名：/radar maint）</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar [游戏] [区服]</code>
+            <span class="sw-cmd-desc">快捷查看指定游戏维护状态与兑换码（同 /radar status）</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar games</code>
+            <span class="sw-cmd-desc">查看当前支持的全部游戏、常用简称与区服</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">推送订阅</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar sub [游戏[区服] ...]</code>
+            <span class="sw-cmd-desc">
+              批量订阅推送，例：/radar sub 鸣潮 原神全服 明日方舟国际服
+            </span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar unsub [游戏[区服] ...]</code>
+            <span class="sw-cmd-desc">退订指定游戏或区服，不传参数则清空当前会话订阅</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar subs [dark|light|text]</code>
+            <span class="sw-cmd-desc">查看当前会话订阅状态详情卡片，附加 text 输出纯文本</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sw-cmd-group sw-cmd-wide">
+        <div class="sw-cmd-title">管理与帮助</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar refresh</code>
+            <span class="sw-cmd-desc">强制立即刷新全量雷达数据（仅管理员可用）</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar help [dark|light|text]</code>
+            <span class="sw-cmd-desc">显示图文帮助卡片（支持切换深/浅色）；传 text 输出纯文本</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="sw-footer">
+    <div>
+      <div class="sw-footer-meta">{data_meta_line}</div>
+      <div class="sw-footer-llm">
+        支持自然语言直接问机器人（LLM Tool），例如“鸣潮有什么新兑换码？” · 图标归原厂商所有
+      </div>
+    </div>
+    <div class="sw-footer-repo">Kaga33/astrbot_plugin_game_radar</div>
+  </footer>
 </body>
 </html>
 """
@@ -1434,14 +1377,15 @@ def build_subs_card_html(
             snapshot = _derive_game_status(gid, sub_servers, radar_data)
             safe_name = html.escape(display_name, quote=True)
             safe_gid = html.escape(gid, quote=True)
+            safe_overall = snapshot.overall if snapshot.overall in _STATUS_LABELS else "unknown"
             overall_badge = _render_status_badge(snapshot.overall)
             total_codes_badge = (
-                '<span class="code-badge">'
+                '<span class="code-badge has">'
                 f'<span class="badge-label">{snapshot.total_active_codes} 个有效码</span>'
                 "</span>"
                 if snapshot.total_active_codes > 0
                 else (
-                    '<span class="pill pill-off">'
+                    '<span class="code-badge none">'
                     '<span class="badge-label">暂无有效码</span>'
                     "</span>"
                 )
@@ -1453,7 +1397,7 @@ def build_subs_card_html(
                     server=srv, status="unknown", active_codes=0, maint=None
                 )
                 srv_label = _SERVER_LABELS.get(srv, srv)
-                srv_cls = f"srv-pill srv-{srv if srv in {'cn', 'global'} else 'other'} is-subbed"
+                srv_cls = f"sw-srv srv-{srv if srv in {'cn', 'global'} else 'other'} is-subbed"
                 detail_text = html.escape(_format_maint_detail(srv_info), quote=True)
                 codes_cls = (
                     "sub-srv-codes has-codes" if srv_info.active_codes > 0 else "sub-srv-codes"
@@ -1465,37 +1409,38 @@ def build_subs_card_html(
                 )
                 srv_rows.append(
                     '<div class="sub-srv-row">'
-                    '<div class="sub-srv-left">'
                     f'<span class="{srv_cls}">'
-                    f'<span class="srv-dot status-{srv_info.status}"></span>'
+                    f'<span class="sw-dot status-{srv_info.status}"></span>'
                     f'<span class="badge-label">{html.escape(srv_label, quote=True)}</span>'
+                    f"{_CHECK_ICON_SVG}"
                     "</span>"
                     f"{_render_status_badge(srv_info.status)}"
                     f'<span class="sub-srv-detail">{detail_text}</span>'
-                    "</div>"
                     f'<span class="{codes_cls}">{codes_text}</span>'
                     "</div>"
                 )
 
             cards_html.append(
-                '<div class="sub-game-card">'
+                f'<div class="sub-game-block status-{safe_overall}">'
                 '<div class="sub-game-head">'
                 '<div class="sub-game-ident">'
-                f'<img class="game-icon" src="{icon_uri}" alt="{safe_name}" width="44" height="44">'
+                '<div class="sw-icon-box">'
+                f'<img class="sw-icon" src="{icon_uri}" alt="{safe_name}" width="42" height="42">'
+                "</div>"
                 '<div class="sub-game-title-wrap">'
                 f'<div class="sub-game-name">{safe_name}</div>'
                 f'<div class="sub-game-id">{safe_gid}</div>'
                 "</div>"
                 "</div>"
                 '<div class="sub-game-badges">'
-                f"{overall_badge}"
                 f"{total_codes_badge}"
+                f"{overall_badge}"
                 "</div>"
                 "</div>"
                 f'<div class="sub-srv-list">{"".join(srv_rows)}</div>'
                 "</div>"
             )
-        body_html = f'<div class="subs-stack">{"".join(cards_html)}</div>'
+        body_html = f'<div class="subs-feed">{"".join(cards_html)}</div>'
     else:
         body_html = (
             '<div class="empty-state">'
@@ -1525,50 +1470,48 @@ def build_subs_card_html(
 <style>{shared_css}</style>
 </head>
 <body>
-  <div class="card-shell">
-    <header class="header">
-      <div class="brand">
-        <img class="brand-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="56" height="56">
-        <div>
-          <div class="brand-title">当前会话订阅看板 · Radar Subscriptions</div>
-          <div class="brand-sub">{html.escape(push_sub_line, quote=True)}</div>
-        </div>
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      <div>
+        <div class="sw-title">当前会话订阅看板 · Radar Subscriptions</div>
+        <div class="sw-sub">{html.escape(push_sub_line, quote=True)}</div>
       </div>
-      <div class="header-pills">
-        <div class="header-pills-row">
-          <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
-          <span class="{push_badge_cls}">
-            <span class="badge-label">{push_badge_text}</span>
-          </span>
-        </div>
-        <span class="pill pill-count">
-          <span class="badge-label">共订阅 {sub_count} 款游戏</span>
+    </div>
+    <div class="sw-header-right">
+      <div class="sw-top-badges">
+        <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+        <span class="{push_badge_cls}">
+          <span class="badge-label">{push_badge_text}</span>
         </span>
       </div>
-    </header>
+      <span class="pill pill-count">
+        <span class="badge-label">共订阅 {sub_count} 款游戏</span>
+      </span>
+    </div>
+  </header>
 
-    <section>
-      <div class="section-head">
-        <div class="section-title"><span class="section-dot"></span>已订阅游戏与分服状态</div>
-        <div class="section-hint">
-          <span class="legend-item"><span class="status-dot status-normal"></span>正常</span>
-          <span class="legend-item"><span class="status-dot status-upcoming"></span>即将维护</span>
-          <span class="legend-item"><span class="status-dot status-ongoing"></span>维护中</span>
-        </div>
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">已订阅游戏与分服状态</div>
+      <div class="sw-legend">
+        <span class="sw-lg-item"><span class="sw-dot status-normal"></span>正常</span>
+        <span class="sw-lg-item"><span class="sw-dot status-upcoming"></span>即将维护</span>
+        <span class="sw-lg-item"><span class="sw-dot status-ongoing"></span>维护中</span>
       </div>
-      {body_html}
-    </section>
+    </div>
+    {body_html}
+  </section>
 
-    <footer class="footer">
-      <div>
-        <div class="footer-meta">{data_meta_line}</div>
-        <div class="footer-llm">
-          常用管理：/radar sub [游戏[区服]] · /radar unsub · /radar subs [dark|light|text]
-        </div>
+  <footer class="sw-footer">
+    <div>
+      <div class="sw-footer-meta">{data_meta_line}</div>
+      <div class="sw-footer-llm">
+        常用管理：/radar sub [游戏[区服]] · /radar unsub · /radar subs [dark|light|text]
       </div>
-      <div class="footer-repo">Kaga33/astrbot_plugin_game_radar</div>
-    </footer>
-  </div>
+    </div>
+    <div class="sw-footer-repo">Kaga33/astrbot_plugin_game_radar</div>
+  </footer>
 </body>
 </html>
 """
