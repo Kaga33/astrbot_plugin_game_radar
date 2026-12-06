@@ -442,21 +442,26 @@ def _render_game_card_html(
     sub_set = {str(s).strip().lower() for s in (subscribed_servers or ())}
     is_game_subbed = bool(sub_set)
 
-    server_pills: list[str] = []
+    server_chips: list[str] = []
     for srv in servers:
         label = _SERVER_LABELS.get(srv, srv)
         srv_info = snapshot.servers.get(srv)
         srv_status = srv_info.status if srv_info else "unknown"
+        safe_srv_status = srv_status if srv_status in _STATUS_LABELS else "unknown"
+        srv_status_label = _STATUS_LABELS.get(safe_srv_status, "未知")
         is_srv_subbed = srv in sub_set
-        cls_parts = ["sw-srv", f"srv-{srv if srv in {'cn', 'global'} else 'other'}"]
-        if is_srv_subbed:
-            cls_parts.append("is-subbed")
+        chip_cls = f"srv-chip srv-{srv if srv in {'cn', 'global'} else 'other'}"
+        name_cls = "srv-chip-name is-subbed" if is_srv_subbed else "srv-chip-name"
         check_html = _CHECK_ICON_SVG if is_srv_subbed else ""
-        server_pills.append(
-            f'<span class="{" ".join(cls_parts)}">'
-            f'<span class="sw-dot status-{srv_status}"></span>'
+        server_chips.append(
+            f'<span class="{chip_cls}">'
+            f'<span class="{name_cls}">'
             f'<span class="badge-label">{html.escape(label, quote=True)}</span>'
             f"{check_html}"
+            "</span>"
+            f'<span class="srv-chip-state status-{safe_srv_status}">'
+            f'<span class="badge-label">{html.escape(srv_status_label, quote=True)}</span>'
+            "</span>"
             "</span>"
         )
 
@@ -478,7 +483,6 @@ def _render_game_card_html(
     )
     safe_overall = snapshot.overall if snapshot.overall in _STATUS_LABELS else "unknown"
     row_cls = f"sw-row status-{safe_overall}" + (" is-subscribed" if is_game_subbed else "")
-    status_badge_html = _render_status_badge(snapshot.overall)
 
     return (
         f'<div class="{row_cls}">'
@@ -494,9 +498,8 @@ def _render_game_card_html(
         f'<div class="sw-alias">简称：{safe_aliases}</div>'
         "</div>"
         "</div>"
-        f'<div class="sw-col-srvs">{"".join(server_pills)}</div>'
+        f'<div class="sw-col-srvs">{"".join(server_chips)}</div>'
         f'<div class="sw-col-codes">{code_badge_html}</div>'
-        f'<div class="sw-col-state">{status_badge_html}</div>'
         "</div>"
     )
 
@@ -556,6 +559,18 @@ def _build_shared_card_css() -> str:
     --status-unknown-bg: #F3F4F6;
     --status-unknown-text: #4B5563;
     --status-unknown-dot: #6B7280;
+    --srv-name-bg: #E5E7EB;
+    --srv-name-text: #1F2937;
+    --srv-sub-bg: #DBEAFE;
+    --srv-sub-text: #1D4ED8;
+    --srv-normal-bg: #DCFCE7;
+    --srv-normal-text: #046C4E;
+    --srv-upcoming-bg: #FEF3C7;
+    --srv-upcoming-text: #9A4806;
+    --srv-ongoing-bg: #DC2626;
+    --srv-ongoing-text: #FFFFFF;
+    --srv-unknown-bg: #F3F4F6;
+    --srv-unknown-text: #4B5563;
     --cmd-divider: #D5DAE2;
   }
   html.theme-dark {
@@ -595,6 +610,18 @@ def _build_shared_card_css() -> str:
     --status-unknown-bg: #1E242E;
     --status-unknown-text: #9CA3AF;
     --status-unknown-dot: #9CA3AF;
+    --srv-name-bg: #252C37;
+    --srv-name-text: #E5E7EB;
+    --srv-sub-bg: #172E54;
+    --srv-sub-text: #93C5FD;
+    --srv-normal-bg: #103229;
+    --srv-normal-text: #6EE7B7;
+    --srv-upcoming-bg: #3B2A0F;
+    --srv-upcoming-text: #FCD34D;
+    --srv-ongoing-bg: #C81E3E;
+    --srv-ongoing-text: #FFFFFF;
+    --srv-unknown-bg: #1D222B;
+    --srv-unknown-text: #9CA3AF;
     --cmd-divider: #2D3542;
   }
   html {
@@ -726,7 +753,7 @@ def _build_shared_card_css() -> str:
   }
   .sw-feed-head {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 184px 86px 102px;
+    grid-template-columns: minmax(0, 1fr) 312px 84px;
     gap: 12px;
     padding: 7px 12px;
     background: var(--band);
@@ -744,7 +771,7 @@ def _build_shared_card_css() -> str:
   }
   .sw-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 184px 86px 102px;
+    grid-template-columns: minmax(0, 1fr) 312px 84px;
     align-items: center;
     gap: 12px;
     padding: 9px 12px;
@@ -822,31 +849,83 @@ def _build_shared_card_css() -> str:
     line-height: 1.3;
   }
   .sw-col-srvs {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, 152px);
+    gap: 6px 8px;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 5px 12px;
     min-width: 0;
   }
-  .sw-srv {
+  .srv-chip {
+    display: grid;
+    grid-template-columns: 74px 78px;
+    align-items: stretch;
+    height: 28px;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .srv-chip-name {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink-2);
+    justify-content: center;
+    gap: 4px;
+    padding: 0 5px;
+    background: var(--srv-name-bg);
+    color: var(--srv-name-text);
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1;
     white-space: nowrap;
   }
-  .sw-srv.is-subbed {
-    color: var(--sub-accent);
+  .srv-chip-name.is-subbed {
+    background: var(--srv-sub-bg);
+    color: var(--srv-sub-text);
+  }
+  .srv-chip-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 5px;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .srv-chip-state.status-normal {
+    background: var(--srv-normal-bg);
+    color: var(--srv-normal-text);
+  }
+  .srv-chip-state.status-upcoming {
+    background: var(--srv-upcoming-bg);
+    color: var(--srv-upcoming-text);
+  }
+  .srv-chip-state.status-ongoing {
+    background: var(--srv-ongoing-bg);
+    color: var(--srv-ongoing-text);
+  }
+  .srv-chip-state.status-unknown {
+    background: var(--srv-unknown-bg);
+    color: var(--srv-unknown-text);
+  }
+  .sw-srv-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 4px;
+    background: var(--srv-sub-bg);
+    color: var(--srv-sub-text);
+    font-size: 12px;
     font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
   }
   .sub-check-icon {
     display: block;
     width: 11px;
     height: 11px;
-    color: var(--sub-accent);
+    color: currentColor;
     flex-shrink: 0;
   }
   .sw-col-codes {
@@ -1046,7 +1125,7 @@ def _build_shared_card_css() -> str:
   }
   .sub-srv-row {
     display: grid;
-    grid-template-columns: 76px 96px minmax(0, 1fr) auto;
+    grid-template-columns: 84px 96px minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
     padding: 8px 11px;
@@ -1184,9 +1263,8 @@ def build_help_card_html(
         games_section_body = (
             '<div class="sw-feed-head">'
             "<div>游戏与简称</div>"
-            "<div>分服状态</div>"
+            "<div>分服实时状态</div>"
             '<div class="right">有效兑换码</div>'
-            '<div class="right">当前总览</div>'
             "</div>"
             f'<div class="sw-feed">{games_rows_html}</div>'
         )
@@ -1194,7 +1272,7 @@ def build_help_card_html(
         games_section_body = '<div class="empty-state">暂未注册游戏适配器</div>'
 
     sub_hint_html = (
-        '<span class="sw-lg-item sw-lg-sub">蓝条与勾选=已订阅</span>'
+        '<span class="sw-lg-item sw-lg-sub">蓝底勾选=已订阅</span>'
         if subscriptions is not None and any(sub_map.get(a.game_id) for a in adapter_list)
         else ""
     )
@@ -1397,7 +1475,7 @@ def build_subs_card_html(
                     server=srv, status="unknown", active_codes=0, maint=None
                 )
                 srv_label = _SERVER_LABELS.get(srv, srv)
-                srv_cls = f"sw-srv srv-{srv if srv in {'cn', 'global'} else 'other'} is-subbed"
+                srv_cls = f"sw-srv-pill srv-{srv if srv in {'cn', 'global'} else 'other'} is-subbed"
                 detail_text = html.escape(_format_maint_detail(srv_info), quote=True)
                 codes_cls = (
                     "sub-srv-codes has-codes" if srv_info.active_codes > 0 else "sub-srv-codes"
@@ -1410,7 +1488,6 @@ def build_subs_card_html(
                 srv_rows.append(
                     '<div class="sub-srv-row">'
                     f'<span class="{srv_cls}">'
-                    f'<span class="sw-dot status-{srv_info.status}"></span>'
                     f'<span class="badge-label">{html.escape(srv_label, quote=True)}</span>'
                     f"{_CHECK_ICON_SVG}"
                     "</span>"
