@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-05T13:09:49+08:00",
+  "generated_at": "2026-12-08T01:52:04+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -1282,6 +1282,94 @@
           "status": "completed",
           "source_url": "https://nikke.gg/november-19-patch-notes/",
           "updated_at": "2026-12-02T17:45:00+08:00"
+        }
+      ]
+    },
+    "nte": {
+      "name": "异环",
+      "codes": [
+        {
+          "code": "BLACKBIRDHERE",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Witch's Blessing Avatar Frame ×1",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-08T01:52:04+08:00",
+          "updated_at": "2026-12-08T01:52:04+08:00"
+        },
+        {
+          "code": "COMEBACK",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Fabricated Dice ×1",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-08T01:52:04+08:00",
+          "updated_at": "2026-12-08T01:52:04+08:00"
+        },
+        {
+          "code": "NTEGIFT",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Annulith ×50, Rising Hunter Guide ×5, Light Dye ×5",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-08T01:52:04+08:00",
+          "updated_at": "2026-12-08T01:52:04+08:00"
+        }
+      ],
+      "maintenance": [
+        {
+          "game_id": "nte",
+          "server": "global",
+          "version": null,
+          "title": "12月2日停服维护公告",
+          "start_time": "2026-12-02T06:00:00+08:00",
+          "end_time": "2026-12-02T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "环石*300",
+          "status": "completed",
+          "source_url": "https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html",
+          "updated_at": "2026-12-08T01:52:04+08:00"
+        },
+        {
+          "game_id": "nte",
+          "server": "cn",
+          "version": null,
+          "title": "《异环》11月26日停服维护公告",
+          "start_time": "2026-11-26T06:00:00+08:00",
+          "end_time": "2026-11-26T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "环石*300",
+          "status": "completed",
+          "source_url": "https://yh.wanmei.com/news/gamebroad/20261125/265226.html",
+          "updated_at": "2026-12-08T01:52:04+08:00"
+        },
+        {
+          "game_id": "nte",
+          "server": "global",
+          "version": "1.5",
+          "title": "1.5版本「致电，空想迷数」更新公告",
+          "start_time": "2026-11-11T06:00:00+08:00",
+          "end_time": "2026-11-11T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "环石*300",
+          "status": "completed",
+          "source_url": "https://nte.perfectworld.com/cn/article/news/gamenews/20261109/264946.html",
+          "updated_at": "2026-12-08T01:52:04+08:00"
         }
       ]
     },

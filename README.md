@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-05 13:09:49 +0800`（东八区）
+> 最后更新：`2026-12-08 01:52:04 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -52,9 +52,9 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
+| `ENDFIELDGIFT` | 国际服 (global) | 150 oroberyl, 20 intermediate combat records, 20 arms INSP kits, and 10k T-creds | 未公布 | [PocketTactics Arknights: Endfield Codes](https://www.pockettactics.com/arknights-endfield/codes) |
 | `AKENDFIELDSUB` | 国际服 (global) | 100 oroberyl | 未公布 | [PocketTactics Arknights: Endfield Codes](https://www.pockettactics.com/arknights-endfield/codes) |
 | `ENDFIELD4PC` | 国际服 (global) | two advanced combat records, two arms INSP kits, and 13k T-creds (PC only) | 未公布 | [PocketTactics Arknights: Endfield Codes](https://www.pockettactics.com/arknights-endfield/codes) |
-| `ENDFIELDGIFT` | 国际服 (global) | 150 oroberyl, 20 intermediate combat records, 20 arms INSP kits, and 10k T-creds | 未公布 | [PocketTactics Arknights: Endfield Codes](https://www.pockettactics.com/arknights-endfield/codes) |
 | `ENDFIELDRENEW` | 国际服 (global) | one safety helmet sticker and 71,600 T-creds | 未公布 | [PocketTactics Arknights: Endfield Codes](https://www.pockettactics.com/arknights-endfield/codes) |
 | `ZAU2SYXHWX5L4ZH` | 国际服 (global) | 5k T-creds and ten arms INSP Kits | 未公布 | [PocketTactics Arknights: Endfield Codes](https://www.pockettactics.com/arknights-endfield/codes) |
 
@@ -95,20 +95,25 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `2026EATBETTER` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Growth Set: 24H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026HAPPYNEWYEAR` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 New Year rewards | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026KEEPTACTICAL` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Burst Manual Box x2 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026LETSDANCE` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Skill Manual Box x2 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `2026WORKHARDER` | 国际服 (global) [往期] | Advanced Recruit Voucher x2 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `30MONTHSTOGETHER` | 国际服 (global) [往期] | Growth Set x6 Recruit Voucher x10 Ultra Boost Module x10 Skill Manual Box x5 Profile Custom Pack x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `3YEARSWITHCOMMANDER` | 国际服 (global) [往期] | Gems x900 Advanced Recruit Voucher x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `3YEARSWITHNIKKE` | 国际服 (global) [往期] | Recruit Voucher x10 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
 | `NIKKE1104` | 国际服 (global) [常驻] | Credit 2H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKECHRISTMASPARTY` | 国际服 (global) [往期] | Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKECONCERT2025` | 国际服 (global) [往期] | Gems x300 Special title | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `NIKKESTELLARBLADE` | 国际服 (global) [往期] | Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `PUNYQUEEN` | 国际服 (global) [往期] | Advanced Recruit Voucher x10 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
-| `THXFOR990000` | 国际服 (global) [往期] | Growth Box: 1H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
+
+### 异环 (`nte`)
+
+#### 版本更新维护
+
+| 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
+| --- | --- | --- | --- | --- | --- |
+| - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石*300 |
+| - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石*300 |
+| 1.5 | [国际服] [1.5版本「致电，空想迷数」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261109/264946.html) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 环石*300 |
+
+#### 有效兑换码
+
+| 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
+| --- | --- | --- | --- | --- |
+| `COMEBACK` | 国际服 (global) | Fabricated Dice ×1 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
+| `NTEGIFT` | 国际服 (global) | Annulith ×50, Rising Hunter Guide ×5, Light Dye ×5 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
+| `BLACKBIRDHERE` | 国际服 (global) | Witch's Blessing Avatar Frame ×1 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
 
 ### 战双帕弥什 (`pgr`)
 
