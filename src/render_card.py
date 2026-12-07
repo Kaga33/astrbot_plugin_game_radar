@@ -12,6 +12,11 @@ from typing import Any, Literal
 
 from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
+from .code_ranking import (
+    filter_and_sort_codes,
+    get_code_field,
+    is_valid_active_code,
+)
 from .config import CN_TZ, ROOT_DIR, now_cn
 
 ASSETS_DIR = ROOT_DIR / "assets"
@@ -27,6 +32,7 @@ _SERVER_LABELS: dict[str, str] = {
 _STATUS_LABELS: dict[str, str] = {
     "ongoing": "维护中",
     "upcoming": "即将维护",
+    "completed": "已完成",
     "normal": "正常",
     "unknown": "未知",
 }
@@ -299,9 +305,9 @@ def _derive_game_status(
     code_counts: dict[str, int] = {srv: 0 for srv in servers}
     total_codes = 0
     for item in raw_codes:
-        if str(_get_field(item, "status", "")) != "active":
+        if not is_valid_active_code(item):
             continue
-        srv = str(_get_field(item, "server", "cn") or "cn")
+        srv = str(get_code_field(item, "server", "cn") or "cn")
         total_codes += 1
         if srv in code_counts:
             code_counts[srv] += 1
@@ -550,6 +556,9 @@ def _build_shared_card_css() -> str:
     --status-normal-bg: #ECFDF5;
     --status-normal-text: #047857;
     --status-normal-dot: #047857;
+    --status-completed-bg: #ECFDF5;
+    --status-completed-text: #047857;
+    --status-completed-dot: #047857;
     --status-upcoming-bg: #FFFBEB;
     --status-upcoming-text: #B45309;
     --status-upcoming-dot: #B45309;
@@ -559,6 +568,16 @@ def _build_shared_card_css() -> str:
     --status-unknown-bg: #F3F4F6;
     --status-unknown-text: #4B5563;
     --status-unknown-dot: #6B7280;
+    --code-pill-bg: #0B0D11;
+    --code-pill-text: #FFFFFF;
+    --exp-urgent-bg: #FEF2F2;
+    --exp-urgent-text: #B91C1C;
+    --exp-normal-bg: #F3F4F6;
+    --exp-normal-text: #374151;
+    --exp-perm-bg: #ECFDF5;
+    --exp-perm-text: #047857;
+    --tag-bg: #FEF3C7;
+    --tag-text: #9A4806;
     --srv-name-bg: #E5E7EB;
     --srv-name-text: #1F2937;
     --srv-sub-bg: #DBEAFE;
@@ -601,6 +620,9 @@ def _build_shared_card_css() -> str:
     --status-normal-bg: rgba(16, 185, 129, 0.16);
     --status-normal-text: #34D399;
     --status-normal-dot: #34D399;
+    --status-completed-bg: rgba(16, 185, 129, 0.16);
+    --status-completed-text: #34D399;
+    --status-completed-dot: #34D399;
     --status-upcoming-bg: rgba(245, 158, 11, 0.18);
     --status-upcoming-text: #FBBF24;
     --status-upcoming-dot: #FBBF24;
@@ -610,6 +632,16 @@ def _build_shared_card_css() -> str:
     --status-unknown-bg: #1E242E;
     --status-unknown-text: #9CA3AF;
     --status-unknown-dot: #9CA3AF;
+    --code-pill-bg: #F3F4F6;
+    --code-pill-text: #0D1014;
+    --exp-urgent-bg: rgba(225, 29, 72, 0.22);
+    --exp-urgent-text: #FDA4AF;
+    --exp-normal-bg: #1E242E;
+    --exp-normal-text: #D1D5DB;
+    --exp-perm-bg: rgba(16, 185, 129, 0.16);
+    --exp-perm-text: #34D399;
+    --tag-bg: rgba(245, 158, 11, 0.18);
+    --tag-text: #FCD34D;
     --srv-name-bg: #252C37;
     --srv-name-text: #E5E7EB;
     --srv-sub-bg: #172E54;
@@ -969,7 +1001,8 @@ def _build_shared_card_css() -> str:
     white-space: nowrap;
     flex-shrink: 0;
   }
-  .sw-badge.status-normal {
+  .sw-badge.status-normal,
+  .sw-badge.status-completed {
     background: var(--status-normal-bg);
     color: var(--status-normal-text);
   }
@@ -992,7 +1025,8 @@ def _build_shared_card_css() -> str:
     display: inline-block;
     flex-shrink: 0;
   }
-  .sw-dot.status-normal {
+  .sw-dot.status-normal,
+  .sw-dot.status-completed {
     background: var(--status-normal-dot);
   }
   .sw-dot.status-upcoming {
@@ -1203,6 +1237,256 @@ def _build_shared_card_css() -> str:
     color: var(--ink);
     flex-shrink: 0;
   }
+  .codes-feed,
+  .maint-feed {
+    border-top: 1px solid var(--line);
+    border-bottom: 1.5px solid var(--line-strong);
+  }
+  .code-game-block,
+  .maint-game-block {
+    padding: 13px 14px;
+    border-bottom: 1px solid var(--line);
+    border-left: 4px solid var(--code-accent);
+    background: var(--bg);
+  }
+  .code-game-block:last-child,
+  .maint-game-block:last-child {
+    border-bottom: none;
+  }
+  .maint-game-block.status-ongoing {
+    border-left-color: var(--status-ongoing-dot);
+    background: var(--row-ongoing-bg);
+  }
+  .maint-game-block.status-upcoming {
+    border-left-color: var(--status-upcoming-dot);
+    background: var(--row-upcoming-bg);
+  }
+  .maint-game-block.status-completed,
+  .maint-game-block.status-normal {
+    border-left-color: var(--status-normal-dot);
+  }
+  .code-list,
+  .maint-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .code-item-row {
+    display: grid;
+    grid-template-columns: 32px minmax(150px, 210px) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    background: var(--band);
+    border-radius: 5px;
+  }
+  .code-rank {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1;
+  }
+  .code-rank.is-top {
+    color: var(--code-accent);
+  }
+  .code-token-wrap {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .code-token {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: var(--code-pill-text);
+    background: var(--code-pill-bg);
+    padding: 5px 10px;
+    border-radius: 4px;
+    line-height: 1.2;
+    word-break: break-all;
+  }
+  .code-info-col {
+    min-width: 0;
+  }
+  .code-reward {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.35;
+    word-break: break-word;
+  }
+  .code-source-line {
+    margin-top: 3px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.25;
+  }
+  .code-srv-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 3px;
+    background: var(--srv-name-bg);
+    color: var(--srv-name-text);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .code-extra-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 3px;
+    background: var(--tag-bg);
+    color: var(--tag-text);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .code-exp-col {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .exp-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .exp-pill.urgent {
+    background: var(--exp-urgent-bg);
+    color: var(--exp-urgent-text);
+  }
+  .exp-pill.normal {
+    background: var(--exp-normal-bg);
+    color: var(--exp-normal-text);
+  }
+  .exp-pill.perm {
+    background: var(--exp-perm-bg);
+    color: var(--exp-perm-text);
+  }
+  .maint-item-row {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+    background: var(--band);
+    border-radius: 5px;
+  }
+  .maint-item-row.status-ongoing {
+    border-left: 3px solid var(--status-ongoing-dot);
+  }
+  .maint-item-row.status-upcoming {
+    border-left: 3px solid var(--status-upcoming-dot);
+  }
+  .maint-top-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .maint-top-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .maint-ver-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: var(--pill-ver-bg);
+    color: var(--pill-ver-text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .maint-countdown {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .maint-countdown.status-ongoing {
+    background: var(--status-ongoing-bg);
+    color: var(--status-ongoing-text);
+  }
+  .maint-countdown.status-upcoming {
+    background: var(--status-upcoming-bg);
+    color: var(--status-upcoming-text);
+  }
+  .maint-countdown.status-completed {
+    background: var(--status-normal-bg);
+    color: var(--status-normal-text);
+  }
+  .maint-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.35;
+  }
+  .maint-meta-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    line-height: 1.4;
+  }
+  .maint-time {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .maint-comp {
+    font-weight: 700;
+    color: var(--code-accent);
+  }
+  .games-alias-full {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.35;
+    word-break: break-word;
+  }
+  .games-id-tag {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+    background: var(--band);
+    padding: 1px 6px;
+    border-radius: 3px;
+  }
 """
 
 
@@ -1336,19 +1620,23 @@ def build_help_card_html(
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
             <code class="cmd-code">/兑换码 [游戏] [国服|国际服]</code>
-            <span class="sw-cmd-desc">查询最新有效前瞻/活动兑换码（别名：/radar codes）</span>
+            <span class="sw-cmd-desc">
+              有效兑换码卡片与逐条纯码（支持按奖励价值排序；别名：/radar codes）
+            </span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/维护 [游戏] [国服|国际服]</code>
-            <span class="sw-cmd-desc">查询版本更新停服维护时间与补偿（别名：/radar maint）</span>
+            <span class="sw-cmd-desc">
+              停服维护时间、倒计时与补偿卡片（别名：/radar maint）
+            </span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar [游戏] [区服]</code>
             <span class="sw-cmd-desc">快捷查看指定游戏维护状态与兑换码（同 /radar status）</span>
           </div>
           <div class="sw-cmd-item">
-            <code class="cmd-code">/radar games</code>
-            <span class="sw-cmd-desc">查看当前支持的全部游戏、常用简称与区服</span>
+            <code class="cmd-code">/radar games [dark|light|text]</code>
+            <span class="sw-cmd-desc">查看当前支持的全部游戏、常用简称与实时状态卡片</span>
           </div>
         </div>
       </div>
@@ -1594,6 +1882,775 @@ def build_subs_card_html(
 """
 
 
+def _format_duration_cn(seconds: float) -> str:
+    total_mins = max(1, int(seconds // 60))
+    days, rem_mins = divmod(total_mins, 24 * 60)
+    hours, mins = divmod(rem_mins, 60)
+    if days > 0:
+        return f"{days}天{hours}小时" if hours > 0 else f"{days}天"
+    if hours > 0:
+        return f"{hours}小时{mins}分" if mins > 0 else f"{hours}小时"
+    return f"{mins}分钟"
+
+
+def _format_countdown(
+    status: str,
+    start_time: datetime | None,
+    end_time: datetime | None,
+    ref_now: datetime,
+) -> str:
+    if status == "ongoing":
+        if end_time is not None and end_time > ref_now:
+            return f"预计还剩 {_format_duration_cn((end_time - ref_now).total_seconds())}"
+        return "正在维护中"
+    if status == "upcoming":
+        if start_time is not None and start_time > ref_now:
+            return f"距开始 {_format_duration_cn((start_time - ref_now).total_seconds())}"
+        return "即将开始"
+    if status == "completed":
+        return "维护已完成"
+    return _STATUS_LABELS.get(status, status or "未知")
+
+
+def _format_code_expiry_badge(
+    expire_at: datetime | None,
+    tags: Sequence[str],
+    ref_now: datetime,
+) -> str:
+    """Return expiry badge HTML only when meaningful; omit '未公布' noise."""
+    if expire_at is not None:
+        remaining = (expire_at - ref_now).total_seconds()
+        cls = "exp-pill urgent" if 0 <= remaining <= 24 * 3600 else "exp-pill normal"
+        date_text = expire_at.strftime("%m-%d %H:%M")
+        return f'<span class="{cls}"><span class="badge-label">截止 {date_text}</span></span>'
+    if any("常驻" in str(t) for t in tags):
+        return '<span class="exp-pill perm"><span class="badge-label">常驻有效</span></span>'
+    return ""
+
+
+def _resolve_codes_by_game(
+    *,
+    radar_data: Any | None = None,
+    codes_by_game: Sequence[tuple[str, str, Sequence[Any]]] | None = None,
+    game_id: str | None = None,
+    server: str | None = None,
+    adapter_map: Mapping[str, type[BaseGameAdapter]],
+) -> list[tuple[str, str, list[Any]]]:
+    if codes_by_game is not None:
+        out: list[tuple[str, str, list[Any]]] = []
+        for gid, gname, items in codes_by_game:
+            filtered = filter_and_sort_codes(items, include_expired=False, server=server)
+            if filtered:
+                resolved_name = gname or (
+                    adapter_map[gid].display_name if gid in adapter_map else gid
+                )
+                out.append((gid, resolved_name, filtered))
+        return out
+
+    games_map = _get_field(radar_data, "games", None) if radar_data is not None else None
+    if not isinstance(games_map, Mapping):
+        return []
+
+    target_ids = [game_id] if game_id is not None else list(games_map.keys())
+    out = []
+    for gid in target_ids:
+        if gid is None or gid not in games_map:
+            continue
+        gdata = games_map[gid]
+        raw_codes = _get_field(gdata, "codes", ()) or ()
+        filtered = filter_and_sort_codes(raw_codes, include_expired=False, server=server)
+        if not filtered:
+            continue
+        gname = str(
+            _get_field(gdata, "name", "")
+            or (adapter_map[gid].display_name if gid in adapter_map else gid)
+        )
+        out.append((gid, gname, filtered))
+    return out
+
+
+def build_codes_card_html(
+    *,
+    radar_data: Any | None = None,
+    codes_by_game: Sequence[tuple[str, str, Sequence[Any]]] | None = None,
+    game_id: str | None = None,
+    server: str | None = None,
+    title_override: str | None = None,
+    subtitle_override: str | None = None,
+    data_source: str = "",
+    checked_at: datetime | None = None,
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    version: str | None = None,
+    theme: str | None = None,
+    now: datetime | None = None,
+    assets_dir: Path | None = None,
+) -> str:
+    """Build a self-contained HTML overview card for valid active redeem codes."""
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_map = {a.game_id: a for a in adapter_list}
+    resolved_theme = resolve_card_theme(theme, now=now)
+    ref_now = now or now_cn()
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=CN_TZ)
+    else:
+        ref_now = ref_now.astimezone(CN_TZ)
+
+    version_badge = html.escape(_format_version_badge(version), quote=True)
+    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
+    grouped = _resolve_codes_by_game(
+        radar_data=radar_data,
+        codes_by_game=codes_by_game,
+        game_id=game_id,
+        server=server,
+        adapter_map=adapter_map,
+    )
+
+    total_codes = sum(len(items) for _, _, items in grouped)
+    srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
+    title_text = title_override or (
+        f"{grouped[0][1]} · 有效兑换码总览"
+        if game_id is not None and len(grouped) == 1
+        else "有效兑换码总览 · Active Codes"
+    )
+    subtitle_text = subtitle_override or (
+        f"按奖励价值从高到低排序 · 已过滤过期与往期码 · 范围：{srv_label}"
+    )
+
+    if grouped:
+        game_blocks: list[str] = []
+        global_rank = 0
+        for gid, gname, items in grouped:
+            adapter = adapter_map.get(gid)
+            icon_filename = getattr(adapter, "icon_filename", "") if adapter else ""
+            icon_uri = load_game_icon_data_uri(
+                gid,
+                gname,
+                icon_filename,
+                assets_dir=assets_dir,
+            )
+            safe_gname = html.escape(gname, quote=True)
+            safe_gid = html.escape(gid, quote=True)
+
+            rows_html: list[str] = []
+            for item in items:
+                global_rank += 1
+                code_str = str(get_code_field(item, "code", "") or "")
+                srv = str(get_code_field(item, "server", "cn") or "cn")
+                channel = str(get_code_field(item, "channel", "") or "").strip()
+                rewards = str(get_code_field(item, "rewards", "") or "").strip() or "详见官方公告"
+                source_title = str(get_code_field(item, "source_title", "") or "").strip()
+                tags = [
+                    str(t).strip()
+                    for t in (get_code_field(item, "tags", ()) or ())
+                    if str(t).strip()
+                ]
+                expire_at = _parse_optional_dt(get_code_field(item, "expire_at", None))
+
+                srv_text = _SERVER_LABELS.get(srv, srv)
+                srv_meta = f"{srv_text} · {channel}" if channel else srv_text
+                tag_pills = "".join(
+                    f'<span class="code-extra-tag">{html.escape(t, quote=True)}</span>'
+                    for t in tags
+                )
+                source_html = (
+                    f'<span>{html.escape(source_title, quote=True)}</span>'
+                    if source_title
+                    else ""
+                )
+                exp_badge = _format_code_expiry_badge(expire_at, tags, ref_now)
+                rank_cls = "code-rank is-top" if global_rank <= 3 else "code-rank"
+
+                rows_html.append(
+                    '<div class="code-item-row">'
+                    f'<span class="{rank_cls}">#{global_rank}</span>'
+                    '<div class="code-token-wrap">'
+                    f'<code class="code-token">{html.escape(code_str, quote=True)}</code>'
+                    "</div>"
+                    '<div class="code-info-col">'
+                    f'<div class="code-reward">{html.escape(rewards, quote=True)}</div>'
+                    '<div class="code-source-line">'
+                    f'<span class="code-srv-tag">{html.escape(srv_meta, quote=True)}</span>'
+                    f"{tag_pills}"
+                    f"{source_html}"
+                    "</div>"
+                    "</div>"
+                    f'<div class="code-exp-col">{exp_badge}</div>'
+                    "</div>"
+                )
+
+            game_blocks.append(
+                '<div class="code-game-block">'
+                '<div class="sub-game-head">'
+                '<div class="sub-game-ident">'
+                '<div class="sw-icon-box">'
+                f'<img class="sw-icon" src="{icon_uri}" alt="{safe_gname}" width="42" height="42">'
+                "</div>"
+                '<div class="sub-game-title-wrap">'
+                f'<div class="sub-game-name">{safe_gname}</div>'
+                f'<div class="sub-game-id">{safe_gid}</div>'
+                "</div>"
+                "</div>"
+                '<div class="sub-game-badges">'
+                '<span class="code-badge has">'
+                f'<span class="badge-label">{len(items)} 个有效码</span>'
+                "</span>"
+                "</div>"
+                "</div>"
+                f'<div class="code-list">{"".join(rows_html)}</div>'
+                "</div>"
+            )
+        body_html = f'<div class="codes-feed">{"".join(game_blocks)}</div>'
+    else:
+        body_html = (
+            '<div class="empty-state">'
+            '<div class="empty-state-title">当前暂无有效兑换码</div>'
+            '<div class="empty-state-desc">已自动过滤过期及往期历史兑换码</div>'
+            "</div>"
+        )
+
+    data_meta_line = html.escape(
+        _format_data_meta(radar_data, data_source, checked_at=checked_at),
+        quote=True,
+    )
+    shared_css = _build_shared_card_css()
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" class="theme-{resolved_theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=860, initial-scale=1">
+<title>{html.escape(title_text, quote=True)}</title>
+<style>{shared_css}</style>
+</head>
+<body>
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      <div>
+        <div class="sw-title">{html.escape(title_text, quote=True)}</div>
+        <div class="sw-sub">{html.escape(subtitle_text, quote=True)}</div>
+      </div>
+    </div>
+    <div class="sw-header-right">
+      <div class="sw-top-badges">
+        <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+        <span class="pill pill-sub">
+          <span class="badge-label">共 {total_codes} 个有效码</span>
+        </span>
+      </div>
+      <span class="pill pill-count">
+        <span class="badge-label">{html.escape(srv_label, quote=True)}</span>
+      </span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">有效兑换码清单（奖励高价值优先）</div>
+      <div class="sw-legend">共 {len(grouped)} 款游戏有码 · 纯码气泡可长按一键复制</div>
+    </div>
+    {body_html}
+  </section>
+
+  <footer class="sw-footer">
+    <div>
+      <div class="sw-footer-meta">{data_meta_line}</div>
+      <div class="sw-footer-llm">
+        提示：群聊合并转发内第 2~N 条为纯兑换码文本；/兑换码 [游戏] [dark|light|text]
+      </div>
+    </div>
+    <div class="sw-footer-repo">Kaga33/astrbot_plugin_game_radar</div>
+  </footer>
+</body>
+</html>
+"""
+
+
+def _resolve_maint_by_game(
+    *,
+    radar_data: Any | None = None,
+    maint_by_game: Sequence[tuple[str, str, Sequence[Any]]] | None = None,
+    game_id: str | None = None,
+    server: str | None = None,
+    adapter_map: Mapping[str, type[BaseGameAdapter]],
+) -> list[tuple[str, str, list[tuple[str, _MaintenanceBrief]]]]:
+    out: list[tuple[str, str, list[tuple[str, _MaintenanceBrief]]]] = []
+    if maint_by_game is not None:
+        for gid, gname, items in maint_by_game:
+            selected: list[tuple[str, _MaintenanceBrief]] = []
+            for item in items:
+                srv = str(_get_field(item, "server", "cn") or "cn")
+                if server is not None and srv != server:
+                    continue
+                selected.append((srv, _to_maint_brief(item)))
+            if selected:
+                resolved_name = gname or (
+                    adapter_map[gid].display_name if gid in adapter_map else gid
+                )
+                out.append((gid, resolved_name, selected))
+        return out
+
+    games_map = _get_field(radar_data, "games", None) if radar_data is not None else None
+    if not isinstance(games_map, Mapping):
+        return []
+    target_ids = [game_id] if game_id is not None else list(games_map.keys())
+    for gid in target_ids:
+        if gid is None or gid not in games_map:
+            continue
+        gdata = games_map[gid]
+        raw_maint = _get_field(gdata, "maintenance", ()) or ()
+        selected = []
+        for item in raw_maint:
+            srv = str(_get_field(item, "server", "cn") or "cn")
+            if server is not None and srv != server:
+                continue
+            selected.append((srv, _to_maint_brief(item)))
+        if not selected:
+            continue
+        gname = str(
+            _get_field(gdata, "name", "")
+            or (adapter_map[gid].display_name if gid in adapter_map else gid)
+        )
+        out.append((gid, gname, selected[:4]))
+    return out
+
+
+def build_maintenance_card_html(
+    *,
+    radar_data: Any | None = None,
+    maint_by_game: Sequence[tuple[str, str, Sequence[Any]]] | None = None,
+    game_id: str | None = None,
+    server: str | None = None,
+    title_override: str | None = None,
+    subtitle_override: str | None = None,
+    data_source: str = "",
+    checked_at: datetime | None = None,
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    version: str | None = None,
+    theme: str | None = None,
+    now: datetime | None = None,
+    assets_dir: Path | None = None,
+) -> str:
+    """Build a self-contained HTML card for game version maintenance status & countdowns."""
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_map = {a.game_id: a for a in adapter_list}
+    resolved_theme = resolve_card_theme(theme, now=now)
+    ref_now = now or now_cn()
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=CN_TZ)
+    else:
+        ref_now = ref_now.astimezone(CN_TZ)
+
+    version_badge = html.escape(_format_version_badge(version), quote=True)
+    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
+    grouped = _resolve_maint_by_game(
+        radar_data=radar_data,
+        maint_by_game=maint_by_game,
+        game_id=game_id,
+        server=server,
+        adapter_map=adapter_map,
+    )
+
+    ongoing_cnt = 0
+    upcoming_cnt = 0
+    for _, _, items in grouped:
+        for _, m in items:
+            if m.status == "ongoing":
+                ongoing_cnt += 1
+            elif m.status == "upcoming":
+                upcoming_cnt += 1
+
+    srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
+    title_text = title_override or (
+        f"{grouped[0][1]} · 停服维护情报"
+        if game_id is not None and len(grouped) == 1
+        else "游戏版本停服维护情报 · Maintenance"
+    )
+    subtitle_text = subtitle_override or (
+        f"突出维护状态色块、起止时间、区服与实时倒计时（东八区 +08:00）· 范围：{srv_label}"
+    )
+
+    if ongoing_cnt > 0:
+        summary_pill = (
+            '<span class="sw-badge status-ongoing">'
+            f'<span class="badge-label">{ongoing_cnt} 项维护中</span></span>'
+        )
+    elif upcoming_cnt > 0:
+        summary_pill = (
+            '<span class="sw-badge status-upcoming">'
+            f'<span class="badge-label">{upcoming_cnt} 项即将维护</span></span>'
+        )
+    else:
+        summary_pill = (
+            '<span class="sw-badge status-completed">'
+            '<span class="badge-label">近期无停服</span></span>'
+        )
+
+    if grouped:
+        blocks: list[str] = []
+        for gid, gname, items in grouped:
+            adapter = adapter_map.get(gid)
+            icon_filename = getattr(adapter, "icon_filename", "") if adapter else ""
+            icon_uri = load_game_icon_data_uri(gid, gname, icon_filename, assets_dir=assets_dir)
+            statuses = {m.status for _, m in items}
+            if "ongoing" in statuses:
+                overall = "ongoing"
+            elif "upcoming" in statuses:
+                overall = "upcoming"
+            elif "completed" in statuses:
+                overall = "completed"
+            else:
+                overall = "unknown"
+
+            rows_html: list[str] = []
+            for srv, m in items:
+                safe_status = m.status if m.status in _STATUS_LABELS else "unknown"
+                srv_text = _SERVER_LABELS.get(srv, srv)
+                clean_ver = m.version.lstrip("vV") if m.version else ""
+                ver_html = (
+                    f'<span class="maint-ver-pill">v{html.escape(clean_ver, quote=True)}</span>'
+                    if clean_ver
+                    else ""
+                )
+                countdown = _format_countdown(m.status, m.start_time, m.end_time, ref_now)
+                if m.start_time is not None:
+                    start_s = m.start_time.strftime("%Y-%m-%d %H:%M")
+                    if m.end_time is not None:
+                        end_s = (
+                            m.end_time.strftime("%H:%M")
+                            if m.end_time.date() == m.start_time.date()
+                            else m.end_time.strftime("%Y-%m-%d %H:%M")
+                        )
+                        est = " (预计)" if m.end_time_estimated else ""
+                        time_range = f"{start_s} ~ {end_s}{est}"
+                    else:
+                        time_range = f"{start_s} 开始"
+                else:
+                    time_range = "时间待公布"
+
+                escaped_comp = html.escape(m.compensation, quote=True)
+                comp_html = (
+                    f'<span class="maint-comp">补偿：{escaped_comp}</span>'
+                    if m.compensation
+                    else ""
+                )
+                title_line = (
+                    f'<div class="maint-title">{html.escape(m.title, quote=True)}</div>'
+                    if m.title
+                    else ""
+                )
+                rows_html.append(
+                    f'<div class="maint-item-row status-{safe_status}">'
+                    '<div class="maint-top-line">'
+                    '<div class="maint-top-left">'
+                    f'<span class="code-srv-tag">{html.escape(srv_text, quote=True)}</span>'
+                    f"{ver_html}"
+                    f"{_render_status_badge(safe_status)}"
+                    "</div>"
+                    f'<span class="maint-countdown status-{safe_status}">'
+                    f'<span class="badge-label">{html.escape(countdown, quote=True)}</span>'
+                    "</span>"
+                    "</div>"
+                    f"{title_line}"
+                    '<div class="maint-meta-line">'
+                    f'<span class="maint-time">{html.escape(time_range, quote=True)}</span>'
+                    f"{comp_html}"
+                    "</div>"
+                    "</div>"
+                )
+
+            blocks.append(
+                f'<div class="maint-game-block status-{overall}">'
+                '<div class="sub-game-head">'
+                '<div class="sub-game-ident">'
+                '<div class="sw-icon-box">'
+                f'<img class="sw-icon" src="{icon_uri}" alt="{html.escape(gname, quote=True)}" '
+                'width="42" height="42">'
+                "</div>"
+                '<div class="sub-game-title-wrap">'
+                f'<div class="sub-game-name">{html.escape(gname, quote=True)}</div>'
+                f'<div class="sub-game-id">{html.escape(gid, quote=True)}</div>'
+                "</div>"
+                "</div>"
+                f'<div class="sub-game-badges">{_render_status_badge(overall)}</div>'
+                "</div>"
+                f'<div class="maint-list">{"".join(rows_html)}</div>'
+                "</div>"
+            )
+        body_html = f'<div class="maint-feed">{"".join(blocks)}</div>'
+    else:
+        body_html = (
+            '<div class="empty-state">'
+            '<div class="empty-state-title">暂无近期停服维护公告</div>'
+            '<div class="empty-state-desc">当前各关注区服暂无维护记录</div>'
+            "</div>"
+        )
+
+    data_meta_line = html.escape(
+        _format_data_meta(radar_data, data_source, checked_at=checked_at),
+        quote=True,
+    )
+    shared_css = _build_shared_card_css()
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" class="theme-{resolved_theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=860, initial-scale=1">
+<title>{html.escape(title_text, quote=True)}</title>
+<style>{shared_css}</style>
+</head>
+<body>
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      <div>
+        <div class="sw-title">{html.escape(title_text, quote=True)}</div>
+        <div class="sw-sub">{html.escape(subtitle_text, quote=True)}</div>
+      </div>
+    </div>
+    <div class="sw-header-right">
+      <div class="sw-top-badges">
+        <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+        {summary_pill}
+      </div>
+      <span class="pill pill-count">
+        <span class="badge-label">
+          {html.escape(srv_label, quote=True)} · {len(grouped)} 款游戏
+        </span>
+      </span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">维护窗口与倒计时明细</div>
+      <div class="sw-legend">
+        <span class="sw-lg-item"><span class="sw-dot status-ongoing"></span>维护中</span>
+        <span class="sw-lg-item"><span class="sw-dot status-upcoming"></span>即将维护</span>
+        <span class="sw-lg-item"><span class="sw-dot status-completed"></span>已完成</span>
+      </div>
+    </div>
+    {body_html}
+  </section>
+
+  <footer class="sw-footer">
+    <div>
+      <div class="sw-footer-meta">{data_meta_line}</div>
+      <div class="sw-footer-llm">
+        常用指令：/维护 [游戏] [国服|国际服] · /radar [游戏] · 支持 dark / light / text 切换
+      </div>
+    </div>
+    <div class="sw-footer-repo">Kaga33/astrbot_plugin_game_radar</div>
+  </footer>
+</body>
+</html>
+"""
+
+
+def build_games_card_html(
+    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    version: str | None = None,
+    *,
+    radar_data: Any | None = None,
+    data_source: str = "",
+    checked_at: datetime | None = None,
+    subscriptions: Mapping[str, Sequence[str]] | None = None,
+    theme: str | None = None,
+    now: datetime | None = None,
+    assets_dir: Path | None = None,
+) -> str:
+    """Build a dedicated HTML card listing all supported games, aliases, servers & live status."""
+    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    resolved_theme = resolve_card_theme(theme, now=now)
+    version_badge = html.escape(_format_version_badge(version), quote=True)
+    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
+    sub_map = subscriptions or {}
+
+    if adapter_list:
+        rows_html: list[str] = []
+        for adapter in adapter_list:
+            icon_uri = load_game_icon_data_uri(
+                adapter.game_id,
+                adapter.display_name,
+                getattr(adapter, "icon_filename", ""),
+                assets_dir=assets_dir,
+            )
+            safe_name = html.escape(adapter.display_name, quote=True)
+            safe_gid = html.escape(adapter.game_id, quote=True)
+            all_aliases = []
+            seen_a = {adapter.display_name.strip().lower()}
+            for raw in getattr(adapter, "aliases", ()):
+                cleaned = str(raw).strip()
+                if cleaned and cleaned.lower() not in seen_a:
+                    seen_a.add(cleaned.lower())
+                    all_aliases.append(cleaned)
+            alias_str = " / ".join(all_aliases) if all_aliases else adapter.game_id
+
+            servers = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
+            snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
+            sub_set = {str(s).strip().lower() for s in (sub_map.get(adapter.game_id) or ())}
+            is_subbed = bool(sub_set)
+
+            server_chips: list[str] = []
+            for srv in servers:
+                label = _SERVER_LABELS.get(srv, srv)
+                srv_info = snapshot.servers.get(srv)
+                srv_status = srv_info.status if srv_info else "unknown"
+                safe_srv_status = srv_status if srv_status in _STATUS_LABELS else "unknown"
+                srv_status_label = _STATUS_LABELS.get(safe_srv_status, "未知")
+                is_srv_subbed = srv in sub_set
+                name_cls = "srv-chip-name is-subbed" if is_srv_subbed else "srv-chip-name"
+                check_html = _CHECK_ICON_SVG if is_srv_subbed else ""
+                server_chips.append(
+                    f'<span class="srv-chip srv-{srv if srv in {"cn", "global"} else "other"}">'
+                    f'<span class="{name_cls}">'
+                    f'<span class="badge-label">{html.escape(label, quote=True)}</span>'
+                    f"{check_html}"
+                    "</span>"
+                    f'<span class="srv-chip-state status-{safe_srv_status}">'
+                    f'<span class="badge-label">{html.escape(srv_status_label, quote=True)}</span>'
+                    "</span>"
+                    "</span>"
+                )
+
+            code_badge_html = (
+                '<span class="code-badge has">'
+                f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
+                "</span>"
+                if snapshot.total_active_codes > 0
+                else '<span class="code-badge none"><span class="badge-label">暂无</span></span>'
+            )
+            sub_tag_html = (
+                '<span class="sw-sub-pill"><span class="badge-label">已订阅</span></span>'
+                if is_subbed
+                else ""
+            )
+            safe_overall = snapshot.overall if snapshot.overall in _STATUS_LABELS else "unknown"
+            row_cls = f"sw-row status-{safe_overall}" + (" is-subscribed" if is_subbed else "")
+            rows_html.append(
+                f'<div class="{row_cls}">'
+                '<div class="sw-col-game">'
+                '<div class="sw-icon-box">'
+                f'<img class="sw-icon" src="{icon_uri}" alt="{safe_name}" width="42" height="42">'
+                "</div>"
+                '<div class="sw-game-text">'
+                '<div class="sw-name-line">'
+                f'<span class="sw-name">{safe_name}</span>'
+                f'<code class="games-id-tag">{safe_gid}</code>'
+                f"{sub_tag_html}"
+                "</div>"
+                f'<div class="games-alias-full">简称：{html.escape(alias_str, quote=True)}</div>'
+                "</div>"
+                "</div>"
+                f'<div class="sw-col-srvs">{"".join(server_chips)}</div>'
+                f'<div class="sw-col-codes">{code_badge_html}</div>'
+                "</div>"
+            )
+        body_html = (
+            '<div class="sw-feed-head">'
+            "<div>游戏、ID 与全部简称</div>"
+            "<div>分服实时状态</div>"
+            '<div class="right">有效兑换码</div>'
+            "</div>"
+            f'<div class="sw-feed">{"".join(rows_html)}</div>'
+        )
+    else:
+        body_html = '<div class="empty-state">暂未注册游戏适配器</div>'
+
+    data_meta_line = html.escape(
+        _format_data_meta(radar_data, data_source, checked_at=checked_at),
+        quote=True,
+    )
+    shared_css = _build_shared_card_css()
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" class="theme-{resolved_theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=860, initial-scale=1">
+<title>支持游戏清单 · Game Pulse Radar</title>
+<style>{shared_css}</style>
+</head>
+<body>
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      <div>
+        <div class="sw-title">支持游戏与区服清单 · Supported Games</div>
+        <div class="sw-sub">
+          共支持 {len(adapter_list)} 款二游 · 均区分国服 / 国际服并展示实时状态
+        </div>
+      </div>
+    </div>
+    <div class="sw-header-right">
+      <div class="sw-top-badges">
+        <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
+        <span class="pill pill-count">
+          <span class="badge-label">{len(adapter_list)} 款游戏支持</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">游戏列表、别名与分服状态</div>
+      <div class="sw-legend">
+        <span class="sw-lg-item"><span class="sw-dot status-normal"></span>正常</span>
+        <span class="sw-lg-item"><span class="sw-dot status-upcoming"></span>即将维护</span>
+        <span class="sw-lg-item"><span class="sw-dot status-ongoing"></span>维护中</span>
+      </div>
+    </div>
+    {body_html}
+  </section>
+
+  <section>
+    <div class="sw-sec-head">
+      <div class="sw-sec-title">快速上手示例</div>
+    </div>
+    <div class="sw-cmd-grid">
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">查询示例</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/兑换码 鸣潮</code>
+            <span class="sw-cmd-desc">获取鸣潮全部有效兑换码总览卡片与逐条纯码</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/维护 绝区零 国际服</code>
+            <span class="sw-cmd-desc">查询指定游戏与区服的停服维护卡片</span>
+          </div>
+        </div>
+      </div>
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">订阅示例</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar sub 鸣潮 绝区零国服</code>
+            <span class="sw-cmd-desc">批量订阅多游戏或指定区服的自动推送</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar games text</code>
+            <span class="sw-cmd-desc">附加 text 输出纯文本列表，或 dark / light 切换主题</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="sw-footer">
+    <div>
+      <div class="sw-footer-meta">{data_meta_line}</div>
+      <div class="sw-footer-llm">图标归原研发/发行厂商所有 · 支持自然语言直接向机器人提问</div>
+    </div>
+    <div class="sw-footer-repo">Kaga33/astrbot_plugin_game_radar</div>
+  </footer>
+</body>
+</html>
+"""
+
+
 def build_help_text(
     adapters: Sequence[type[BaseGameAdapter]] | None = None,
     version: str | None = None,
@@ -1603,12 +2660,12 @@ def build_help_text(
     ver_label = _format_version_badge(version)
     lines: list[str] = [
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",
-        "• /兑换码 [游戏] [国服|国际服] — 查询最新有效兑换码",
-        "• /维护 [游戏] [国服|国际服] — 查询版本更新停服维护时间",
+        "• /兑换码 [游戏] [国服|国际服] [text] — 查询有效兑换码卡片与逐条纯码",
+        "• /维护 [游戏] [国服|国际服] [text] — 查询停服维护时间与倒计时卡片",
         "• /radar status [游戏] [区服] — 查看维护与兑换码总览（可简写为 /radar [游戏] [区服]）",
         "• /radar codes [游戏] [区服] — 同 /兑换码",
         "• /radar maint [游戏] [区服] — 同 /维护",
-        "• /radar games — 查看支持的游戏、简称与区服",
+        "• /radar games [dark|light|text] — 查看支持的游戏卡片、简称与区服",
         "• /radar sub [游戏[区服] ...] — 批量订阅推送（如：/radar sub 鸣潮 原神全服）",
         "• /radar unsub [游戏[区服] ...] — 退订指定游戏/区服（留空清空）",
         "• /radar subs [dark|light|text] — 查看当前会话订阅看板（带 text 输出纯文本）",

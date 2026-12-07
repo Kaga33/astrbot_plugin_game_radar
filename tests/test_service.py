@@ -893,22 +893,20 @@ def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
         },
     )
 
-    # Single game <= single_code_node_limit: Scheme A intro + 1 node per active code + timestamp
+    # Single game: intro + overview node + pure-code nodes (sorted by reward value)
     bundle = build_codes_forward_bundle(data, "zzz")
     assert bundle is not None
     assert "【绝区零】" in bundle.intro
     assert "国服·前瞻直播 / 国际服·Discord" in bundle.intro
     assert "2 个有效兑换码" in bundle.intro
+    assert [code for _, code in bundle.pure_code_nodes] == ["ZZZCN888", "ZZZGL999"]
+    assert bundle.pure_codes_text == "ZZZCN888\nZZZGL999"
     assert len(bundle.nodes) == 3
-    assert bundle.nodes[0][0] == "绝区零 · 国服 · 前瞻直播"
-    assert bundle.nodes[0][1].startswith("ZZZCN888\n")
-    assert "奖励：菲林×300" in bundle.nodes[0][1]
-    assert "来源：3.4 前瞻特别节目 [限额]" in bundle.nodes[0][1]
-    assert bundle.nodes[1][0] == "绝区零 · 国际服 · Discord"
-    assert bundle.nodes[1][1].startswith("ZZZGL999\n")
-    assert "区服：国际服 · Discord" in bundle.nodes[1][1]
-    assert bundle.nodes[2][0] == "游戏前瞻雷达"
-    assert "数据更新时间：" in bundle.nodes[2][1]
+    assert bundle.nodes[0][0] == "有效兑换码总览"
+    assert "ZZZCN888" in bundle.nodes[0][1]
+    assert "ZZZGL999" in bundle.nodes[0][1]
+    assert bundle.nodes[1] == ("#1 绝区零 · 菲林×300", "ZZZCN888")
+    assert bundle.nodes[2] == ("#2 绝区零 · Polychrome×100", "ZZZGL999")
     assert "ZZZOLD00" not in "\n".join(text for _, text in bundle.nodes)
 
     # Empty game, unmatched server, or unknown game -> None
@@ -916,7 +914,7 @@ def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
     assert build_codes_forward_bundle(data, "wuthering_waves", server="cn") is None
     assert build_codes_forward_bundle(data, "unknown_game") is None
 
-    # Single game with > 15 codes -> paged chunks (max_codes_per_node=8 -> 3 pages) + timestamp
+    # Single game with > 15 codes -> all pure-code nodes (capped at max_pure_nodes=50)
     many_codes = [
         RedeemCode(
             code=f"LONG{idx:02d}",
@@ -938,19 +936,11 @@ def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
     paged_bundle = build_codes_forward_bundle(many_data, "zzz")
     assert paged_bundle is not None
     assert "来自 国服·社区聚合 的 18 个有效兑换码" in paged_bundle.intro
-    assert len(paged_bundle.nodes) == 4
-    assert [name for name, _ in paged_bundle.nodes[:3]] == [
-        "绝区零 (1/3)",
-        "绝区零 (2/3)",
-        "绝区零 (3/3)",
-    ]
-    assert "第 1/3 页（共 18 个）" in paged_bundle.nodes[0][1]
-    assert "LONG01" in paged_bundle.nodes[0][1]
-    assert "LONG09" in paged_bundle.nodes[1][1]
-    assert "LONG18" in paged_bundle.nodes[2][1]
-    assert "数据更新时间：" in paged_bundle.nodes[3][1]
+    assert len(paged_bundle.pure_code_nodes) == 18
+    assert paged_bundle.pure_code_nodes[0][1] == "LONG01"
+    assert paged_bundle.pure_code_nodes[17][1] == "LONG18"
 
-    # All games query: intro + per-game nodes (paged if > 8) + empty-games node + timestamp
+    # All games query: sorted by top reward value across games; empty games omitted
     all_data = RadarData(
         generated_at=now,
         games={
@@ -979,13 +969,10 @@ def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
     assert "全游戏兑换码" in all_bundle.intro
     assert "原神、绝区零" in all_bundle.intro
     assert "共 11 个有效兑换码" in all_bundle.intro
-    assert len(all_bundle.nodes) == 5
-    assert all_bundle.nodes[0][0] == "原神"
-    assert "GENSHIN1" in all_bundle.nodes[0][1]
-    assert all_bundle.nodes[1][0] == "绝区零 (1/2)"
-    assert all_bundle.nodes[2][0] == "绝区零 (2/2)"
-    assert "暂无有效兑换码（1 款）：\n鸣潮" in all_bundle.nodes[3][1]
-    assert "数据更新时间：" in all_bundle.nodes[4][1]
+    assert [gid for gid, _, _ in all_bundle.codes_by_game] == ["genshin", "zzz"]
+    assert all_bundle.pure_code_nodes[0] == ("#1 原神 · 原石×60", "GENSHIN1")
+    assert len(all_bundle.pure_code_nodes) == 11
+    assert "鸣潮" not in all_bundle.text_overview_node[1]
 
     # All games with zero active codes -> None
     zero_data = RadarData(
@@ -1055,8 +1042,9 @@ def test_subscription_store_push_payloads_and_session_meta(tmp_path: Path) -> No
     assert p2.maintenance_text is None
     assert p2.codes_intro is not None
     assert "绝区零（来自 国服·前瞻直播）新增 1 个有效兑换码" in p2.codes_intro
-    assert len(p2.codes_nodes) == 2
-    assert "PUSHCN1" in p2.codes_nodes[0][1]
+    assert len(p2.codes_nodes) == 1
+    assert p2.codes_nodes[0] == ("#1 绝区零 · 菲林×300", "PUSHCN1")
+    assert p2.codes_pure_text == "PUSHCN1"
     assert p2.codes_plain_fallback is not None and "PUSHCN1" in p2.codes_plain_fallback
     assert "PUSHCN1" in p2.plain_text
 
@@ -1188,7 +1176,7 @@ def test_overview_without_codes_and_llm_radar_result_anti_spam() -> None:
     assert bundle.intro in outside
     assert "NIKKE01" not in outside
 
-    # forwarded_codes=True -> maintenance + preview + system prompt telling LLM not to list all
+    # forwarded_codes=True -> maintenance + preview (sorted descending: NIKKE12 first)
     fwd_summary = format_llm_radar_result(
         data,
         "nikke",
@@ -1198,13 +1186,13 @@ def test_overview_without_codes_and_llm_radar_result_anti_spam() -> None:
         preview_limit=3,
     )
     assert "共 12 个（前 3 条预览）" in fwd_summary
-    assert "NIKKE01" in fwd_summary
-    assert "NIKKE03" in fwd_summary
-    assert "NIKKE04" not in fwd_summary
+    assert "NIKKE12" in fwd_summary
+    assert "NIKKE10" in fwd_summary
+    assert "NIKKE09" not in fwd_summary
     assert "其余 9 个已收进合并转发卡片" in fwd_summary
     assert "切勿逐条复述兑换码" in fwd_summary
 
-    # forwarded_codes=False with > plain_max_codes -> truncates to plain_max_codes
+    # forwarded_codes=False with > plain_max_codes -> truncates to top plain_max_codes
     trunc_summary = format_llm_radar_result(
         data,
         "nikke",
@@ -1212,9 +1200,9 @@ def test_overview_without_codes_and_llm_radar_result_anti_spam() -> None:
         forwarded_codes=False,
         plain_max_codes=4,
     )
-    assert "NIKKE01" in trunc_summary
-    assert "NIKKE04" in trunc_summary
-    assert "NIKKE05" not in trunc_summary
+    assert "NIKKE12" in trunc_summary
+    assert "NIKKE09" in trunc_summary
+    assert "NIKKE08" not in trunc_summary
     assert "其余 8 个有效兑换码已省略" in trunc_summary
 
     # maintenance topic -> full maintenance message

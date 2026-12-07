@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from .code_ranking import filter_and_sort_codes
 from .config import LATEST_PATH, README_PATH, atomic_write_text
 from .models import MaintenanceInfo, RadarData, RedeemCode
 
@@ -67,7 +68,7 @@ def _render_maintenance_table(items: list[MaintenanceInfo]) -> list[str]:
 
 
 def _render_codes_table(items: list[RedeemCode]) -> list[str]:
-    active = [c for c in items if c.status == "active"]
+    active = filter_and_sort_codes(items, include_expired=False)
     if not active:
         return ["暂无有效兑换码。", ""]
     lines = [

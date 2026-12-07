@@ -65,6 +65,18 @@ def _install_astrbot_stubs(
         def __init__(self, text: str) -> None:
             self.text = text
 
+    class Image:
+        def __init__(self, file: str = "") -> None:
+            self.file = file
+
+        @classmethod
+        def fromURL(cls, url: str) -> Image:
+            return cls(file=url)
+
+        @classmethod
+        def fromFileSystem(cls, path: str) -> Image:
+            return cls(file=path)
+
     class Node:
         def __init__(self, uin: str | int, name: str, content: list[Any]) -> None:
             self.uin = uin
@@ -148,6 +160,7 @@ def _install_astrbot_stubs(
     event_mod.MessageChain = MessageChain
     event_mod.filter = _Filter()
     msg_comp_mod.Plain = Plain
+    msg_comp_mod.Image = Image
     msg_comp_mod.Node = Node
     msg_comp_mod.Nodes = Nodes
     star_mod.Context = Context
@@ -179,15 +192,20 @@ async def _collect(agen) -> list[Any]:
 
 
 def _extract_forward_nodes(result: Any) -> list[tuple[str | int, str, str]]:
-    from astrbot.api.message_components import Nodes
+    from astrbot.api.message_components import Image, Nodes, Plain
 
     assert isinstance(result, list)
     assert len(result) == 1
     assert isinstance(result[0], Nodes)
     extracted: list[tuple[str | int, str, str]] = []
     for node in result[0].nodes:
-        text = "".join(seg.text for seg in node.content)
-        extracted.append((node.uin, node.name, text))
+        parts: list[str] = []
+        for seg in node.content:
+            if isinstance(seg, Plain):
+                parts.append(seg.text)
+            elif isinstance(seg, Image):
+                parts.append(f"[IMAGE:{seg.file}]")
+        extracted.append((node.uin, node.name, "".join(parts)))
     return extracted
 
 
@@ -266,8 +284,8 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
         assert len(nodes) == 3
         assert all(uin == "10086" for uin, _, _ in nodes)
         assert "ASTRBOT888" in nodes[0][2]
-        assert "ASTRBOTGL1" in nodes[1][2]
-        assert "数据更新时间：" in nodes[2][2]
+        assert nodes[1][2] == "ASTRBOT888"
+        assert nodes[2][2] == "ASTRBOTGL1"
 
         codes_gl = await _collect(plugin.cmd_codes(ev, "绝区零", "国际服"))
         assert len(codes_gl) == 2
@@ -305,10 +323,10 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
 
         refresh_res = await _collect(plugin.radar_refresh(ev))
         assert len(refresh_res) == 2
-        assert "数据源：remote" in refresh_res[0]
+        assert "【全游戏兑换码】" in refresh_res[0]
         assert "ASTRBOT888" not in refresh_res[0]
         refresh_nodes = _extract_forward_nodes(refresh_res[1])
-        assert any("ASTRBOT888" in text for _, _, text in refresh_nodes)
+        assert any(text == "ASTRBOT888" for _, _, text in refresh_nodes)
 
         llm_out = await plugin.query_game_radar(ev, game="绝区零", topic="codes", server="global")
         assert "ASTRBOTGL1" in llm_out
@@ -639,10 +657,6 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
     with respx.mock() as mock:
         mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=remote_payload))
 
-        from src.adapters import discover_adapters
-
-        total_games = len(discover_adapters())
-
         # All games via /兑换码 and /radar codes return Scheme A (intro + Nodes) on aiocqhttp
         qq_ev = AstrMessageEvent("qq:group:11111", platform_name="aiocqhttp", self_id="bot-abc")
         all_res = await _collect(plugin.cmd_codes(qq_ev))
@@ -652,19 +666,18 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
         assert "绝区零" in all_res[0]
         assert "ASTRBOT888" not in all_res[0]
         all_nodes = _extract_forward_nodes(all_res[1])
-        assert len(all_nodes) == 3
+        assert len(all_nodes) == 2
         assert all(uin == "10000" for uin, _, _ in all_nodes)
+        assert all_nodes[0][0] == "10000"
         assert "ASTRBOT888" in all_nodes[0][2]
-        assert f"暂无有效兑换码（{total_games - 1} 款）：" in all_nodes[1][2]
-        assert "鸣潮" in all_nodes[1][2]
-        assert "数据更新时间：" in all_nodes[2][2]
+        assert all_nodes[1][2] == "ASTRBOT888"
 
         radar_codes_res = await _collect(plugin.radar_codes(qq_ev, "zzz"))
         assert len(radar_codes_res) == 2
         assert "【绝区零】" in radar_codes_res[0]
         radar_nodes = _extract_forward_nodes(radar_codes_res[1])
         assert len(radar_nodes) == 2
-        assert "ASTRBOT888" in radar_nodes[0][2]
+        assert radar_nodes[1][2] == "ASTRBOT888"
 
         # Empty game falls back to concise plain text even on aiocqhttp
         empty_res = await _collect(plugin.cmd_codes(qq_ev, "鸣潮"))
@@ -697,18 +710,19 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
 
     qq_msgs = [chain for umo, chain in sent_messages if umo == "qq:group:11111"]
     tg_msgs = [chain for umo, chain in sent_messages if umo == "tg:group:22222"]
-    assert len(qq_msgs) == 2
-    qq_outside = "".join(qq_msgs[0].parts)
-    assert "v3.5" in qq_outside
+    assert len(qq_msgs) == 3
+    assert "v3.5" in "".join(qq_msgs[0].parts)
+    qq_outside = "".join(qq_msgs[1].parts)
     assert "新兑换码推送" in qq_outside
     assert "PUSHBOTH99" not in qq_outside
-    qq_push_nodes = _extract_forward_nodes(qq_msgs[1].chain)
+    qq_push_nodes = _extract_forward_nodes(qq_msgs[2].chain)
     assert all(uin == "10000" for uin, _, _ in qq_push_nodes)
-    assert any("PUSHBOTH99" in text for _, _, text in qq_push_nodes)
+    assert any(text == "PUSHBOTH99" for _, _, text in qq_push_nodes)
 
-    assert len(tg_msgs) == 1
-    tg_plain = "".join(tg_msgs[0].parts)
-    assert "v3.5" in tg_plain and "PUSHBOTH99" in tg_plain
+    assert len(tg_msgs) == 2
+    tg_maint = "".join(tg_msgs[0].parts)
+    tg_codes = "".join(tg_msgs[1].parts)
+    assert "v3.5" in tg_maint and "PUSHBOTH99" in tg_codes
 
     # Verify runtime send failure on forward chain falls back to plain code text
     sent_messages.clear()
@@ -809,15 +823,16 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
     with respx.mock() as mock:
         mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=payload))
 
-        # 1. /radar nikke -> shortcut for radar_status(nikke), forward nodes on aiocqhttp
+        # 1. /radar nikke -> shortcut for radar_status(nikke), maint text/card + codes forward
         ev_nikke = AstrMessageEvent("qq:group:33333", message_str="/radar nikke")
         res_nikke = await _collect(plugin.cmd_radar(ev_nikke))
-        assert len(res_nikke) == 2
+        assert len(res_nikke) == 3
         assert "【胜利女神：妮姬 (nikke)】" in res_nikke[0]
-        assert "版本维护" in res_nikke[0]
-        assert "NIKKECODE01" not in res_nikke[0]
-        nikke_nodes = _extract_forward_nodes(res_nikke[1])
-        assert any("NIKKECODE12" in text for _, _, text in nikke_nodes)
+        assert "已完成" in res_nikke[0]
+        assert "【胜利女神：妮姬】" in res_nikke[1]
+        assert "NIKKECODE01" not in res_nikke[1]
+        nikke_nodes = _extract_forward_nodes(res_nikke[2])
+        assert nikke_nodes[1][2] == "NIKKECODE12"
 
         # 2. Prefixed message + server, and identity tag containing 'radar'
         ev_prefixed = AstrMessageEvent(
@@ -827,7 +842,7 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
         assert len(res_zzz) == 2
         assert "绝区零" in res_zzz[0]
         zzz_nodes = _extract_forward_nodes(res_zzz[1])
-        assert any("ZZZGLONE" in text for _, _, text in zzz_nodes)
+        assert zzz_nodes[1][2] == "ZZZGLONE"
 
         ev_radar_nick = AstrMessageEvent(
             "qq:group:33333", message_str="[radar(123)] /radar 绝区零"
@@ -867,8 +882,9 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
                 AstrMessageEvent("qq:group:33333", "/radar refresh", is_admin=True)
             )
         )
-        assert len(res_admin) == 2
-        assert "数据源：remote" in res_admin[0]
+        assert len(res_admin) == 3
+        assert "【胜利女神：妮姬 (nikke)】" in res_admin[0]
+        assert "【全游戏兑换码】" in res_admin[1]
 
         # 7. radar_status on empty game and non-forward platform falls back to plain text
         res_empty_status = await _collect(plugin.radar_status(ev_nikke, "鸣潮"))
@@ -886,14 +902,15 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
         assert len(sent_messages) == 1
         assert sent_messages[0][0] == "qq:group:33333"
         fwd_nodes = _extract_forward_nodes(sent_messages[0][1].chain)
-        assert any("NIKKECODE12" in text for _, _, text in fwd_nodes)
+        assert fwd_nodes[1][2] == "NIKKECODE12"
         assert "共 12 个（前 5 条预览）" in llm_fwd
         assert "切勿逐条复述兑换码" in llm_fwd
 
-        # 9. query_game_radar on non-forward platform truncates to 10 items
+        # 9. query_game_radar on non-forward platform truncates to top 10 items
         llm_tg = await plugin.query_game_radar(tg_ev, game="nikke", topic="codes")
-        assert "NIKKECODE10" in llm_tg
-        assert "NIKKECODE11" not in llm_tg
+        assert "NIKKECODE12" in llm_tg
+        assert "NIKKECODE03" in llm_tg
+        assert "NIKKECODE02" not in llm_tg
         assert "其余 2 个有效兑换码已省略" in llm_tg
 
         # 10. query_game_radar with <= 5 codes does not forward
@@ -908,6 +925,185 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
 
         monkeypatch.setattr(plugin.context, "send_message", fail_send)
         llm_fallback = await plugin.query_game_radar(ev_nikke, game="nikke", topic="codes")
-        assert "NIKKECODE10" in llm_fallback
-        assert "NIKKECODE11" not in llm_fallback
+        assert "NIKKECODE12" in llm_fallback
+        assert "NIKKECODE02" not in llm_fallback
         assert "其余 2 个有效兑换码已省略" in llm_fallback
+
+
+async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "plugin_data_cards"
+    sent_messages = _install_astrbot_stubs(monkeypatch, data_dir)
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import AstrBotConfig
+    from astrbot.api.event import AstrMessageEvent
+    from astrbot.api.message_components import Image
+    from astrbot.api.star import Context
+
+    from src.models import MaintenanceInfo
+
+    rendered_calls: list[tuple[str, dict[str, Any] | None]] = []
+
+    async def fake_html_render(
+        html_str: str, data: dict[str, Any], options: dict[str, Any] | None = None
+    ) -> str:
+        rendered_calls.append((html_str, options))
+        return f"https://cdn.local/card_{len(rendered_calls)}.jpg"
+
+    now = now_cn()
+    payload = RadarData(
+        generated_at=now,
+        games={
+            "wuthering_waves": GameData(name="鸣潮", codes=[], maintenance=[]),
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="LOWCODE1",
+                        game_id="zzz",
+                        server="cn",
+                        rewards="丁尼×5000",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="TOPCODE9",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        rewards="加密母带×2",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="HISTCODE",
+                        game_id="zzz",
+                        server="cn",
+                        tags=["往期"],
+                        rewards="菲林×900",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        server="cn",
+                        version="3.5",
+                        title="3.5版本维护",
+                        start_time=now + timedelta(hours=2),
+                        end_time=now + timedelta(hours=7),
+                        status="upcoming",
+                        compensation="菲林×300",
+                        updated_at=now,
+                    )
+                ],
+            ),
+        },
+    ).model_dump(mode="json")
+
+    plugin = plugin_mod.GameRadarPlugin(
+        Context(),
+        AstrBotConfig({"fetch_mode": "remote", "data_url": DEFAULT_DATA_URL}),
+    )
+    plugin.html_render = fake_html_render
+
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=payload))
+
+        # 1. Empty game does not call html_render and replies short plain text
+        qq_group = AstrMessageEvent("qq:group:55555", platform_name="aiocqhttp", self_id="10086")
+        empty_codes = await _collect(plugin.cmd_codes(qq_group, "鸣潮"))
+        assert empty_codes == ["【鸣潮】当前暂无有效兑换码。"]
+        empty_maint = await _collect(plugin.cmd_maintenance(qq_group, "鸣潮"))
+        assert empty_maint == ["【鸣潮】当前暂无近期维护公告。"]
+        assert rendered_calls == []
+
+        # 2. OneBot group chat /兑换码 -> outside summary + forward [ImageNode, PureCodeNodes...]
+        codes_group = await _collect(plugin.cmd_codes(qq_group, "绝区零"))
+        assert len(codes_group) == 2
+        assert isinstance(codes_group[0], str) and "2 个有效兑换码" in codes_group[0]
+        fwd_nodes = _extract_forward_nodes(codes_group[1])
+        assert len(fwd_nodes) == 3
+        assert fwd_nodes[0][2].startswith("[IMAGE:https://cdn.local/card_1.jpg]")
+        assert fwd_nodes[1][2] == "TOPCODE9"
+        assert fwd_nodes[2][2] == "LOWCODE1"
+        assert "HISTCODE" not in "\n".join(text for _, _, text in fwd_nodes)
+        assert "TOPCODE9" in rendered_calls[0][0]
+        assert "HISTCODE" not in rendered_calls[0][0]
+
+        # 3. Private chat (QQ FriendMessage) & Telegram -> 1 overview image + 1 pure-code list text
+        qq_private = AstrMessageEvent(
+            "aiocqhttp:FriendMessage:98765", platform_name="aiocqhttp", self_id="10086"
+        )
+        codes_private = await _collect(plugin.cmd_codes(qq_private, "绝区零"))
+        assert len(codes_private) == 2
+        assert codes_private[0].startswith("[IMAGE:https://cdn.local/card_")
+        assert codes_private[1] == "TOPCODE9\nLOWCODE1"
+
+        tg_ev = AstrMessageEvent("tg:group:66666", platform_name="telegram", self_id="999")
+        codes_tg = await _collect(plugin.cmd_codes(tg_ev, "绝区零"))
+        assert len(codes_tg) == 2
+        assert codes_tg[0].startswith("[IMAGE:https://cdn.local/card_")
+        assert codes_tg[1] == "TOPCODE9\nLOWCODE1"
+
+        # 4. /维护 & /radar games & /radar <游戏> render cards
+        maint_res = await _collect(plugin.cmd_maintenance(qq_group, "绝区零"))
+        assert len(maint_res) == 1 and maint_res[0].startswith("[IMAGE:https://cdn.local/card_")
+        assert "v3.5" in rendered_calls[-1][0]
+
+        games_res = await _collect(plugin.radar_games(qq_group))
+        assert len(games_res) == 1 and games_res[0].startswith("[IMAGE:https://cdn.local/card_")
+        games_text_res = await _collect(plugin.radar_games(qq_group, "text"))
+        assert len(games_text_res) == 1 and "当前支持的游戏" in games_text_res[0]
+
+        status_res = await _collect(
+            plugin.cmd_radar(AstrMessageEvent("qq:group:55555", "/radar 绝区零"))
+        )
+        assert len(status_res) == 3
+        assert status_res[0].startswith("[IMAGE:https://cdn.local/card_")
+        assert "【绝区零】" in status_res[1]
+        status_nodes = _extract_forward_nodes(status_res[2])
+        assert status_nodes[1][2] == "TOPCODE9"
+
+    # 5. Scheduled push with html_render -> sends maintenance card + codes forward/private card
+    qq_group.message_str = "/radar sub 绝区零国服"
+    await _collect(plugin.radar_sub(qq_group))
+    qq_private.message_str = "/radar sub 绝区零国服"
+    await _collect(plugin.radar_sub(qq_private))
+
+    empty_baseline = RadarData(
+        generated_at=now - timedelta(minutes=5),
+        games={"zzz": GameData(name="绝区零", codes=[], maintenance=[])},
+    ).model_dump(mode="json")
+
+    sent_messages.clear()
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL).mock(
+            side_effect=[
+                httpx.Response(200, json=empty_baseline),
+                httpx.Response(200, json=payload),
+            ]
+        )
+        assert await plugin._push_once() == 0
+        assert await plugin._push_once() == 2
+
+    group_chains = [chain for umo, chain in sent_messages if umo == "qq:group:55555"]
+    assert len(group_chains) == 3
+    assert any(isinstance(seg, Image) for seg in group_chains[0].chain)
+    assert "新兑换码推送" in "".join(group_chains[1].parts)
+    push_nodes = _extract_forward_nodes(group_chains[2].chain)
+    assert push_nodes[0][2].startswith("[IMAGE:https://cdn.local/card_")
+    assert push_nodes[1][2] == "TOPCODE9"
+    assert push_nodes[2][2] == "LOWCODE1"
+
+    priv_chains = [chain for umo, chain in sent_messages if umo == "aiocqhttp:FriendMessage:98765"]
+    assert len(priv_chains) == 3
+    assert any(isinstance(seg, Image) for seg in priv_chains[0].chain)
+    assert any(isinstance(seg, Image) for seg in priv_chains[1].chain)
+    assert "".join(priv_chains[2].parts) == "TOPCODE9\nLOWCODE1"

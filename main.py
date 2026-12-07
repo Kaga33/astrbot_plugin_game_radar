@@ -10,27 +10,35 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
 
 try:
-    from astrbot.api.message_components import Node, Nodes, Plain
+    from astrbot.api.message_components import Image, Node, Nodes, Plain
 except ImportError:  # pragma: no cover - fallback when message_components is unavailable
+    Image = None  # type: ignore[assignment]
     Node = None  # type: ignore[assignment]
     Nodes = None  # type: ignore[assignment]
     Plain = None  # type: ignore[assignment]
 
 if __package__:
     from .src.llm_parser import LLMParser
-    from .src.render_card import build_help_card_html, build_help_text, build_subs_card_html
+    from .src.render_card import (
+        build_codes_card_html,
+        build_games_card_html,
+        build_help_card_html,
+        build_help_text,
+        build_maintenance_card_html,
+        build_subs_card_html,
+    )
     from .src.service import (
         DEFAULT_DATA_URL,
         RadarService,
         SubscriptionStore,
         build_codes_forward_bundle,
+        collect_maintenance_by_game,
         count_active_codes,
         format_codes_message,
         format_games_message,
         format_llm_radar_result,
         format_maintenance_message,
         format_overview_message,
-        format_overview_without_codes,
         format_servers_label,
         format_subscriptions_message,
         parse_game_and_server,
@@ -38,19 +46,26 @@ if __package__:
     )
 else:  # pragma: no cover - fallback when loaded directly as top-level module
     from src.llm_parser import LLMParser
-    from src.render_card import build_help_card_html, build_help_text, build_subs_card_html
+    from src.render_card import (
+        build_codes_card_html,
+        build_games_card_html,
+        build_help_card_html,
+        build_help_text,
+        build_maintenance_card_html,
+        build_subs_card_html,
+    )
     from src.service import (
         DEFAULT_DATA_URL,
         RadarService,
         SubscriptionStore,
         build_codes_forward_bundle,
+        collect_maintenance_by_game,
         count_active_codes,
         format_codes_message,
         format_games_message,
         format_llm_radar_result,
         format_maintenance_message,
         format_overview_message,
-        format_overview_without_codes,
         format_servers_label,
         format_subscriptions_message,
         parse_game_and_server,
@@ -69,6 +84,7 @@ _SUB_PATTERNS = _build_command_patterns("sub")
 _UNSUB_PATTERNS = _build_command_patterns("unsub")
 _SUBS_PATTERNS = _build_command_patterns("subs")
 _HELP_PATTERNS = _build_command_patterns("help")
+_GAMES_PATTERNS = _build_command_patterns("games")
 _RADAR_CMD_RE = re.compile(
     r"(?:^|(?<=[\s\]】)）>:：/!！.]))(?:[/!！.]?\s*)?radar\b\s*",
     re.IGNORECASE,
@@ -158,6 +174,22 @@ def _parse_card_mode(raw: str, default_theme: str) -> tuple[bool, str]:
     return wants_text, theme
 
 
+def _split_query_and_card_flags(raw: str, default_theme: str) -> tuple[str, bool, str]:
+    """Extract optional card flags from query tokens while keeping game/server tokens intact."""
+    wants_text = False
+    theme = default_theme
+    kept: list[str] = []
+    for tok in raw.strip().split():
+        lowered = tok.strip().lower()
+        if lowered in _CARD_TEXT_TOKENS:
+            wants_text = True
+        elif lowered in _CARD_THEME_TOKENS:
+            theme = _CARD_THEME_TOKENS[lowered]
+        else:
+            kept.append(tok)
+    return " ".join(kept), wants_text, theme
+
+
 def _get_platform_name(event: AstrMessageEvent) -> str:
     platform_name = ""
     get_platform = getattr(event, "get_platform_name", None)
@@ -169,10 +201,41 @@ def _get_platform_name(event: AstrMessageEvent) -> str:
     return platform_name
 
 
+def _is_private_umo(umo: str) -> bool:
+    lowered = (umo or "").strip().lower()
+    if not lowered:
+        return False
+    parts = lowered.split(":")
+    if len(parts) >= 2 and parts[1] in {"friendmessage", "private", "friend"}:
+        return True
+    return any(tok in lowered for tok in (":friendmessage:", ":private:", ":friend:"))
+
+
+def _is_private_session(event: AstrMessageEvent) -> bool:
+    is_private_fn = getattr(event, "is_private_chat", None)
+    if callable(is_private_fn):
+        try:
+            if bool(is_private_fn()):
+                return True
+        except Exception:
+            pass
+    get_msg_type = getattr(event, "get_message_type", None)
+    if callable(get_msg_type):
+        try:
+            mtype = str(get_msg_type() or "").strip().lower()
+            if "friend" in mtype or "private" in mtype:
+                return True
+        except Exception:
+            pass
+    return _is_private_umo(str(getattr(event, "unified_msg_origin", "") or ""))
+
+
 def _supports_forward_message(event: AstrMessageEvent) -> bool:
     if Node is None or Nodes is None or Plain is None:
         return False
     if not callable(getattr(event, "chain_result", None)):
+        return False
+    if _is_private_session(event):
         return False
     return _get_platform_name(event) in _FORWARD_SUPPORTED_PLATFORMS
 
@@ -191,12 +254,66 @@ def _resolve_forward_uin(event: AstrMessageEvent) -> str:
     return _DEFAULT_FORWARD_UIN
 
 
+def _build_image_component(img_ref: str) -> Any | None:
+    if Image is None or not img_ref:
+        return None
+    cleaned = img_ref.strip()
+    if cleaned.startswith(("http://", "https://")):
+        from_url = getattr(Image, "fromURL", None)
+        if callable(from_url):
+            return from_url(cleaned)
+    local_path = cleaned[7:] if cleaned.startswith("file://") else cleaned
+    from_fs = getattr(Image, "fromFileSystem", None)
+    if callable(from_fs):
+        return from_fs(local_path)
+    try:
+        return Image(file=cleaned)  # type: ignore[call-arg]
+    except Exception:
+        return None
+
+
+def _build_image_message_chain(img_ref: str) -> MessageChain | None:
+    comp = _build_image_component(img_ref)
+    if comp is None:
+        return None
+    try:
+        return MessageChain([comp])  # type: ignore[call-arg]
+    except TypeError:
+        chain = MessageChain()
+        chain.chain.append(comp)
+        return chain
+
+
 def _build_nodes_component(sections: list[tuple[str, str]], uin: str) -> Any:
     nodes = [
         Node(uin=uin, name=sender, content=[Plain(text)])
         for sender, text in sections
     ]
     return Nodes(nodes=nodes)
+
+
+def _build_codes_nodes_component(
+    pure_sections: list[tuple[str, str]],
+    uin: str,
+    *,
+    overview_img_ref: str = "",
+    overview_text_node: tuple[str, str] | None = None,
+) -> tuple[Any, bool]:
+    """Build Nodes with card image (or text fallback) first + pure codes as Node 2..N."""
+    nodes: list[Any] = []
+    used_image = False
+    if overview_img_ref:
+        img_comp = _build_image_component(overview_img_ref)
+        if img_comp is not None:
+            nodes.append(Node(uin=uin, name="有效兑换码总览", content=[img_comp]))
+            used_image = True
+    if not used_image and overview_text_node is not None:
+        nodes.append(
+            Node(uin=uin, name=overview_text_node[0], content=[Plain(overview_text_node[1])])
+        )
+    for sender, pure_code in pure_sections:
+        nodes.append(Node(uin=uin, name=sender, content=[Plain(pure_code)]))
+    return Nodes(nodes=nodes), used_image
 
 
 def _build_forward_message_chain(nodes_component: Any) -> MessageChain:
@@ -293,6 +410,8 @@ class GameRadarPlugin(Star):
             return False, _DEFAULT_FORWARD_UIN
         meta = self.subscriptions.get_session_meta(umo)
         uin = _normalize_uin(meta.get("self_id", ""))
+        if _is_private_umo(umo):
+            return False, uin
         plat = meta.get("platform", "").strip().lower()
         if plat:
             return plat in _FORWARD_SUPPORTED_PLATFORMS, uin
@@ -322,34 +441,111 @@ class GameRadarPlugin(Star):
             return 0
         data, _ = await self.service.get_data(force_refresh=True)
         payloads = self.subscriptions.compute_push_payloads(data)
+        checked_at = self.service.get_last_checked_at()
         sent = 0
         for umo, payload in payloads.items():
             try:
                 supports_forward, uin = self._umo_supports_forward(umo)
-                if payload.codes_nodes and supports_forward:
-                    outside_text = (
-                        f"{payload.maintenance_text}\n\n{payload.codes_intro}"
-                        if payload.maintenance_text
-                        else str(payload.codes_intro)
-                    )
-                    await self.context.send_message(umo, MessageChain().message(outside_text))
-                    try:
-                        nodes_comp = _build_nodes_component(payload.codes_nodes, uin)
-                        await self.context.send_message(
-                            umo, _build_forward_message_chain(nodes_comp)
-                        )
-                    except Exception as fwd_exc:
-                        logger.warning(
-                            "推送兑换码合并转发消息到 %s 失败，已降级为纯文本：%s",
-                            umo,
-                            fwd_exc,
-                        )
-                        fallback = payload.codes_plain_fallback or payload.plain_text
-                        await self.context.send_message(umo, MessageChain().message(fallback))
-                    sent += 1
-                    continue
+                delivered = False
 
-                await self.context.send_message(umo, MessageChain().message(payload.plain_text))
+                if payload.maintenance_by_game:
+                    maint_delivered = False
+                    maint_img = ""
+                    if callable(getattr(self, "html_render", None)):
+                        maint_html = build_maintenance_card_html(
+                            radar_data=data,
+                            maint_by_game=payload.maintenance_by_game,
+                            title_override="游戏雷达维护更新播报",
+                            data_source="remote",
+                            checked_at=checked_at,
+                            theme=self.card_theme,
+                        )
+                        maint_img = await self._render_card_image(maint_html, "维护推送卡片")
+                    maint_chain = _build_image_message_chain(maint_img) if maint_img else None
+                    if maint_chain is not None:
+                        try:
+                            await self.context.send_message(umo, maint_chain)
+                            maint_delivered = True
+                        except Exception as img_exc:
+                            logger.warning("推送维护卡片到 %s 失败，降级为纯文本：%s", umo, img_exc)
+                    if not maint_delivered and payload.maintenance_text:
+                        await self.context.send_message(
+                            umo, MessageChain().message(payload.maintenance_text)
+                        )
+                        maint_delivered = True
+                    delivered = delivered or maint_delivered
+
+                if payload.codes_by_game:
+                    codes_delivered = False
+                    codes_img = ""
+                    if callable(getattr(self, "html_render", None)):
+                        codes_html = build_codes_card_html(
+                            radar_data=data,
+                            codes_by_game=payload.codes_by_game,
+                            title_override="新增有效兑换码速报",
+                            data_source="remote",
+                            checked_at=checked_at,
+                            theme=self.card_theme,
+                        )
+                        codes_img = await self._render_card_image(codes_html, "兑换码推送卡片")
+
+                    if supports_forward and payload.codes_nodes:
+                        intro_text = str(payload.codes_intro or "🎁 新增有效兑换码推送")
+                        await self.context.send_message(umo, MessageChain().message(intro_text))
+                        try:
+                            nodes_comp, _ = _build_codes_nodes_component(
+                                payload.codes_nodes,
+                                uin,
+                                overview_img_ref=codes_img,
+                                overview_text_node=payload.codes_overview_node,
+                            )
+                            await self.context.send_message(
+                                umo, _build_forward_message_chain(nodes_comp)
+                            )
+                            codes_delivered = True
+                        except Exception as fwd_exc:
+                            logger.warning(
+                                "推送兑换码合并转发消息到 %s 失败，尝试退回外发卡片/纯文本：%s",
+                                umo,
+                                fwd_exc,
+                            )
+                            img_chain = _build_image_message_chain(codes_img) if codes_img else None
+                            if img_chain is not None and payload.codes_pure_text:
+                                try:
+                                    await self.context.send_message(umo, img_chain)
+                                    await self.context.send_message(
+                                        umo, MessageChain().message(payload.codes_pure_text)
+                                    )
+                                    codes_delivered = True
+                                except Exception:
+                                    pass
+                            if not codes_delivered:
+                                fallback = payload.codes_plain_fallback or payload.plain_text
+                                await self.context.send_message(
+                                    umo, MessageChain().message(fallback)
+                                )
+                                codes_delivered = True
+                    else:
+                        img_chain = _build_image_message_chain(codes_img) if codes_img else None
+                        if img_chain is not None and payload.codes_pure_text:
+                            try:
+                                await self.context.send_message(umo, img_chain)
+                                await self.context.send_message(
+                                    umo, MessageChain().message(payload.codes_pure_text)
+                                )
+                                codes_delivered = True
+                            except Exception as img_exc:
+                                logger.warning(
+                                    "推送兑换码卡片到 %s 失败，降级纯文本：%s", umo, img_exc
+                                )
+                        if not codes_delivered:
+                            fallback = payload.codes_plain_fallback or payload.plain_text
+                            await self.context.send_message(umo, MessageChain().message(fallback))
+                            codes_delivered = True
+                    delivered = delivered or codes_delivered
+
+                if not delivered:
+                    await self.context.send_message(umo, MessageChain().message(payload.plain_text))
                 sent += 1
             except Exception as exc:
                 logger.warning("推送消息到 %s 失败：%s", umo, exc)
@@ -369,26 +565,97 @@ class GameRadarPlugin(Star):
         except asyncio.CancelledError:
             logger.info("GameRadarPlugin 定时推送任务已停止")
 
-    def _build_codes_results(
+    async def _build_codes_results(
         self,
         event: AstrMessageEvent,
         data: Any,
         gid: str | None,
         srv: Any,
+        *,
+        wants_text: bool = False,
+        theme: str | None = None,
+        data_source: str = "",
     ) -> list[Any]:
+        bundle = build_codes_forward_bundle(data, gid, server=srv)
+        if bundle is None:
+            return [event.plain_result(format_codes_message(data, gid, server=srv))]
+
+        if wants_text:
+            return [event.plain_result(format_codes_message(data, gid, server=srv))]
+
+        img_url = ""
+        if callable(getattr(self, "html_render", None)):
+            codes_html = build_codes_card_html(
+                radar_data=data,
+                codes_by_game=bundle.codes_by_game,
+                game_id=gid,
+                server=srv,
+                data_source=data_source,
+                checked_at=self.service.get_last_checked_at(),
+                theme=theme or self.card_theme,
+            )
+            img_url = await self._render_card_image(codes_html, "兑换码卡片")
+
         if _supports_forward_message(event):
-            bundle = build_codes_forward_bundle(data, gid, server=srv)
-            if bundle is not None:
-                try:
-                    uin = _resolve_forward_uin(event)
-                    nodes_comp = _build_nodes_component(bundle.nodes, uin)
-                    forward_res = event.chain_result([nodes_comp])
-                    return [event.plain_result(bundle.intro), forward_res]
-                except Exception as exc:
-                    logger.warning("构造兑换码合并转发消息失败，已降级为纯文本：%s", exc)
+            uin = _resolve_forward_uin(event)
+            try:
+                nodes_comp, used_img = _build_codes_nodes_component(
+                    bundle.pure_code_nodes,
+                    uin,
+                    overview_img_ref=img_url,
+                    overview_text_node=bundle.text_overview_node,
+                )
+                forward_res = event.chain_result([nodes_comp])
+                if img_url and not used_img:
+                    return [
+                        event.plain_result(bundle.intro),
+                        event.image_result(img_url),
+                        forward_res,
+                    ]
+                return [event.plain_result(bundle.intro), forward_res]
+            except Exception as exc:
+                logger.warning("构造兑换码合并转发消息失败，尝试退回非转发模式：%s", exc)
+                if img_url:
+                    return [
+                        event.image_result(img_url),
+                        event.plain_result(bundle.pure_codes_text),
+                    ]
+                return [event.plain_result(format_codes_message(data, gid, server=srv))]
+
+        if img_url:
+            return [event.image_result(img_url), event.plain_result(bundle.pure_codes_text)]
         return [event.plain_result(format_codes_message(data, gid, server=srv))]
 
-    def _build_overview_results(
+    async def _build_maintenance_results(
+        self,
+        event: AstrMessageEvent,
+        data: Any,
+        gid: str | None,
+        srv: Any,
+        *,
+        wants_text: bool = False,
+        theme: str | None = None,
+        data_source: str = "",
+    ) -> list[Any]:
+        grouped = collect_maintenance_by_game(data, gid, server=srv)
+        if not grouped or wants_text or not callable(getattr(self, "html_render", None)):
+            return [event.plain_result(format_maintenance_message(data, gid, server=srv))]
+
+        maint_html = build_maintenance_card_html(
+            radar_data=data,
+            maint_by_game=grouped,
+            game_id=gid,
+            server=srv,
+            data_source=data_source,
+            checked_at=self.service.get_last_checked_at(),
+            theme=theme or self.card_theme,
+        )
+        img_url = await self._render_card_image(maint_html, "维护情报卡片")
+        if img_url:
+            return [event.image_result(img_url)]
+        return [event.plain_result(format_maintenance_message(data, gid, server=srv))]
+
+    async def _build_overview_results(
         self,
         event: AstrMessageEvent,
         data: Any,
@@ -396,41 +663,76 @@ class GameRadarPlugin(Star):
         srv: Any,
         *,
         source_tag: str = "",
+        wants_text: bool = False,
+        theme: str | None = None,
     ) -> list[Any]:
-        if _supports_forward_message(event):
-            bundle = build_codes_forward_bundle(data, gid, server=srv)
-            if bundle is not None:
-                try:
-                    uin = _resolve_forward_uin(event)
-                    nodes_comp = _build_nodes_component(bundle.nodes, uin)
-                    forward_res = event.chain_result([nodes_comp])
-                    outside = format_overview_without_codes(
-                        data,
-                        gid,
-                        source_tag=source_tag,
-                        server=srv,
-                        codes_intro=bundle.intro,
-                    )
-                    return [event.plain_result(outside), forward_res]
-                except Exception as exc:
-                    logger.warning("构造雷达总览合并转发消息失败，已降级为纯文本：%s", exc)
-        return [
-            event.plain_result(
-                format_overview_message(data, gid, source_tag=source_tag, server=srv)
+        if wants_text:
+            return [
+                event.plain_result(
+                    format_overview_message(data, gid, source_tag=source_tag, server=srv)
+                )
+            ]
+
+        maint_grouped = collect_maintenance_by_game(data, gid, server=srv)
+        bundle = build_codes_forward_bundle(data, gid, server=srv)
+        if not maint_grouped and bundle is None:
+            return [
+                event.plain_result(
+                    format_overview_message(data, gid, source_tag=source_tag, server=srv)
+                )
+            ]
+
+        results: list[Any] = []
+        if maint_grouped:
+            results.extend(
+                await self._build_maintenance_results(
+                    event,
+                    data,
+                    gid,
+                    srv,
+                    wants_text=False,
+                    theme=theme,
+                    data_source=source_tag,
+                )
             )
-        ]
+
+        if bundle is not None:
+            results.extend(
+                await self._build_codes_results(
+                    event,
+                    data,
+                    gid,
+                    srv,
+                    wants_text=False,
+                    theme=theme,
+                    data_source=source_tag,
+                )
+            )
+        else:
+            results.append(event.plain_result(format_codes_message(data, gid, server=srv)))
+        return results
 
     @filter.command("兑换码")
     async def cmd_codes(self, event: AstrMessageEvent, game: str = "", server: str = "") -> Any:
         """查询游戏最新前瞻/活动兑换码"""
+        raw_query = f"{game} {server}".strip()
+        cleaned_query, wants_text, theme = _split_query_and_card_flags(raw_query, self.card_theme)
         try:
-            gid, srv = parse_game_and_server(f"{game} {server}".strip())
+            gid, srv = parse_game_and_server(cleaned_query)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
-            data, _ = await self.service.get_data()
-            for res in self._build_codes_results(event, data, gid, srv):
+            data, source = await self.service.get_data()
+            for res in await self._build_codes_results(
+                event,
+                data,
+                gid,
+                srv,
+                wants_text=wants_text,
+                theme=theme,
+                data_source=source,
+            ):
                 yield res
         except Exception as exc:
             logger.error("查询兑换码失败：%s", exc)
@@ -441,14 +743,25 @@ class GameRadarPlugin(Star):
         self, event: AstrMessageEvent, game: str = "", server: str = ""
     ) -> Any:
         """查询游戏版本更新停服维护时间"""
+        raw_query = f"{game} {server}".strip()
+        cleaned_query, wants_text, theme = _split_query_and_card_flags(raw_query, self.card_theme)
         try:
-            gid, srv = parse_game_and_server(f"{game} {server}".strip())
+            gid, srv = parse_game_and_server(cleaned_query)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
-            data, _ = await self.service.get_data()
-            yield event.plain_result(format_maintenance_message(data, gid, server=srv))
+            data, source = await self.service.get_data()
+            for res in await self._build_maintenance_results(
+                event,
+                data,
+                gid,
+                srv,
+                wants_text=wants_text,
+                theme=theme,
+                data_source=source,
+            ):
+                yield res
         except Exception as exc:
             logger.error("查询维护信息失败：%s", exc)
             yield event.plain_result(f"获取维护信息失败，请稍后重试：{exc}")
@@ -491,7 +804,7 @@ class GameRadarPlugin(Star):
                 yield res
             return
         if subcmd == "games":
-            async for res in self.radar_games(event):
+            async for res in self.radar_games(event, rest):
                 yield res
             return
         if subcmd == "refresh":
@@ -507,8 +820,9 @@ class GameRadarPlugin(Star):
                 yield res
             return
 
+        cleaned_tail, _, _ = _split_query_and_card_flags(tail, self.card_theme)
         try:
-            parse_game_and_server(tail)
+            parse_game_and_server(cleaned_tail)
         except ValueError:
             yield event.plain_result(
                 f"未识别的子命令或游戏：{tail}。"
@@ -522,15 +836,25 @@ class GameRadarPlugin(Star):
     async def radar_status(
         self, event: AstrMessageEvent, game: str = "", server: str = ""
     ) -> Any:
-        """查看游戏综合雷达状态（维护外显 + 有效兑换码合并转发）"""
+        """查看游戏综合雷达状态（维护卡片 + 有效兑换码卡片/合并转发）"""
+        raw_query = f"{game} {server}".strip()
+        cleaned_query, wants_text, theme = _split_query_and_card_flags(raw_query, self.card_theme)
         try:
-            gid, srv = parse_game_and_server(f"{game} {server}".strip())
+            gid, srv = parse_game_and_server(cleaned_query)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
             data, source = await self.service.get_data()
-            for res in self._build_overview_results(event, data, gid, srv, source_tag=source):
+            for res in await self._build_overview_results(
+                event,
+                data,
+                gid,
+                srv,
+                source_tag=source,
+                wants_text=wants_text,
+                theme=theme,
+            ):
                 yield res
         except Exception as exc:
             logger.error("查询雷达状态失败：%s", exc)
@@ -652,15 +976,38 @@ class GameRadarPlugin(Star):
             format_subscriptions_message(subs, enable_push=self.enable_push)
         )
 
-    async def radar_games(self, event: AstrMessageEvent) -> Any:
-        """查看当前支持的所有游戏、别名与区服"""
+    async def radar_games(self, event: AstrMessageEvent, mode: str = "") -> Any:
+        """查看当前支持的所有游戏、别名与区服（支持卡片与 text 降级）"""
+        raw_mode = (mode or _extract_command_tail(event, _GAMES_PATTERNS)).strip()
+        wants_text, theme = _parse_card_mode(raw_mode, self.card_theme)
+        renderer = getattr(self, "html_render", None)
+        if wants_text or not callable(renderer):
+            yield event.plain_result(format_games_message())
+            return
+
+        radar_data, data_source = await self._fetch_card_data()
+        checked_at = self.service.get_last_checked_at()
+        subs = self.subscriptions.get_subscription_details(event.unified_msg_origin)
+        html_str = build_games_card_html(
+            radar_data=radar_data,
+            data_source=data_source,
+            checked_at=checked_at,
+            subscriptions=subs,
+            theme=theme,
+        )
+        img_url = await self._render_card_image(html_str, "支持游戏清单卡片")
+        if img_url:
+            yield event.image_result(img_url)
+            return
         yield event.plain_result(format_games_message())
 
     async def radar_refresh(self, event: AstrMessageEvent) -> Any:
         """强制刷新雷达数据（仅管理员）"""
         try:
             data, source = await self.service.get_data(force_refresh=True)
-            for res in self._build_overview_results(event, data, None, None, source_tag=source):
+            for res in await self._build_overview_results(
+                event, data, None, None, source_tag=source
+            ):
                 yield res
         except Exception as exc:
             logger.error("强制刷新雷达数据失败：%s", exc)
@@ -736,7 +1083,24 @@ class GameRadarPlugin(Star):
             if bundle is not None:
                 try:
                     uin = _resolve_forward_uin(event)
-                    nodes_comp = _build_nodes_component(bundle.nodes, uin)
+                    img_url = ""
+                    if callable(getattr(self, "html_render", None)):
+                        codes_html = build_codes_card_html(
+                            radar_data=data,
+                            codes_by_game=bundle.codes_by_game,
+                            game_id=gid,
+                            server=srv,
+                            data_source=source,
+                            checked_at=self.service.get_last_checked_at(),
+                            theme=self.card_theme,
+                        )
+                        img_url = await self._render_card_image(codes_html, "LLM 兑换码卡片")
+                    nodes_comp, _ = _build_codes_nodes_component(
+                        bundle.pure_code_nodes,
+                        uin,
+                        overview_img_ref=img_url,
+                        overview_text_node=bundle.text_overview_node,
+                    )
                     await self.context.send_message(
                         event.unified_msg_origin,
                         _build_forward_message_chain(nodes_comp),

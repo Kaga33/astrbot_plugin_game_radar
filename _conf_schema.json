@@ -34,7 +34,7 @@
     "default": ["wuthering_waves", "zzz"]
   },
   "card_theme": {
-    "description": "帮助与订阅卡片视觉主题（dark=深色护眼模式，light=浅色模式，auto=按东八区昼夜自动切换）",
+    "description": "雷达卡片视觉主题（dark=深色护眼模式，light=浅色模式，auto=按东八区昼夜自动切换）",
     "type": "string",
     "options": ["dark", "light", "auto"],
     "default": "dark"

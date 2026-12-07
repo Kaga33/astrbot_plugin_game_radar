@@ -13,13 +13,17 @@ from pathlib import Path
 import pytest
 
 from src.adapters.base import BaseGameAdapter
+from src.card_renderer import export_card_artifact
 from src.config import CN_TZ, ROOT_DIR, now_cn
 from src.main import main as cli_main
 from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
 from src.render_card import (
     ASSETS_DIR,
+    build_codes_card_html,
+    build_games_card_html,
     build_help_card_html,
     build_help_text,
+    build_maintenance_card_html,
     build_subs_card_html,
     get_project_version,
     load_game_icon_data_uri,
@@ -352,21 +356,189 @@ def test_cli_export_help_and_subs_html(tmp_path: Path) -> None:
 
 
 def test_render_card_pure_stdlib_no_astrbot_or_logging() -> None:
-    render_card_path = ROOT_DIR / "src" / "render_card.py"
-    tree = ast.parse(render_card_path.read_text(encoding="utf-8"))
-    imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imported.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            if node.level == 0:
-                imported.add(node.module.split(".")[0])
+    for rel_path in ("render_card.py", "code_ranking.py", "card_renderer.py"):
+        module_path = ROOT_DIR / "src" / rel_path
+        tree = ast.parse(module_path.read_text(encoding="utf-8"))
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                if node.level == 0:
+                    imported.add(node.module.split(".")[0])
 
-    assert "astrbot" not in imported
-    assert "logging" not in imported
-    assert "httpx" not in imported
-    assert "pydantic" not in imported
+        assert "astrbot" not in imported
+        assert "logging" not in imported
+        assert "httpx" not in imported
+        assert "pydantic" not in imported
+
+
+def test_build_codes_maint_and_games_cards_html_and_filtering(tmp_path: Path) -> None:
+    now = now_cn()
+    data = RadarData(
+        generated_at=now,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ZZZSMALL",
+                        game_id="zzz",
+                        server="cn",
+                        rewards="丁尼×5000",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="ZZZTOP",
+                        game_id="zzz",
+                        server="cn",
+                        channel="前瞻直播",
+                        rewards="菲林×300",
+                        expire_at=now + timedelta(hours=10),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="ZZZHIST",
+                        game_id="zzz",
+                        server="cn",
+                        tags=["往期"],
+                        rewards="菲林×600",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    ),
+                    RedeemCode(
+                        code="ZZZEXP",
+                        game_id="zzz",
+                        server="cn",
+                        rewards="菲林×100",
+                        status="expired",
+                        first_seen_at=now - timedelta(days=3),
+                        updated_at=now,
+                    ),
+                ],
+                maintenance=[
+                    MaintenanceInfo(
+                        game_id="zzz",
+                        server="cn",
+                        version="3.5",
+                        title="3.5版本停服维护",
+                        start_time=now + timedelta(hours=3),
+                        end_time=now + timedelta(hours=8),
+                        end_time_estimated=True,
+                        compensation="菲林×300",
+                        status="upcoming",
+                        updated_at=now,
+                    )
+                ],
+            )
+        },
+    )
+
+    # 1. Codes card: excludes historical/expired, sorts top first, omits '未公布'
+    codes_html = build_codes_card_html(radar_data=data, game_id="zzz", theme="dark", now=now)
+    assert "<!DOCTYPE html>" in codes_html
+    assert "ZZZTOP" in codes_html
+    assert "ZZZSMALL" in codes_html
+    assert "ZZZHIST" not in codes_html
+    assert "ZZZEXP" not in codes_html
+    assert "未公布" not in codes_html
+    assert codes_html.index("ZZZTOP") < codes_html.index("ZZZSMALL")
+    assert "菲林×300" in codes_html
+
+    # 2. Maintenance card: shows status badge, countdown, time range & compensation
+    maint_html = build_maintenance_card_html(radar_data=data, game_id="zzz", theme="light", now=now)
+    assert '<html lang="zh-CN" class="theme-light">' in maint_html
+    assert "即将维护" in maint_html
+    assert "距开始 3小时" in maint_html
+    assert "v3.5" in maint_html
+    assert "补偿：菲林×300" in maint_html
+
+    # 3. Games card & help card active code counts exclude '[往期]'
+    games_html = build_games_card_html(
+        adapters=[_DummyAdapterA, _DummyXSSAdapter],
+        radar_data=data,
+        subscriptions={"wuthering_waves": ["cn"]},
+    )
+    assert "支持游戏与区服清单" in games_html
+    assert "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;" in games_html
+    help_html = build_help_card_html(adapters=[_DummyAdapterA], radar_data=data)
+    assert "游戏前瞻雷达" in help_html
+
+    # 4. CLI export commands for codes / maint / games
+    codes_out = tmp_path / "codes.html"
+    maint_out = tmp_path / "maint.html"
+    games_out = tmp_path / "games.html"
+    assert cli_main(["--export-codes-html", str(codes_out), "--card-theme", "dark"]) == 0
+    assert cli_main(["--export-maint-html", str(maint_out), "--card-theme", "light"]) == 0
+    assert cli_main(["--export-games-html", str(games_out)]) == 0
+    assert codes_out.is_file() and maint_out.is_file() and games_out.is_file()
+
+
+@pytest.mark.asyncio
+async def test_card_renderer_adapter_backend_and_fallback(tmp_path: Path) -> None:
+    class _FakeBackend:
+        name = "fake_playwright"
+
+        async def render(
+            self,
+            html: str,
+            output_path: Path,
+            *,
+            viewport_width: int = 860,
+            image_type: str = "jpeg",
+            quality: int = 92,
+        ) -> Path:
+            output_path.write_bytes(b"FAKEJPEG")
+            return output_path
+
+    class _FailBackend:
+        name = "broken"
+
+        async def render(self, html: str, output_path: Path, **kwargs) -> Path:
+            raise RuntimeError("browser crashed")
+
+    # 1. Working backend exports image
+    img_out = tmp_path / "card.jpg"
+    res_img = await export_card_artifact(
+        "<html><body>ok</body></html>",
+        img_out,
+        fallback_text="fallback",
+        render_image=True,
+        backend=_FakeBackend(),
+    )
+    assert res_img.mode == "image"
+    assert res_img.image_path == img_out
+    assert img_out.read_bytes() == b"FAKEJPEG"
+
+    # 2. Failing backend degrades to .html
+    fail_out = tmp_path / "degraded.jpg"
+    res_html = await export_card_artifact(
+        "<html><body>fallback_html</body></html>",
+        fail_out,
+        fallback_text="fallback",
+        render_image=True,
+        backend=_FailBackend(),
+    )
+    assert res_html.mode == "html"
+    assert res_html.html_path == tmp_path / "degraded.html"
+    assert res_html.html_path.is_file()
+
+    # 3. No output_path degrades to text
+    res_text = await export_card_artifact(
+        "<html></html>",
+        None,
+        fallback_text="plain text output",
+        render_image=False,
+    )
+    assert res_text.mode == "text"
+    assert res_text.text == "plain text output"
 
 
 def _install_local_astrbot_stubs(

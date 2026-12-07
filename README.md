@@ -101,13 +101,13 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 | 指令 | 权限 | 说明 |
 | --- | --- | --- |
-| `/兑换码 [游戏] [国服\|国际服]` | 所有人 | 查询最新有效前瞻/活动兑换码（支持按游戏、区服筛选；OneBot/QQ 平台外层提示来源 + 合并转发，其他平台自动降级纯文本） |
-| `/维护 [游戏] [国服\|国际服]` | 所有人 | 查询版本更新停服维护时间与补偿（区分国服/国际服） |
-| `/radar [游戏] [区服]` | 所有人 | 快捷查看游戏维护状态与有效兑换码总览（等价于 `/radar status [游戏] [区服]`；OneBot/QQ 下维护外显 + 兑换码合并转发） |
-| `/radar status [游戏] [区服]` | 所有人 | 查看维护状态 + 有效兑换码总览 |
+| `/兑换码 [游戏] [国服\|国际服] [text]` | 所有人 | 查询有效兑换码（自动过滤过期与 `[往期]` 码并按奖励价值降序；OneBot 群聊投递「外层摘要 + 合并转发（总览卡片 + 逐条纯码）」，私聊与其他平台自动降级「总览卡片 + 每行一码纯文本」，附加 `text` 输出纯文本） |
+| `/维护 [游戏] [国服\|国际服] [text]` | 所有人 | 查询版本更新停服维护时间、倒计时与补偿卡片（无近期维护记录时直接返回简短纯文本） |
+| `/radar [游戏] [区服]` | 所有人 | 快捷查看游戏维护状态卡片与有效兑换码总览（等价于 `/radar status [游戏] [区服]`） |
+| `/radar status [游戏] [区服]` | 所有人 | 查看维护状态卡片 + 有效兑换码总览 |
 | `/radar codes [游戏] [区服]` | 所有人 | 同 `/兑换码` |
 | `/radar maint [游戏] [区服]` | 所有人 | 同 `/维护` |
-| `/radar games` | 所有人 | 查看支持的所有游戏、简称与区服 |
+| `/radar games [dark\|light\|text]` | 所有人 | 查看支持的游戏、简称与实时状态卡片（带 `text` 输出纯文本） |
 | `/radar sub [游戏[区服] ...]` | 所有人 | 批量订阅推送（如 `/radar sub 鸣潮 原神全服 明日方舟国际服`；留空订阅默认列表） |
 | `/radar unsub [游戏[区服] ...]` | 所有人 | 批量退订指定游戏/区服（留空清空当前会话全部订阅） |
 | `/radar subs [dark\|light\|text]` | 所有人 | 查看当前会话订阅看板卡片（展示分服实时状态与有效码数，带 `text` 输出纯文本） |
@@ -123,10 +123,10 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 | `fetch_mode` | `auto` | `auto`（优先拉取 GitHub 仓库 `latest.json`，失败自动直连官方接口）、`direct`（始终直连官方接口）、`remote`（仅拉取远程 JSON） |
 | `data_url` | 仓库 raw 地址 | 远程 `latest.json` 地址（支持逗号分隔多个候选地址；使用默认地址时会自动附带 jsDelivr 镜像回退） |
 | `cache_ttl_minutes` | `15` | 本地缓存有效期（分钟），`0` 表示每次查询实时刷新 |
-| `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线，不补推历史已有条目；OneBot/QQ 平台新增兑换码自动以合并转发推送） |
+| `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线；维护推卡片，新兑换码推「总览卡片 + 逐条纯码」） |
 | `push_interval_minutes` | `30` | 定时推送轮询间隔（最低 5 分钟） |
 | `default_games` | `["wuthering_waves", "zzz"]` | `/radar sub` 不指定游戏时默认订阅列表 |
-| `card_theme` | `dark` | 帮助与订阅卡片主题（`dark` 深色护眼 / `light` 浅色 / `auto` 东八区昼夜自动切换） |
+| `card_theme` | `dark` | 各类卡片视觉主题（`dark` 深色护眼 / `light` 浅色 / `auto` 东八区昼夜自动切换） |
 | `enable_llm_fallback` | `false` | 直连抓取时是否使用 OpenAI 兼容模型补全非标准公告（关闭时严格使用纯正则模式） |
 | `llm_api_key` | `""` | 可选：大模型 API Key（仅 `enable_llm_fallback` 为 `true` 时生效） |
 | `llm_base_url` | `https://api.openai.com/v1` | 可选：OpenAI 兼容接口 Base URL |
@@ -171,8 +171,11 @@ uv run python -m src.main --dry-run
 # 仅抓取单款游戏
 uv run python -m src.main --only zzz
 
-# 导出静态 HTML 帮助卡片（用于离线浏览器预览）
+# 导出静态 HTML 帮助/兑换码/维护/游戏卡片（用于离线浏览器预览；附加 --render-image 可在装有 playwright 时导出图片）
 uv run python -m src.main --export-help-html help_preview.html
+uv run python -m src.main --export-codes-html codes_preview.html --game 绝区零
+uv run python -m src.main --export-maint-html maint_preview.html
+uv run python -m src.main --export-games-html games_preview.html
 ```
 
 运行测试与代码规范检查：

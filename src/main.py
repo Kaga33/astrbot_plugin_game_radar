@@ -9,13 +9,27 @@ from dotenv import load_dotenv
 
 from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
-from .config import LATEST_PATH, MANUAL_PATH, README_PATH, atomic_write_text, now_cn
+from .card_renderer import export_card_artifact
+from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
 from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
-from .render_card import build_help_card_html, build_subs_card_html
+from .render_card import (
+    build_codes_card_html,
+    build_games_card_html,
+    build_help_card_html,
+    build_help_text,
+    build_maintenance_card_html,
+    build_subs_card_html,
+)
 from .render_readme import has_radar_markers, render_dashboard, update_readme
+from .service import (
+    format_codes_message,
+    format_games_message,
+    format_maintenance_message,
+    parse_game_and_server,
+)
 
 
 async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
@@ -160,25 +174,65 @@ def main(argv: list[str] | None = None) -> int:
         help="导出静态 HTML 订阅看板卡片到指定路径并退出",
     )
     parser.add_argument(
+        "--export-codes-html",
+        default=None,
+        help="导出静态 HTML 有效兑换码总览卡片到指定路径并退出",
+    )
+    parser.add_argument(
+        "--export-maint-html",
+        default=None,
+        help="导出静态 HTML 停服维护情报卡片到指定路径并退出",
+    )
+    parser.add_argument(
+        "--export-games-html",
+        default=None,
+        help="导出静态 HTML 支持游戏清单卡片到指定路径并退出",
+    )
+    parser.add_argument(
+        "--game",
+        default="",
+        help="导出兑换码或维护卡片时可选筛选的游戏名称或代号",
+    )
+    parser.add_argument(
+        "--server",
+        default="",
+        help="导出兑换码或维护卡片时可选筛选的区服（cn / global）",
+    )
+    parser.add_argument(
+        "--render-image",
+        action="store_true",
+        help="导出卡片时尝试调用本地可选渲染器（如 playwright）导出图片，不可用则自动降级 HTML",
+    )
+    parser.add_argument(
         "--card-theme",
         choices=("dark", "light", "auto"),
         default="dark",
         help="导出卡片时的主题（默认 dark）",
     )
     args = parser.parse_args(argv)
+
+    def _export_card(out_str: str, html_doc: str, fallback_text: str, label: str) -> int:
+        res = asyncio.run(
+            export_card_artifact(
+                html_doc,
+                Path(out_str),
+                fallback_text=fallback_text,
+                render_image=args.render_image,
+            )
+        )
+        exported_path = res.image_path or res.html_path
+        logger.info("已导出%s（mode=%s）：%s", label, res.mode, exported_path)
+        return 0
+
     if args.export_help_html:
-        out_path = Path(args.export_help_html)
         history = load_history(LATEST_PATH)
         html_doc = build_help_card_html(
             radar_data=history,
             data_source="cache" if history is not None else "",
             theme=args.card_theme,
         )
-        atomic_write_text(out_path, html_doc)
-        logger.info("已导出静态 HTML 帮助卡片至：%s", out_path)
-        return 0
+        return _export_card(args.export_help_html, html_doc, build_help_text(), "帮助卡片")
     if args.export_subs_html:
-        out_path = Path(args.export_subs_html)
         history = load_history(LATEST_PATH)
         sample_subs = {
             "wuthering_waves": ["cn", "global"],
@@ -191,9 +245,44 @@ def main(argv: list[str] | None = None) -> int:
             enable_push=True,
             theme=args.card_theme,
         )
-        atomic_write_text(out_path, html_doc)
-        logger.info("已导出静态 HTML 订阅卡片至：%s", out_path)
-        return 0
+        return _export_card(args.export_subs_html, html_doc, "", "订阅卡片")
+    if args.export_games_html:
+        history = load_history(LATEST_PATH)
+        html_doc = build_games_card_html(
+            radar_data=history,
+            data_source="cache" if history is not None else "",
+            theme=args.card_theme,
+        )
+        return _export_card(
+            args.export_games_html, html_doc, format_games_message(), "支持游戏卡片"
+        )
+    if args.export_codes_html or args.export_maint_html:
+        try:
+            gid, srv = parse_game_and_server(args.game, args.server)
+        except ValueError as exc:
+            logger.error("%s", exc)
+            return 2
+        history = load_history(LATEST_PATH)
+        src = "cache" if history is not None else ""
+        if args.export_codes_html:
+            html_doc = build_codes_card_html(
+                radar_data=history,
+                game_id=gid,
+                server=srv,
+                data_source=src,
+                theme=args.card_theme,
+            )
+            fallback = format_codes_message(history, gid, server=srv) if history else ""
+            return _export_card(args.export_codes_html, html_doc, fallback, "兑换码总览卡片")
+        html_doc = build_maintenance_card_html(
+            radar_data=history,
+            game_id=gid,
+            server=srv,
+            data_source=src,
+            theme=args.card_theme,
+        )
+        fallback = format_maintenance_message(history, gid, server=srv) if history else ""
+        return _export_card(args.export_maint_html, html_doc, fallback, "停服维护卡片")
     readme_out = Path(args.readme_out) if args.readme_out else None
     return asyncio.run(
         run_radar(
