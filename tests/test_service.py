@@ -542,6 +542,10 @@ def test_resolve_server_and_parse_game_and_server() -> None:
     assert parse_game_and_server("胜利女神：妮姬国服") == ("nikke", "cn")
     assert parse_game_and_server("崩坏：星穹铁道：国际服") == ("hsr", "global")
     assert parse_game_and_server("明日方舟：终末地:cn") == ("endfield", "cn")
+    assert parse_game_and_server("异环") == ("nte", None)
+    assert parse_game_and_server("yh") == ("nte", None)
+    assert parse_game_and_server("异环国服") == ("nte", "cn")
+    assert parse_game_and_server("nte:global") == ("nte", "global")
     with pytest.raises(ValueError):
         parse_game_and_server("鸣潮 绝区零")
 
@@ -575,6 +579,9 @@ def test_parse_subscription_targets_batch_and_errors() -> None:
     }
     assert parse_subscription_targets("胜利女神：妮姬国服") == {
         "nikke": ["cn"],
+    }
+    assert parse_subscription_targets("异环 异环国服 nte:global") == {
+        "nte": ["cn", "global"],
     }
 
     with pytest.raises(ValueError, match="请先指定要订阅的游戏名称"):

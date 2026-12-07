@@ -25,10 +25,10 @@
 ## 2. 新增游戏适配器
 
 1. 在 `src/adapters/` 下新建单个 `.py` 文件，继承 `BaseGameAdapter`（同厂游戏优先复用 `BaseHoyoverseAdapter` / `BaseKuroAdapter`；抽象基类不设有效 `game_id`，共享工具模块须以下划线开头如 `_web_utils.py`，以免被 `discover_adapters()` 误注册），声明 `game_id`、`display_name`、`aliases`、`supported_servers`、`icon_filename`，并实现 `fetch_codes()` 与 `fetch_maintenance()`。
-2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`；社区聚合源须过滤单账号限用码与已过期码，并将海外时区（UTC / JST / UTC-7 等）统一换算为 `CN_TZ`（`+08:00`）；若适配器接入权威聚合主源且该源下架无明确过期时间的条目需自动退役，须声明 `authoritative_code_sources` 并在 `merge()` 中按前缀匹配处理。
-3. 需在 `assets/icons/{game_id}.png` 配备官方 `96×96` 轻量量化 PNG 图标（单张 `<= 15 KB`，全游戏总计 `< 120 KB`），并在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称，同步将实测可用接口记录到 `docs/DATA_SOURCES.md`。
-4. 在 `tests/fixtures/` 添加脱敏模拟响应；适配器单测按厂商/分组拆分至独立测试文件（如 `tests/test_adapters_hoyoverse.py`、`tests/test_adapters_kuro.py`、`tests/test_adapters_t2.py`），使用 `respx` 覆盖正常解析、部分源失败容错及全源失败抛异常，并在 `tests/test_adapters.py` 同步更新 `discover_adapters()` 全量断言。
-5. 按需同步更新 `metadata.yaml`（`desc`）、`pyproject.toml`（`description`）中的支持游戏数量描述，以及 GitHub 仓库的 About 描述与 Topics。
+2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`；维护公告解析须显式跳过「不停服更新公告」等非停服热更通告，避免误报停服维护；社区聚合源须过滤单账号限用码与已过期码，并将海外时区（UTC / JST / UTC-7 等）统一换算为 `CN_TZ`（`+08:00`）；若适配器接入权威聚合主源且该源下架无明确过期时间的条目需自动退役，须声明 `authoritative_code_sources` 并在 `merge()` 中按前缀匹配处理。
+3. 需在 `assets/icons/{game_id}.png` 配备官方 `96×96` 轻量量化 PNG 图标（单张 `<= 15 KB`，全游戏总计 `< 120 KB`），在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称，在 `src/code_ranking.py`（`_REWARD_RULES`）补充该游戏的抽卡券、核心抽卡货币（按 1 抽 = 1000 分归一化）、养成材料与基础货币关键词，并同步将实测可用接口记录到 `docs/DATA_SOURCES.md`。
+4. 在 `tests/fixtures/` 添加脱敏模拟响应；适配器单测按厂商/分组拆分至独立测试文件（如 `tests/test_adapters_hoyoverse.py`、`tests/test_adapters_kuro.py`、`tests/test_adapters_t2.py`），使用 `respx` 覆盖正常解析、部分源失败容错及全源失败抛异常，并同步更新 `tests/test_adapters.py`（`discover_adapters()` 全量断言）、`tests/test_render_card.py`（`EXPECTED_GAME_IDS`）、`tests/test_astrbot_plugin.py`（统一 `logger` 模块清单）、`tests/test_code_ranking.py` 与 `tests/test_service.py`（别名与区服解析）。
+5. 按需同步更新 `_conf_schema.json`（`default_games.description`）、`README.md`、`main.py`（`query_game_radar` 文档字符串）、`metadata.yaml`（`short_desc` / `desc`）、`pyproject.toml`（`description`）中的支持游戏列表与数量描述，以及 GitHub 仓库的 About 描述与 Topics。
 
 ## 3. Windows 与运行环境约定
 

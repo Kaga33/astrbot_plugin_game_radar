@@ -1051,11 +1051,11 @@ class GameRadarPlugin(Star):
         """查询多款二次元游戏的前瞻/活动兑换码以及版本更新停服维护时间。
 
         支持游戏：鸣潮、绝区零、原神、崩坏：星穹铁道、战双帕弥什、
-        胜利女神：妮姬、蔚蓝档案、明日方舟、明日方舟：终末地。
+        胜利女神：妮姬、蔚蓝档案、明日方舟、明日方舟：终末地、异环。
 
         Args:
             game(string): 游戏名称或代号（如 鸣潮/mc、绝区零/zzz、原神/ys、
-                星铁/hsr、战双/pgr、妮姬/nikke、蔚蓝档案/ba、方舟/ak、终末地/endfield），
+                星铁/hsr、战双/pgr、妮姬/nikke、蔚蓝档案/ba、方舟/ak、终末地/endfield、异环/nte），
                 留空查全部。
             topic(string): 查询主题，可选 codes（兑换码）、maintenance（维护）、all（全部）。
             server(string): 可选区服筛选，如 cn/国服、global/国际服，留空查全部区服。

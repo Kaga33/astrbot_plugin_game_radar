@@ -10,6 +10,7 @@ import respx
 
 from src.adapters import blue_archive as ba_mod
 from src.adapters import discover_adapters
+from src.adapters import nte as nte_mod
 from src.adapters._web_utils import (
     infer_channel,
     is_en_maintenance_title,
@@ -21,6 +22,7 @@ from src.adapters.arknights import ArknightsAdapter
 from src.adapters.blue_archive import BlueArchiveAdapter
 from src.adapters.endfield import EndfieldAdapter
 from src.adapters.nikke import NikkeAdapter
+from src.adapters.nte import NTEAdapter
 from src.config import CN_TZ
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -28,7 +30,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 def test_discover_adapters_registers_t2_games() -> None:
     ids = {cls.game_id for cls in discover_adapters()}
-    assert {"arknights", "blue_archive", "endfield", "nikke"}.issubset(ids)
+    assert {"arknights", "blue_archive", "endfield", "nikke", "nte"}.issubset(ids)
 
 
 def test_web_utils_helpers() -> None:
@@ -564,6 +566,233 @@ async def test_endfield_adapter_partial_failure_and_all_fail() -> None:
 
         async with httpx.AsyncClient() as client:
             adapter = EndfieldAdapter(client=client, llm=None, now=now)
+            with pytest.raises(RuntimeError):
+                await adapter.fetch_codes()
+            with pytest.raises(RuntimeError):
+                await adapter.fetch_maintenance()
+
+
+async def test_nte_adapter_cn_global_and_prydwen_primary() -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
+    cn_js = (FIXTURES / "nte_cn_news.js").read_text(encoding="utf-8")
+    cn_maint = (FIXTURES / "nte_cn_maint_detail.html").read_text(encoding="utf-8")
+    cn_code = (FIXTURES / "nte_cn_code_detail.html").read_text(encoding="utf-8")
+    gl_js = (FIXTURES / "nte_global_news.js").read_text(encoding="utf-8")
+    gl_maint = (FIXTURES / "nte_global_maint_detail.html").read_text(encoding="utf-8")
+    prydwen_html = (FIXTURES / "nte_prydwen_codes.html").read_text(encoding="utf-8")
+
+    with respx.mock(assert_all_called=False) as mock:
+        cn_js_route = mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text=cn_js)
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261125/265226.html").mock(
+            return_value=httpx.Response(200, text=cn_maint)
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261104/264869.html").mock(
+            return_value=httpx.Response(200, text="<html><body><p>暂无详情</p></body></html>")
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/20261101/264800.html").mock(
+            return_value=httpx.Response(200, text=cn_code)
+        )
+        gl_js_route = mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text=gl_js)
+        )
+        gl_maint_route = mock.get(
+            "https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html"
+        ).mock(return_value=httpx.Response(200, text=gl_maint))
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text=prydwen_html)
+        )
+        ntebuild_route = mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        pt_route = mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    # Single-run caching & deduplication
+    assert cn_js_route.call_count == 1
+    assert gl_js_route.call_count == 1
+    assert gl_maint_route.call_count == 1
+    # Prydwen succeeded -> fallback aggregators must not be called
+    assert ntebuild_route.call_count == 0
+    assert pt_route.call_count == 0
+
+    by_code = {c.code: c for c in codes}
+    assert set(by_code) == {"COMEBACK", "NTEGIFT", "NTECN2026LIVE"}
+    assert by_code["COMEBACK"].server == "global"
+    assert by_code["COMEBACK"].rewards == "Fabricated Dice ×1"
+    assert by_code["NTEGIFT"].channel == "前瞻直播"
+    assert by_code["NTEGIFT"].rewards == "Annulith ×50, Rising Hunter Guide ×5"
+    assert by_code["NTEGIFT"].expire_at == datetime(2026, 12, 20, 23, 59, tzinfo=CN_TZ)
+    assert by_code["NTECN2026LIVE"].server == "cn"
+    assert by_code["NTECN2026LIVE"].expire_at == datetime(2026, 12, 31, 23, 59, tzinfo=CN_TZ)
+    assert "MANUALEXP" not in by_code
+    assert "ARCHIVED01" not in by_code
+    assert "SINGLE99" not in by_code
+    assert "NTESINGLE123" not in by_code
+
+    assert len(maint) == 2
+    by_srv = {m.server: m for m in maint}
+    assert by_srv["cn"].start_time == datetime(2026, 11, 26, 6, 0, tzinfo=CN_TZ)
+    assert by_srv["cn"].end_time == datetime(2026, 11, 26, 11, 0, tzinfo=CN_TZ)
+    assert "环石*300" in by_srv["cn"].compensation
+    assert by_srv["global"].start_time == datetime(2026, 12, 2, 6, 0, tzinfo=CN_TZ)
+    assert by_srv["global"].end_time == datetime(2026, 12, 2, 11, 0, tzinfo=CN_TZ)
+
+
+async def test_nte_adapter_fallbacks_and_html_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
+    ntebuild_html = (FIXTURES / "nte_ntebuild_codes.html").read_text(encoding="utf-8")
+    pt_html = (FIXTURES / "nte_pockettactics_codes.html").read_text(encoding="utf-8")
+    cn_maint = (FIXTURES / "nte_cn_maint_detail.html").read_text(encoding="utf-8")
+    cn_board_html = (
+        '<div class="header"><a href="/ignore.html"><h2 class="title">Header</h2></a></div>'
+        '<div class="listNews">'
+        '<a href="/news/gamebroad/20261125/265226.html">'
+        '<div class="listItem"><h2 class="title">《异环》11月26日停服维护公告</h2></div></a>'
+        '<a href="/news/gamebroad/20261113/265045.html">'
+        '<div class="listItem"><h2 class="title">《异环》11月13日不停服更新公告</h2></div></a>'
+        "</div><div class=\"abs auto listPage\"></div>"
+    )
+
+    info_logs: list[str] = []
+    warn_logs: list[str] = []
+
+    class _LogSpy:
+        def debug(self, *a, **kw):
+            pass
+
+        def info(self, msg, *args, **kw):
+            info_logs.append(msg % args if args else str(msg))
+
+        def warning(self, msg, *args, **kw):
+            warn_logs.append(msg % args if args else str(msg))
+
+    monkeypatch.setattr(nte_mod, "logger", _LogSpy())
+
+    # 1. Prydwen 403 -> logs INFO and falls back to NTEBuild; JS 404 -> falls back to HTML listing
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(403, text="Forbidden")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(200, text=ntebuild_html)
+        )
+        pt_route = mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text=pt_html)
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(404, text="not found")
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text=cn_board_html)
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text='<div class="listNews"></div>')
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261125/265226.html").mock(
+            return_value=httpx.Response(200, text=cn_maint)
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+            maint = await adapter.fetch_maintenance()
+
+    assert pt_route.call_count == 0
+    by_code = {c.code: c for c in codes}
+    assert set(by_code) == {"CALLELYMS", "COMEBACK"}
+    assert by_code["CALLELYMS"].rewards == "30 Annulith, 20,000 Fons"
+    assert len(maint) == 1 and maint[0].server == "cn"
+    assert any("HTTP 403" in log for log in info_logs)
+
+    # 2. Prydwen + NTEBuild fail -> falls back to PocketTactics
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text=pt_html)
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            pt_codes = await adapter.fetch_codes()
+
+    assert {c.code for c in pt_codes} == {"NTEGIFT", "NTESUB01"}
+
+
+async def test_nte_adapter_all_sources_fail() -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/index.html").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
             with pytest.raises(RuntimeError):
                 await adapter.fetch_codes()
             with pytest.raises(RuntimeError):

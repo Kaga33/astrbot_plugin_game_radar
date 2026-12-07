@@ -13,7 +13,7 @@ _HISTORICAL_MARKERS: tuple[str, ...] = ("[往期]", "【往期】")
 # 奖励价值评分规则（Normalized Pull-Equivalent Scoring，1 抽 = 1000.0 分）
 #
 # 设计目标：
-# 1. 同游戏内与跨 9 款二游的常见奖励处于同一可比尺度，高价值抽卡资源永远排在
+# 1. 同游戏内与跨 10 款二游的常见奖励处于同一可比尺度，高价值抽卡资源永远排在
 #    普通养成材料与海量基础货币之前；
 # 2. 按「关键词长度降序 + 区间掩码」匹配文本，防止长词（如 "10-Recruitment Ticket"、
 #    "高级招募券"、"Stellar Jade"）被短词（如 "Ticket"、"招募券"）重复计分；
@@ -23,12 +23,12 @@ _HISTORICAL_MARKERS: tuple[str, ...] = ("[往期]", "【往期】")
 # - T1 抽卡券类：
 #   - 十连抽卡券（十连券 / 10连寻访凭证 / 10-Recruitment Ticket）：10000.0 / 张
 #   - 限定/高级单抽券（纠缠之缘、星轨专票、加密母带、浮金波纹、铸潮波纹、
-#     活动角色研发券、狙击武器研发券、高级招募券、特许寻访凭证等）：1050.0 / 张
+#     活动角色研发券、狙击武器研发券、高级招募券、特许寻访凭证、质实骰子等）：1050.0 / 张
 #   - 常驻/通用单抽券（相遇之缘、星轨通票、原装母带、唤声涡纹、普通招募券、
-#     基准角色研发券、寻访凭证、抽卡券等）：950.0 / 张
+#     基准角色研发券、寻访凭证、捏造骰子/Fabricated Dice、抽卡券等）：950.0 / 张
 # - T2 核心抽卡货币（按各游戏单抽消耗折算 1 抽 ≈ 1000 分）：
-#   - 原石 / Primogem、星琼 / Stellar Jade、菲林 / Polychrome、星声 / Astrite：
-#     1000 / 160 = 6.25 / 个
+#   - 原石 / Primogem、星琼 / Stellar Jade、菲林 / Polychrome、星声 / Astrite、
+#     环石 / Annulith：1000 / 160 = 6.25 / 个
 #   - 青辉石 / Pyroxene：1000 / 120 ≈ 8.3333 / 个
 #   - 黑卡 / Black Card：1000 / 250 = 4.0 / 个
 #   - 珠宝 / Jewel / Gem / Gems：1000 / 300 ≈ 3.3333 / 个
@@ -43,8 +43,8 @@ _HISTORICAL_MARKERS: tuple[str, ...] = ("[往期]", "【往期】")
 #   - 成长套装 / Growth Set / 技能手册 / 装备箱 / 素材箱等：40.0 / 个（上限 300.0）
 #   - 战斗数据盒 / Battle Data Set：支持时长盒（数量×小时×15），普通按 15.0 / 个（上限 240.0）
 # - T4 常规养成与基础货币（设置单项封顶上限，杜绝 100000 摩拉反超 1 抽）：
-#   - 经验书 / 矿石 / 作战记录 / 武器经验等：2.0 / 个（单项上限 120.0）
-#   - 摩拉 / 信用点 / 丁尼 / 贝币 / 龙门币 / Credit / 折金票等：0.001 / 个（单项上限 50.0）
+#   - 经验书 / 矿石 / 作战记录 / 武器经验 / 猎人指南等：2.0 / 个（单项上限 120.0）
+#   - 摩拉 / 信用点 / 丁尼 / 贝币 / 龙门币 / Credit / 折金票 / 方斯等：0.001 / 个（上限 50.0）
 # - T5 无法解析或无描述（如 ""、"详见公告"）：返回 0.0，走时间与区服兜底。
 # ---------------------------------------------------------------------------
 
@@ -73,6 +73,10 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("浮金波纹", 1050.0, None, False),
     ("铸潮波纹", 1050.0, None, False),
     ("寻访凭证", 1050.0, None, False),
+    ("solid dice", 1050.0, None, False),
+    ("质实骰子", 1050.0, None, False),
+    ("三重钥匙", 1050.0, None, False),
+    ("密钥钥匙", 1050.0, None, False),
     ("ordinary recruit voucher", 950.0, None, False),
     ("standard recruit voucher", 950.0, None, False),
     ("recruitment ticket", 950.0, None, False),
@@ -87,6 +91,12 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("星轨通票", 950.0, None, False),
     ("原装母带", 950.0, None, False),
     ("唤声涡纹", 950.0, None, False),
+    ("fabricated dice", 950.0, None, False),
+    ("捏造骰子", 950.0, None, False),
+    ("虚构骰子", 950.0, None, False),
+    ("编织骰子", 950.0, None, False),
+    ("特製骰子", 950.0, None, False),
+    ("特制骰子", 950.0, None, False),
     ("研发券", 950.0, None, False),
     ("招募券", 950.0, None, False),
     ("抽卡券", 950.0, None, False),
@@ -98,6 +108,7 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("polychrome", 1000.0 / 160.0, None, False),
     ("primogem", 1000.0 / 160.0, None, False),
     ("astrite", 1000.0 / 160.0, None, False),
+    ("annulith", 1000.0 / 160.0, None, False),
     ("pyroxene", 1000.0 / 120.0, None, False),
     ("black card", 1000.0 / 250.0, None, False),
     ("orundum", 1000.0 / 600.0, None, False),
@@ -113,6 +124,8 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("星琼", 1000.0 / 160.0, None, False),
     ("菲林", 1000.0 / 160.0, None, False),
     ("星声", 1000.0 / 160.0, None, False),
+    ("环石", 1000.0 / 160.0, None, False),
+    ("异晶", 1000.0 / 160.0, None, False),
     ("黑卡", 1000.0 / 250.0, None, False),
     ("珠宝", 1000.0 / 300.0, None, False),
     ("源石", 300.0, None, False),
@@ -162,6 +175,17 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("漫游指南", 2.0, 120.0, False),
     ("作战记录", 2.0, 120.0, False),
     ("经验书", 2.0, 120.0, False),
+    ("elite hunter guides", 2.0, 120.0, False),
+    ("elite hunter guide", 2.0, 120.0, False),
+    ("senior hunter guides", 2.0, 120.0, False),
+    ("senior hunter guide", 2.0, 120.0, False),
+    ("rising hunter guides", 2.0, 120.0, False),
+    ("rising hunter guide", 2.0, 120.0, False),
+    ("hunter guides", 2.0, 120.0, False),
+    ("hunter guide", 2.0, 120.0, False),
+    ("高级猎人指南", 2.0, 120.0, False),
+    ("猎人进阶指南", 2.0, 120.0, False),
+    ("猎人指南", 2.0, 120.0, False),
     ("shell credit", 0.001, 50.0, False),
     ("credits", 0.001, 50.0, False),
     ("credit", 0.001, 50.0, False),
@@ -175,6 +199,11 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("丁尼", 0.001, 50.0, False),
     ("贝币", 0.001, 50.0, False),
     ("螺母", 0.001, 50.0, False),
+    ("beetle coins", 0.001, 50.0, False),
+    ("beetle coin", 0.001, 50.0, False),
+    ("fons", 0.001, 50.0, False),
+    ("方斯", 0.001, 50.0, False),
+    ("甲虫币", 0.001, 50.0, False),
 )
 
 _SORTED_REWARD_RULES: tuple[tuple[str, float, float | None, bool, re.Pattern[str]], ...] = tuple(

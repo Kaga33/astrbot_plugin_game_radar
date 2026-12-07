@@ -169,3 +169,14 @@ def test_sort_codes_by_reward_value_descending_with_stable_tiebreakers() -> None
         "UNKNEW",
         "UNKOLD",
     ]
+
+
+def test_score_reward_value_nte_currencies() -> None:
+    solid_dice = score_reward_value("Solid Dice x1")
+    fabricated_dice = score_reward_value("Fabricated Dice ×1")
+    annulith_50 = score_reward_value("Annulith ×50, Rising Hunter Guide ×5")
+    annulith_30_fons = score_reward_value("30 Annulith, 20,000 Fons")
+    cosmetic = score_reward_value("Witch's Blessing Avatar Frame ×1")
+
+    assert solid_dice > fabricated_dice > annulith_50 > annulith_30_fons > cosmetic == 0.0
+    assert score_reward_value("环石×300") == score_reward_value("原石×300")

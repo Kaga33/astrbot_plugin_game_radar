@@ -134,6 +134,11 @@ GAME_ALIASES: dict[str, str] = {
     "终末地": "endfield",
     "zmd": "endfield",
     "endfield": "endfield",
+    "异环": "nte",
+    "yh": "nte",
+    "nte": "nte",
+    "neverness": "nte",
+    "neverness_to_everness": "nte",
 }
 
 _ALL_TOKENS = {"", "all", "全部", "全服", "所有", "双服", "全区服"}

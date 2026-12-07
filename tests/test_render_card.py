@@ -41,6 +41,7 @@ EXPECTED_GAME_IDS = (
     "blue_archive",
     "arknights",
     "endfield",
+    "nte",
 )
 
 

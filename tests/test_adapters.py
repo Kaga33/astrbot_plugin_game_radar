@@ -26,6 +26,7 @@ def test_discover_adapters_finds_both_games() -> None:
         "genshin",
         "hsr",
         "nikke",
+        "nte",
         "pgr",
         "wuthering_waves",
         "zzz",

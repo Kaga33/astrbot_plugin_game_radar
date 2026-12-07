@@ -455,6 +455,7 @@ def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
         "src.adapters.blue_archive",
         "src.adapters.arknights",
         "src.adapters.endfield",
+        "src.adapters.nte",
         "src.main",
     ]:
         mod = importlib.import_module(f"{pkg_name}.{mod_suffix}")

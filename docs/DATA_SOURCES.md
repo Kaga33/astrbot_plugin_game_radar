@@ -121,3 +121,19 @@
 | 国服官网新闻与详情 | `GET https://endfield.hypergryph.com/news` + `/news/{cid}` | ✅ `200 OK` | 从 Next.js RSC `self.__next_f.push` 提取 `bulletins` 列表与正文 HTML。 |
 | 国际服官网新闻与详情 | `GET https://endfield.gryphline.com/en-us/news` + `/en-us/news/{cid}` | ✅ `200 OK` | 优先解析 `Asia Server`（UTC+8）维护时间段。 |
 | 国际服兑换码社区聚合 | `GET https://www.pockettactics.com/arknights-endfield/codes` | ✅ `200 OK` | 仅提取有效兑换码，自动跳过已过期与单账号限用码。 |
+
+---
+
+## 10. 异环 (`nte`)
+
+以下接口于 2026-12-07 实测公开免登录可用：
+
+| 数据源 | 请求方式与 URL | 实测状态 | 说明 |
+| --- | --- | --- | --- |
+| 国服官网资讯索引（主源） | `GET https://yh.wanmei.com/include/newsData20260112.js` | ✅ `200 OK` | 静态 JS 索引（需剔除 `var newsdataObj =` 前缀），包含 `pc.{news,gamebroad,gamenews,gameevent}`；HTML 列表页 `/news/{gamebroad,gamenews}/index.html` 作为索引失败时的自动回退。 |
+| 国服官网公告详情 | `GET https://yh.wanmei.com/news/{category}/{date}/{id}.html` | ✅ `200 OK` | 提取 `<div class="articleContent">` 正文，自动跳过「不停服更新公告」仅保留停服维护与兑换码公告。 |
+| 国际服官网资讯索引（主源） | `GET https://nte.perfectworld.com/include/newsData20260112.js` | ✅ `200 OK` | 静态 JS 索引（含尾随逗号需清理后解析），读取 `cn`（简体中文官方通告）分支并与 `cn/article/news/{gamebroad,gamenews}/index.html` 列表页形成回退；按标题去重以合并 `gamebroad` 与 `gamenews` 重复条目。 |
+| 国际服官网公告详情 | `GET https://nte.perfectworld.com/cn/article/news/{category}/{date}/{id}.html` | ✅ `200 OK` | 含明确 `(UTC+8)` 维护时间与 `环石*300` 补偿说明，统一解析为 `+08:00`。 |
+| Prydwen 国际服兑换码（主源） | `GET https://www.prydwen.gg/neverness-to-everness/codes` | ✅ `200 OK` | 解析 `<article class="code-card">` 有效码与结构化奖励/过期时间，并读取 `data-archive-code` 归档表作交叉剔除；作为权威聚合主源，下架的无过期时间码会在合并时自动退役。 |
+| NTEBuild 兑换码汇总（备源） | `GET https://www.ntebuild.com/codes` | ✅ `200 OK` | 当 Prydwen 失败（或 HTTP 403 短路）及无有效码时作为回退，解析表格并过滤 `live-code-dead` 已过期码。 |
+| PocketTactics 兑换码汇总（末级备源） | `GET https://www.pockettactics.com/neverness-to-everness/codes` | ✅ `200 OK` | 仅在前两级聚合源均失败或无有效码时回退启用，自动过滤过期区块与单账号限用码。 |

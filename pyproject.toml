@@ -1,7 +1,7 @@
 [project]
 name = "game-pulse-radar"
 version = "0.3.0"
-description = "自动追踪 9 款热门二游（国服/国际服）兑换码与停服维护提醒，支持订阅推送与 AI 查询"
+description = "自动追踪 10 款热门二游（国服/国际服）兑换码与停服维护提醒，支持订阅推送与 AI 查询"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
