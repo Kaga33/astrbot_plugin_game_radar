@@ -2,7 +2,7 @@ name: astrbot_plugin_game_radar
 display_name: 游戏动态雷达
 short_desc: "自动追踪 9 款热门二游（国服/国际服）兑换码与停服维护提醒，支持订阅推送与 AI 查询"
 desc: "支持鸣潮、绝区零、原神、崩坏：星穹铁道、明日方舟、终末地、战双、妮姬、蔚蓝档案的国服/国际服兑换码与维护公告自动追踪，支持分服订阅推送、大模型 Tool 自然语言查询及公开 JSON 数据源。"
-version: 0.2.8
+version: 0.3.0
 author: Kaga33
 repo: https://github.com/Kaga33/astrbot_plugin_game_radar
 category: game
