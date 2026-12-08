@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-08T01:52:04+08:00",
+  "generated_at": "2026-12-08T13:54:28+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -55,14 +55,27 @@
           "game_id": "blue_archive",
           "server": "global",
           "version": null,
+          "title": "[日服] メンテナンス",
+          "start_time": "2026-12-09T10:00:00+08:00",
+          "end_time": "2026-12-09T16:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "upcoming",
+          "source_url": "https://prod-notice.bluearchiveyostar.com/prod/1089/3752/index394092998.html",
+          "updated_at": "2026-12-08T13:54:28+08:00"
+        },
+        {
+          "game_id": "blue_archive",
+          "server": "global",
+          "version": null,
           "title": "12/8(Tue) Maintenance Notice",
           "start_time": "2026-12-08T10:00:00+08:00",
           "end_time": "2026-12-08T15:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "Pyroxene x600",
-          "status": "upcoming",
+          "status": "ongoing",
           "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911",
-          "updated_at": "2026-12-04T17:23:39+08:00"
+          "updated_at": "2026-12-08T13:54:28+08:00"
         },
         {
           "game_id": "blue_archive",

@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-08 01:52:04 +0800`（东八区）
+> 最后更新：`2026-12-08 13:54:28 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -28,7 +28,8 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🟡 即将开始 | Pyroxene x600 |
+| - | [国际服] [[日服] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1089/3752/index394092998.html) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟡 即将开始 | - |
+| - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🔴 维护中 | Pyroxene x600 |
 | - | [国服] [11月26日维护更新说明](https://bluearchive-cn.com/news/2026) | 2026-11-26 14:00 | 2026-11-26 18:00 | 🟢 已完成 | ■ 维护补偿 |
 | - | [国际服] [[日服] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-11-25 10:00 | 2026-11-25 18:00 | 🟢 已完成 | - |
 | - | [国际服] [11/24(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3584147) | 2026-11-24 10:00 | 2026-11-24 14:00 | 🟢 已完成 | Pyroxene x480 |
