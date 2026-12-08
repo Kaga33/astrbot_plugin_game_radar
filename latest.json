@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-08T13:54:28+08:00",
+  "generated_at": "2026-12-09T01:26:02+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -31,19 +31,6 @@
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/6230",
           "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "game_id": "arknights",
-          "server": "cn",
-          "version": null,
-          "title": "[明日方舟]11月08日16:00服务器停机维护公告",
-          "start_time": "2026-11-08T16:00:00+08:00",
-          "end_time": "2026-11-08T17:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "合成玉*300、理智*30 补偿范围:2026年11月08日16:00维护前所有注册并创建角色的玩家",
-          "status": "completed",
-          "source_url": "https://ak.hypergryph.com/news/4915",
-          "updated_at": "2026-12-02T17:45:00+08:00"
         }
       ]
     },
@@ -73,9 +60,9 @@
           "end_time": "2026-12-08T15:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "Pyroxene x600",
-          "status": "ongoing",
+          "status": "completed",
           "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911",
-          "updated_at": "2026-12-08T13:54:28+08:00"
+          "updated_at": "2026-12-09T01:26:02+08:00"
         },
         {
           "game_id": "blue_archive",
