@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-09T11:02:01+08:00",
+  "generated_at": "2026-12-10T03:40:07+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -15,9 +15,9 @@
           "end_time": "2026-12-09T16:10:00+08:00",
           "end_time_estimated": false,
           "compensation": "合成玉*200 补偿范围:2026年12月09日16:00更新前所有注册并创建角色的玩家",
-          "status": "upcoming",
+          "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/5194",
-          "updated_at": "2026-12-09T11:02:01+08:00"
+          "updated_at": "2026-12-10T03:40:07+08:00"
         },
         {
           "game_id": "arknights",
@@ -60,9 +60,9 @@
           "end_time": "2026-12-09T16:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
-          "status": "ongoing",
-          "source_url": "https://prod-notice.bluearchiveyostar.com/prod/1089/3752/index394092998.html",
-          "updated_at": "2026-12-09T11:02:01+08:00"
+          "status": "completed",
+          "source_url": "https://prod-notice.bluearchiveyostar.com/prod/1089/3754/index986764537.html",
+          "updated_at": "2026-12-10T03:40:07+08:00"
         },
         {
           "game_id": "blue_archive",
@@ -274,14 +274,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-05T13:09:49+08:00"
+          "updated_at": "2026-12-10T03:40:07+08:00"
         }
       ]
     },
