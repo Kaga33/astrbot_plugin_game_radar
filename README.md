@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-10 03:40:07 +0800`（东八区）
+> 最后更新：`2026-12-10 20:00:04 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -34,7 +34,6 @@
 | - | [国际服] [[日服] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-11-25 10:00 | 2026-11-25 18:00 | 🟢 已完成 | - |
 | - | [国际服] [11/24(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3584147) | 2026-11-24 10:00 | 2026-11-24 14:00 | 🟢 已完成 | Pyroxene x480 |
 | - | [国服] [11月12日维护更新说明](https://bluearchive-cn.com/news/2010) | 2026-11-12 14:00 | 2026-11-12 18:00 | 🟢 已完成 | ■ 维护补偿 |
-| - | [国际服] [(Updated) 11/10(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3574750) | 2026-11-10 10:00 | 2026-11-10 15:00 | 🟢 已完成 | - |
 
 #### 有效兑换码
 
@@ -77,7 +76,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.7 | [4.7版本「此刻，将群星付之一笑」版本更新说明](https://www.miyoushe.com/sr/article/79482327) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 星琼*300 |
+| 4.7 | [4.7版本「此刻,将群星付之一笑」版本更新说明](https://www.miyoushe.com/sr/article/79482327) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 星琼*300 |
 
 #### 有效兑换码
 
@@ -113,6 +112,9 @@
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
 | `COMEBACK` | 国际服 (global) | Fabricated Dice ×1 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
+| `RVROMANCE` | 国际服 (global) | Annulith ×100, Senior Hunter Guide ×5, Colorless Dye ×5, Beetle Coin ×6,000 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
+| `CRAZYPUKALAND` | 国际服 (global) | Annulith ×100, Rising Hunter Guide ×5, Light Dye ×5, Beetle Coin ×4,000 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
+| `FINALE1223` | 国际服 (global) | Annulith ×100, Elite Hunter Guide ×2, Chaotic Dye ×2, Beetle Coin ×12,000 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
 | `NTEGIFT` | 国际服 (global) | Annulith ×50, Rising Hunter Guide ×5, Light Dye ×5 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
 | `BLACKBIRDHERE` | 国际服 (global) | Witch's Blessing Avatar Frame ×1 | 未公布 | [Prydwen NTE Codes](https://www.prydwen.gg/neverness-to-everness/codes) |
 

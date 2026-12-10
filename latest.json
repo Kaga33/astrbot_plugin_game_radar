@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T03:40:07+08:00",
+  "generated_at": "2026-12-10T20:00:04+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -127,19 +127,6 @@
           "compensation": "■ 维护补偿",
           "status": "completed",
           "source_url": "https://bluearchive-cn.com/news/2010",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "game_id": "blue_archive",
-          "server": "global",
-          "version": null,
-          "title": "(Updated) 11/10(Tue) Maintenance Notice",
-          "start_time": "2026-11-10T10:00:00+08:00",
-          "end_time": "2026-11-10T15:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "",
-          "status": "completed",
-          "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3574750",
           "updated_at": "2026-12-02T17:45:00+08:00"
         }
       ]
@@ -274,14 +261,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-10T03:40:07+08:00"
+          "updated_at": "2026-12-10T20:00:04+08:00"
         }
       ]
     },
@@ -1301,6 +1288,48 @@
     "nte": {
       "name": "异环",
       "codes": [
+        {
+          "code": "CRAZYPUKALAND",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Annulith ×100, Rising Hunter Guide ×5, Light Dye ×5, Beetle Coin ×4,000",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-10T20:00:04+08:00",
+          "updated_at": "2026-12-10T20:00:04+08:00"
+        },
+        {
+          "code": "FINALE1223",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Annulith ×100, Elite Hunter Guide ×2, Chaotic Dye ×2, Beetle Coin ×12,000",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-10T20:00:04+08:00",
+          "updated_at": "2026-12-10T20:00:04+08:00"
+        },
+        {
+          "code": "RVROMANCE",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Annulith ×100, Senior Hunter Guide ×5, Colorless Dye ×5, Beetle Coin ×6,000",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-10T20:00:04+08:00",
+          "updated_at": "2026-12-10T20:00:04+08:00"
+        },
         {
           "code": "BLACKBIRDHERE",
           "game_id": "nte",
