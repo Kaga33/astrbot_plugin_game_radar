@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-11 13:32:51 +0800`（东八区）
+> 最后更新：`2026-12-11 21:12:12 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -80,7 +80,11 @@
 
 #### 有效兑换码
 
-暂无有效兑换码。
+| 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
+| --- | --- | --- | --- | --- |
+| `6WTK4PNELT4C` | 国服 (cn) | - | 2026-12-14 00:00 | [4.8版本前瞻节目速览](https://www.miyoushe.com/sr/article/80183593) |
+| `7EBJM6NXLB28` | 国服 (cn) | - | 2026-12-14 00:00 | [4.8版本前瞻节目速览](https://www.miyoushe.com/sr/article/80183593) |
+| `UWTJ4N7W5SLG` | 国服 (cn) | - | 2026-12-14 00:00 | [4.8版本前瞻节目速览](https://www.miyoushe.com/sr/article/80183593) |
 
 ### 胜利女神：妮姬 (`nikke`)
 
