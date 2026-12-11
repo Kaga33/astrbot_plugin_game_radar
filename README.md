@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-10 20:00:04 +0800`（东八区）
+> 最后更新：`2026-12-11 13:32:51 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -105,7 +105,6 @@
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石*300 |
 | - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石*300 |
-| 1.5 | [国际服] [1.5版本「致电，空想迷数」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261109/264946.html) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 环石*300 |
 
 #### 有效兑换码
 
