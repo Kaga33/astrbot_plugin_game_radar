@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-11 21:12:12 +0800`（东八区）
+> 最后更新：`2026-12-11 21:51:22 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -82,9 +82,9 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `6WTK4PNELT4C` | 国服 (cn) | - | 2026-12-14 00:00 | [4.8版本前瞻节目速览](https://www.miyoushe.com/sr/article/80183593) |
-| `7EBJM6NXLB28` | 国服 (cn) | - | 2026-12-14 00:00 | [4.8版本前瞻节目速览](https://www.miyoushe.com/sr/article/80183593) |
-| `UWTJ4N7W5SLG` | 国服 (cn) | - | 2026-12-14 00:00 | [4.8版本前瞻节目速览](https://www.miyoushe.com/sr/article/80183593) |
+| `7EBJM6NXLB28` | 国服 (cn) · 前瞻直播 | 星琼×100,信用点×50000 | 2026-12-14 00:00 | [《崩坏：星穹铁道》4.8版本前瞻](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321) |
+| `6WTK4PNELT4C` | 国服 (cn) · 前瞻直播 | 星琼×100,漫游指南×5 | 2026-12-14 00:00 | [《崩坏：星穹铁道》4.8版本前瞻](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321) |
+| `UWTJ4N7W5SLG` | 国服 (cn) · 前瞻直播 | 星琼×100,提纯以太×4 | 2026-12-14 00:00 | [《崩坏：星穹铁道》4.8版本前瞻](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321) |
 
 ### 胜利女神：妮姬 (`nikke`)
 
@@ -143,7 +143,16 @@
 
 #### 有效兑换码
 
-暂无有效兑换码。
+| 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
+| --- | --- | --- | --- | --- |
+| `CHAPTEROFTHEYEAR` | 国服 (cn) · 前瞻直播 | 星声×100 | 2026-12-13 23:59 | 前瞻直播兑换码（人工补充） |
+| `MECHREADY` | 国服 (cn) · 前瞻直播 | 星声×100 | 2026-12-13 23:59 | 前瞻直播兑换码（人工补充） |
+| `NEWFEDERATION` | 国服 (cn) · 前瞻直播 | 星声×100 | 2026-12-13 23:59 | 前瞻直播兑换码（人工补充） |
+| `CHAPTEROFTHEYEAR` | 国际服 (global) · 前瞻直播 | 星声×100 | 2026-12-13 23:59 | 前瞻直播兑换码（人工补充） |
+| `MECHREADY` | 国际服 (global) · 前瞻直播 | 星声×100 | 2026-12-13 23:59 | 前瞻直播兑换码（人工补充） |
+| `NEWFEDERATION` | 国际服 (global) · 前瞻直播 | 星声×100 | 2026-12-13 23:59 | 前瞻直播兑换码（人工补充） |
+| `MINGCHAO666` | 国服 (cn) · 开服福利 | 星声×50 | 未公布 | 开服一次性兑换码（人工补充） |
+| `WUTHERINGGIFT` | 国际服 (global) · 开服福利 | 星声×50 | 未公布 | 开服一次性兑换码（人工补充） |
 
 ### 绝区零 (`zzz`)
 
