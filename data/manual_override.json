@@ -1,6 +1,95 @@
 {
   "_comment": "人工兜底文件：在此添加的兑换码、维护信息优先级高于自动抓取，且不会被爬虫覆盖。suppress_codes 中填入需要屏蔽的误抓兑换码（自动转大写匹配）。",
-  "codes": [],
+  "codes": [
+    {
+      "code": "NEWFEDERATION",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "channel": "前瞻直播",
+      "rewards": "星声×100",
+      "source_title": "前瞻直播兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": "2026-12-13T23:59:59+08:00",
+      "status": "active"
+    },
+    {
+      "code": "CHAPTEROFTHEYEAR",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "channel": "前瞻直播",
+      "rewards": "星声×100",
+      "source_title": "前瞻直播兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": "2026-12-13T23:59:59+08:00",
+      "status": "active"
+    },
+    {
+      "code": "MECHREADY",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "channel": "前瞻直播",
+      "rewards": "星声×100",
+      "source_title": "前瞻直播兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": "2026-12-13T23:59:59+08:00",
+      "status": "active"
+    },
+    {
+      "code": "NEWFEDERATION",
+      "game_id": "wuthering_waves",
+      "server": "global",
+      "channel": "前瞻直播",
+      "rewards": "星声×100",
+      "source_title": "前瞻直播兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": "2026-12-13T23:59:59+08:00",
+      "status": "active"
+    },
+    {
+      "code": "CHAPTEROFTHEYEAR",
+      "game_id": "wuthering_waves",
+      "server": "global",
+      "channel": "前瞻直播",
+      "rewards": "星声×100",
+      "source_title": "前瞻直播兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": "2026-12-13T23:59:59+08:00",
+      "status": "active"
+    },
+    {
+      "code": "MECHREADY",
+      "game_id": "wuthering_waves",
+      "server": "global",
+      "channel": "前瞻直播",
+      "rewards": "星声×100",
+      "source_title": "前瞻直播兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": "2026-12-13T23:59:59+08:00",
+      "status": "active"
+    },
+    {
+      "code": "MINGCHAO666",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "channel": "开服福利",
+      "rewards": "星声×50",
+      "source_title": "开服一次性兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": null,
+      "status": "active"
+    },
+    {
+      "code": "WUTHERINGGIFT",
+      "game_id": "wuthering_waves",
+      "server": "global",
+      "channel": "开服福利",
+      "rewards": "星声×50",
+      "source_title": "开服一次性兑换码（人工补充）",
+      "source_url": "",
+      "expire_at": null,
+      "status": "active"
+    }
+  ],
   "maintenance": [],
   "suppress_codes": []
 }
