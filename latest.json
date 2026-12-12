@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-12T11:52:02+08:00",
+  "generated_at": "2026-12-12T20:56:26+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -114,19 +114,6 @@
           "compensation": "Pyroxene x480",
           "status": "completed",
           "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3584147",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "game_id": "blue_archive",
-          "server": "cn",
-          "version": null,
-          "title": "11月12日维护更新说明",
-          "start_time": "2026-11-12T14:00:00+08:00",
-          "end_time": "2026-11-12T18:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "■ 维护补偿",
-          "status": "completed",
-          "source_url": "https://bluearchive-cn.com/news/2010",
           "updated_at": "2026-12-02T17:45:00+08:00"
         }
       ]
@@ -1610,8 +1597,8 @@
           "end_time_estimated": false,
           "compensation": "菲林*300",
           "status": "completed",
-          "source_url": "https://zzz.mihoyo.com/",
-          "updated_at": "2026-12-12T11:52:02+08:00"
+          "source_url": "https://www.miyoushe.com/zzz/article/79904838",
+          "updated_at": "2026-12-12T20:56:26+08:00"
         }
       ]
     }
