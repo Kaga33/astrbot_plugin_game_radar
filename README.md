@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-14 10:15:40 +0800`（东八区）
+> 最后更新：`2026-12-15 07:52:42 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -28,6 +28,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:30 | 🟢 已完成 | 240 Pyroxene |
 | - | [国际服] [[日服] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1089/3754/index986764537.html) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
 | - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🟢 已完成 | Pyroxene x600 |
 | - | [国服] [11月26日维护更新说明](https://bluearchive-cn.com/news/2026) | 2026-11-26 14:00 | 2026-11-26 18:00 | 🟢 已完成 | ■ 维护补偿 |
@@ -63,7 +64,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 7.2 | [「坏灭肇始之时」7.2版本更新说明](https://www.miyoushe.com/ys/article/79322732) | 2026-11-04 06:00 | 2026-11-04 11:00 | 🟢 已完成 | 原石*300(停服维护每小时补偿60原石) 问题修复补偿:原石*300(补偿条目请参考对应补偿邮件) |
+| 7.3 | [7.3版本更新维护预告](https://www.miyoushe.com/ys/article/80246600) | 2026-12-16 06:00 | 2026-12-16 11:00 | 🟡 即将开始 | 原石*300(停服维护每小时补偿60原石) |
 
 #### 有效兑换码
 
