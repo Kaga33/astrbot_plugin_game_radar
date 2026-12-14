@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-13T15:12:48+08:00",
+  "generated_at": "2026-12-14T10:15:40+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -253,9 +253,9 @@
           "source_title": "《崩坏：星穹铁道》4.8版本前瞻",
           "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321",
           "expire_at": "2026-12-14T00:00:00+08:00",
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-11T21:12:12+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
+          "updated_at": "2026-12-14T10:15:40+08:00"
         },
         {
           "code": "7EBJM6NXLB28",
@@ -267,9 +267,9 @@
           "source_title": "《崩坏：星穹铁道》4.8版本前瞻",
           "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321",
           "expire_at": "2026-12-14T00:00:00+08:00",
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-11T21:12:12+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
+          "updated_at": "2026-12-14T10:15:40+08:00"
         },
         {
           "code": "UWTJ4N7W5SLG",
@@ -281,9 +281,9 @@
           "source_title": "《崩坏：星穹铁道》4.8版本前瞻",
           "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321",
           "expire_at": "2026-12-14T00:00:00+08:00",
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-11T21:12:12+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
+          "updated_at": "2026-12-14T10:15:40+08:00"
         }
       ],
       "maintenance": [
@@ -291,14 +291,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-13T15:12:48+08:00"
+          "updated_at": "2026-12-14T10:15:40+08:00"
         }
       ]
     },
@@ -1455,34 +1455,6 @@
       "name": "鸣潮",
       "codes": [
         {
-          "code": "CHAPTEROFTHEYEAR",
-          "game_id": "wuthering_waves",
-          "server": "cn",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "星声×100",
-          "source_title": "前瞻直播兑换码（人工补充）",
-          "source_url": "",
-          "expire_at": "2026-12-13T23:59:59+08:00",
-          "status": "active",
-          "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
-        },
-        {
-          "code": "MECHREADY",
-          "game_id": "wuthering_waves",
-          "server": "cn",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "星声×100",
-          "source_title": "前瞻直播兑换码（人工补充）",
-          "source_url": "",
-          "expire_at": "2026-12-13T23:59:59+08:00",
-          "status": "active",
-          "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
-        },
-        {
           "code": "MINGCHAO666",
           "game_id": "wuthering_waves",
           "server": "cn",
@@ -1492,62 +1464,6 @@
           "source_title": "开服一次性兑换码（人工补充）",
           "source_url": "",
           "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
-        },
-        {
-          "code": "NEWFEDERATION",
-          "game_id": "wuthering_waves",
-          "server": "cn",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "星声×100",
-          "source_title": "前瞻直播兑换码（人工补充）",
-          "source_url": "",
-          "expire_at": "2026-12-13T23:59:59+08:00",
-          "status": "active",
-          "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
-        },
-        {
-          "code": "CHAPTEROFTHEYEAR",
-          "game_id": "wuthering_waves",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "星声×100",
-          "source_title": "前瞻直播兑换码（人工补充）",
-          "source_url": "",
-          "expire_at": "2026-12-13T23:59:59+08:00",
-          "status": "active",
-          "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
-        },
-        {
-          "code": "MECHREADY",
-          "game_id": "wuthering_waves",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "星声×100",
-          "source_title": "前瞻直播兑换码（人工补充）",
-          "source_url": "",
-          "expire_at": "2026-12-13T23:59:59+08:00",
-          "status": "active",
-          "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
-        },
-        {
-          "code": "NEWFEDERATION",
-          "game_id": "wuthering_waves",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "星声×100",
-          "source_title": "前瞻直播兑换码（人工补充）",
-          "source_url": "",
-          "expire_at": "2026-12-13T23:59:59+08:00",
           "status": "active",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
           "updated_at": "2026-12-11T21:51:22+08:00"
@@ -1565,6 +1481,90 @@
           "status": "active",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
           "updated_at": "2026-12-11T21:51:22+08:00"
+        },
+        {
+          "code": "CHAPTEROFTHEYEAR",
+          "game_id": "wuthering_waves",
+          "server": "cn",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "星声×100",
+          "source_title": "前瞻直播兑换码（人工补充）",
+          "source_url": "",
+          "expire_at": "2026-12-13T23:59:59+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-11T21:51:22+08:00",
+          "updated_at": "2026-12-14T10:15:40+08:00"
+        },
+        {
+          "code": "MECHREADY",
+          "game_id": "wuthering_waves",
+          "server": "cn",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "星声×100",
+          "source_title": "前瞻直播兑换码（人工补充）",
+          "source_url": "",
+          "expire_at": "2026-12-13T23:59:59+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-11T21:51:22+08:00",
+          "updated_at": "2026-12-14T10:15:40+08:00"
+        },
+        {
+          "code": "NEWFEDERATION",
+          "game_id": "wuthering_waves",
+          "server": "cn",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "星声×100",
+          "source_title": "前瞻直播兑换码（人工补充）",
+          "source_url": "",
+          "expire_at": "2026-12-13T23:59:59+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-11T21:51:22+08:00",
+          "updated_at": "2026-12-14T10:15:40+08:00"
+        },
+        {
+          "code": "CHAPTEROFTHEYEAR",
+          "game_id": "wuthering_waves",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "星声×100",
+          "source_title": "前瞻直播兑换码（人工补充）",
+          "source_url": "",
+          "expire_at": "2026-12-13T23:59:59+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-11T21:51:22+08:00",
+          "updated_at": "2026-12-14T10:15:40+08:00"
+        },
+        {
+          "code": "MECHREADY",
+          "game_id": "wuthering_waves",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "星声×100",
+          "source_title": "前瞻直播兑换码（人工补充）",
+          "source_url": "",
+          "expire_at": "2026-12-13T23:59:59+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-11T21:51:22+08:00",
+          "updated_at": "2026-12-14T10:15:40+08:00"
+        },
+        {
+          "code": "NEWFEDERATION",
+          "game_id": "wuthering_waves",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "星声×100",
+          "source_title": "前瞻直播兑换码（人工补充）",
+          "source_url": "",
+          "expire_at": "2026-12-13T23:59:59+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-11T21:51:22+08:00",
+          "updated_at": "2026-12-14T10:15:40+08:00"
         }
       ],
       "maintenance": [
