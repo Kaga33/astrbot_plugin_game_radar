@@ -333,3 +333,33 @@ async def test_parse_images_security_guards_and_error_fallback() -> None:
         mock.get(valid_img).mock(side_effect=httpx.ConnectTimeout("timeout"))
         async with httpx.AsyncClient() as client:
             assert await parser.parse_images(client, [valid_img], ref) == []
+
+
+def test_resolve_vision_expire_at_explicit_iso_does_not_blindly_rollover() -> None:
+    from src.llm_parser import _resolve_vision_expire_at
+
+    # Mid-year publish + earlier explicit ISO date (>180d earlier) -> MUST NOT add +1 year
+    aug_ref = datetime(2026, 8, 15, 0, 0, tzinfo=CN_TZ)
+    assert _resolve_vision_expire_at("2026-01-01T23:59:59+08:00", aug_ref) == datetime(
+        2026, 1, 1, 23, 59, 59, tzinfo=CN_TZ
+    )
+
+    # Dec publish + May explicit ISO date (>180d earlier, non-Jan/Feb) -> MUST NOT add +1 year
+    dec_ref = datetime(2026, 12, 15, 0, 0, tzinfo=CN_TZ)
+    assert _resolve_vision_expire_at("2026-05-01T23:59:59+08:00", dec_ref) == datetime(
+        2026, 5, 1, 23, 59, 59, tzinfo=CN_TZ
+    )
+
+    # Prior explicit year -> MUST NOT add +1 year
+    assert _resolve_vision_expire_at("2025-12-31T23:59:59+08:00", dec_ref) == datetime(
+        2025, 12, 31, 23, 59, 59, tzinfo=CN_TZ
+    )
+
+    # Genuine year-end rollover (Dec publish + same-year Jan expiry) -> DOES roll over to 2027
+    dec_late = datetime(2026, 12, 28, 0, 0, tzinfo=CN_TZ)
+    assert _resolve_vision_expire_at("2026-01-03T23:59:59+08:00", dec_late) == datetime(
+        2027, 1, 3, 23, 59, 59, tzinfo=CN_TZ
+    )
+    assert _resolve_vision_expire_at("01/03 23:59", dec_late) == datetime(
+        2027, 1, 3, 23, 59, 59, tzinfo=CN_TZ
+    )

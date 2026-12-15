@@ -65,6 +65,16 @@ def _extract_message_text(content: Any) -> str:
     return ""
 
 
+def _should_rollover_explicit_year(dt: datetime, ref_cn: datetime) -> bool:
+    """Only bump an explicit year by +1 for genuine year-end rollover (Nov/Dec -> Jan/Feb)."""
+    return (
+        dt.year == ref_cn.year
+        and ref_cn.month in (11, 12)
+        and dt.month in (1, 2)
+        and dt < ref_cn
+    )
+
+
 def _resolve_vision_expire_at(raw_expire: Any, date_ref: datetime) -> datetime | None:
     """Parse and normalize VLM expire_at output into CN_TZ with cross-year handling."""
     if raw_expire is None:
@@ -73,7 +83,7 @@ def _resolve_vision_expire_at(raw_expire: Any, date_ref: datetime) -> datetime |
 
     if isinstance(raw_expire, datetime):
         dt = normalize_cn_datetime(raw_expire)
-        if dt.year == ref_cn.year and (ref_cn - dt) > timedelta(days=180):
+        if _should_rollover_explicit_year(dt, ref_cn):
             try:
                 return dt.replace(year=dt.year + 1)
             except ValueError:
@@ -96,8 +106,8 @@ def _resolve_vision_expire_at(raw_expire: Any, date_ref: datetime) -> datetime |
         if _DATE_ONLY_ISO_RE.fullmatch(cleaned):
             dt = dt.replace(hour=23, minute=59, second=59)
         dt = normalize_cn_datetime(dt)
-        # Guard against VLM forgetting to increment year on Dec -> Jan rollover
-        if dt.year == ref_cn.year and (ref_cn - dt) > timedelta(days=180):
+        # Only correct year-end rollover (Nov/Dec post + same-year Jan/Feb expiry before ref)
+        if _should_rollover_explicit_year(dt, ref_cn):
             try:
                 dt = dt.replace(year=dt.year + 1)
             except ValueError:

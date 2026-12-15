@@ -80,7 +80,8 @@ _STRONG_CODE_ANCHOR_RE = re.compile(
     r"(?:兑换码|礼包码|激活码|福利码|兑奖码|前瞻码|直播码|口令码)\s*\d*"
     r"|(?<![A-Za-z0-9])CDK\s*\d*"
     r"|(?<![A-Za-z0-9])(?:redeem|gift|promo|bonus|live(?:stream)?)\s*codes?\s*\d*"
-    r"|(?:^\s*(?:(?:\d+\s*[.、)）]\s*|[-*•·]\s*))?|(?<=[\u4e00-\u9fff|;,，、])\s*)code\s*\d*"
+    r"|(?P<bare_code>(?:^\s*(?:(?:\d+\s*[.、)）]\s*|[-*•·]\s*))?"
+    r"|(?<=[\u4e00-\u9fff|;,，、])\s*)code\s*\d*)"
     r")\s*:",
     re.IGNORECASE,
 )
@@ -93,6 +94,16 @@ _ANCHORED_NEXT_TOKEN_RE = re.compile(
     r"([A-Za-z0-9]{6,20})(?![A-Za-z0-9])"
 )
 _TITLECASE_ALPHA_RE = re.compile(r"^[A-Z][a-z]+$")
+_CONSECUTIVE_UPPER_RE = re.compile(r"[A-Z]{2,}")
+_URL_SPAN_RE = re.compile(
+    r"(?:https?://|ftp://|www\.)\S+"
+    r"|(?:[a-z0-9-]+\.)+(?:com|cn|net|org|gg|io|jp|kr|tw|hk|gov|edu|app|dev|xyz|tv|me|co|uk)"
+    r"(?:/\S*)?"
+    r"|(?<![A-Za-z0-9])/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]*"
+    r"|[A-Za-z0-9._/-]+\."
+    r"(?:html?|php|aspx?|jsp|json|xml|css|js|png|jpe?g|webp|gif|svg|ico|pdf|zip)\b",
+    re.IGNORECASE,
+)
 _CODE_REWARD_AFTER_RE = re.compile(r"^\s*[：:—\-|]?\s*(.+)$")
 _CODE_BLACKLIST = {
     "HTTP",
@@ -174,6 +185,20 @@ _CODE_BLACKLIST = {
     "INNERHTML",
     "OUTERHTML",
     "CONTENTTYPE",
+    "BADGATEWAY",
+    "NOTFOUND",
+    "FORBIDDEN",
+    "BADREQUEST",
+    "TIMEOUTERROR",
+    "UNAUTHORIZED",
+    "INTERNALERROR",
+    "ACCESSDENIED",
+    "INVALIDTOKEN",
+    "SERVICEUNAVAILABLE",
+    "GATEWAYTIMEOUT",
+    "METHODNOTALLOWED",
+    "NOTIMPLEMENTED",
+    "TOOMANYREQUESTS",
 }
 
 # Expiry extraction patterns
@@ -409,6 +434,13 @@ def extract_compensation(text: str) -> str:
     return ""
 
 
+def _is_inside_url_or_path(line: str, start: int, end: int) -> bool:
+    for m in _URL_SPAN_RE.finditer(line):
+        if m.start() <= start and end <= m.end():
+            return True
+    return False
+
+
 def _is_valid_code_token(
     token: str,
     line: str,
@@ -416,6 +448,9 @@ def _is_valid_code_token(
     end: int,
     *,
     allow_mixed_case: bool = False,
+    strict_bare_code_anchor: bool = False,
+    allow_leading_slash: bool = False,
+    allow_trailing_slash: bool = False,
 ) -> bool:
     upper = token.upper()
     if upper in _CODE_BLACKLIST:
@@ -428,13 +463,25 @@ def _is_valid_code_token(
         # standard TitleCase English words (e.g. "Welcome", "Please", "Example")
         if token.isalpha() and (token.islower() or _TITLECASE_ALPHA_RE.fullmatch(token)):
             return False
+        # Under bare "Code:" anchors, reject generic PascalCase words (e.g. "BadGateway",
+        # "NotFound", "CustomError") unless the code contains digits or consecutive uppercase
+        # letters like "RVRomance" or "NTEGift".
+        if strict_bare_code_anchor and token != upper:
+            if not (any(ch.isdigit() for ch in token) or _CONSECUTIVE_UPPER_RE.search(token)):
+                return False
     elif token != upper:
+        return False
+    if _is_inside_url_or_path(line, start, end):
         return False
     # Exclude tokens that are part of URLs, file names, version strings, or HTML attributes/tags
     prefix = line[max(0, start - 10) : start].lower()
     suffix = line[end : end + 4].lower()
     prefix_r = prefix.rstrip()
-    if "://" in prefix or prefix.endswith(("/", "<", "</")) or suffix.startswith((".", "/")):
+    if "://" in prefix or prefix.endswith(("<", "</")) or suffix.startswith("."):
+        return False
+    if not allow_leading_slash and prefix.endswith("/"):
+        return False
+    if not allow_trailing_slash and suffix.startswith("/"):
         return False
     if prefix_r.endswith(("=", '="', "='")) or suffix.lstrip().startswith("="):
         return False
@@ -445,6 +492,7 @@ def _extract_anchored_tokens(line: str) -> list[tuple[int, int, str]]:
     """Extract mixed-case code tokens immediately following explicit code anchors."""
     matches: list[tuple[int, int, str]] = []
     for anchor in _STRONG_CODE_ANCHOR_RE.finditer(line):
+        is_bare_code = bool(anchor.group("bare_code"))
         cursor = anchor.end()
         first = _ANCHORED_FIRST_TOKEN_RE.match(line[cursor:])
         if not first:
@@ -452,7 +500,16 @@ def _extract_anchored_tokens(line: str) -> list[tuple[int, int, str]]:
         tok = first.group(1)
         tok_start = cursor + first.start(1)
         tok_end = cursor + first.end(1)
-        if not _is_valid_code_token(tok, line, tok_start, tok_end, allow_mixed_case=True):
+        if not _is_valid_code_token(
+            tok,
+            line,
+            tok_start,
+            tok_end,
+            allow_mixed_case=True,
+            strict_bare_code_anchor=is_bare_code,
+            allow_leading_slash=False,
+            allow_trailing_slash=True,
+        ):
             continue
         matches.append((tok_start, tok_end, tok))
         cursor = tok_end
@@ -463,7 +520,16 @@ def _extract_anchored_tokens(line: str) -> list[tuple[int, int, str]]:
             ntok = nxt.group(1)
             nstart = cursor + nxt.start(1)
             nend = cursor + nxt.end(1)
-            if not _is_valid_code_token(ntok, line, nstart, nend, allow_mixed_case=True):
+            if not _is_valid_code_token(
+                ntok,
+                line,
+                nstart,
+                nend,
+                allow_mixed_case=True,
+                strict_bare_code_anchor=is_bare_code,
+                allow_leading_slash=True,
+                allow_trailing_slash=True,
+            ):
                 break
             matches.append((nstart, nend, ntok))
             cursor = nend

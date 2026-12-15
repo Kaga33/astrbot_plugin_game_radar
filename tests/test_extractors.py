@@ -210,3 +210,41 @@ def test_extract_codes_mixed_case_strict_negative_guards() -> None:
     兑换码：dataCode="AbCdEf12"
     """
     assert extract_codes(text) == []
+
+
+def test_extract_codes_slash_delimited_list_vs_real_urls() -> None:
+    slash_list = "兑换码：CRAZYPUKALAND/RVRomance/FINALE1217"
+    assert extract_codes(slash_list) == [
+        ("CRAZYPUKALAND", None),
+        ("RVROMANCE", None),
+        ("FINALE1217", None),
+    ]
+
+    slash_list_with_reward = "兑换码：CRAZYPUKALAND/RVRomance/FINALE1217（环石×300）"
+    assert extract_codes(slash_list_with_reward) == [
+        ("CRAZYPUKALAND", None),
+        ("RVROMANCE", None),
+        ("FINALE1217", "环石×300"),
+    ]
+
+    real_urls = """
+    兑换码：https://yh.wanmei.com/CRAZYPUKALAND/RVRomance/FINALE1217
+    兑换码：http://example.com/CRAZYPUKALAND/RVRomance
+    兑换码：www.example.com/CRAZYPUKALAND/RVRomance
+    兑换码：yh.wanmei.com/CRAZYPUKALAND/FINALE1217
+    兑换码：/news/CRAZYPUKALAND/RVRomance
+    兑换码：CRAZYPUKALAND/index.html
+    """
+    assert extract_codes(real_urls) == []
+
+
+def test_extract_codes_bare_code_anchor_rejects_pascalcase_errors_keeps_rvromance() -> None:
+    assert extract_codes("兑换码：RVRomance") == [("RVROMANCE", None)]
+    assert extract_codes("Code: RVRomance") == [("RVROMANCE", None)]
+    assert extract_codes("Code: AbCdEf12") == [("ABCDEF12", None)]
+    assert extract_codes("Code: BadGateway") == []
+    assert extract_codes("Code: NotFound") == []
+    assert extract_codes("Code: Forbidden") == []
+    assert extract_codes("Code: CustomError") == []
+    assert extract_codes("Error Code: BadGateway") == []
+    assert extract_codes("Status Code: NotFound") == []

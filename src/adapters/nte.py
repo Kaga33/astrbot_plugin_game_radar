@@ -145,7 +145,12 @@ _ALI213_SUMMARY_REWARD_RE = re.compile(
 )
 
 _CN_SERVER_RE = re.compile(r"(?:国服|中国大陆服|简中服|国内服|大陆服)")
-_CN_NEGATED_RE = re.compile(r"(?:非国服|国服不可用|国服无效|仅限?(?:国际服|外服|海外服))")
+_CN_NEGATED_RE = re.compile(
+    r"(?:非\s*(?:国服|中国大陆服|简中服|国内服|大陆服)"
+    r"|(?:国服|中国大陆服|简中服|国内服|大陆服)\s*(?:不可用|无法使用|不能用|不适用|不支持|无效|除外|不行)"
+    r"|(?:不适用于?|不支持)\s*(?:国服|中国大陆服|简中服|国内服|大陆服)"
+    r"|仅限?\s*(?:国际服|外服|海外服|全球服|美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服))"
+)
 _GLOBAL_SERVER_RE = re.compile(
     r"(?:国际服|外服|海外服|全球服|美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|"
     r"(?<![a-z])global(?![a-z]))",
@@ -430,80 +435,70 @@ def _extract_ali213_article_text(page_html: str) -> tuple[str, datetime | None]:
     return body_text, pub_dt
 
 
-def _line_has_candidate_code(line: str) -> bool:
-    if extract_codes(line):
-        return True
-    return bool(extract_codes(f"兑换码：\n{line}"))
+def _has_positive_cn_signal(text: str) -> bool:
+    """Return True iff text contains positive CN server evidence (ignoring negated CN phrases)."""
+    without_negations = _CN_NEGATED_RE.sub("", text)
+    return bool(_CN_SERVER_RE.search(without_negations))
 
 
 def _extract_ali213_cn_scoped_text(title: str, text: str) -> str:
-    """Strictly isolate CN-only sections from an Ali213 article, excluding Global sections."""
+    """Strictly isolate CN-only sections from an Ali213 article, excluding Global/non-CN parts."""
     norm_title = unicodedata.normalize("NFKC", title)
     norm_text = unicodedata.normalize("NFKC", text)
     combined = f"{norm_title}\n{norm_text}"
 
-    # Must explicitly mention CN server somewhere; never guess CN for ambiguous/global articles.
-    if not _CN_SERVER_RE.search(combined):
+    # Must contain positive CN evidence somewhere; negated phrases like "国服不可用" never qualify.
+    if not _has_positive_cn_signal(combined):
         return ""
 
-    has_global_anywhere = bool(_GLOBAL_SERVER_RE.search(combined))
+    has_non_cn_anywhere = bool(
+        _GLOBAL_SERVER_RE.search(combined) or _CN_NEGATED_RE.search(combined)
+    )
     lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()]
 
-    if not has_global_anywhere:
+    if not has_non_cn_anywhere:
         cn_lines: list[str] = []
         for ln in lines:
             if _ALI213_STOP_SECTION_RE.match(ln):
                 break
-            if _CN_NEGATED_RE.search(ln):
-                continue
             cn_lines.append(ln)
         return "\n".join(cn_lines)
 
-    # Article mentions both CN and Global -> enforce strict section & per-line isolation.
-    scope: Literal["none", "cn", "global", "both"] = "none"
+    # Article contains Global or CN-negated signals -> update scope BEFORE deciding code inclusion.
+    title_is_pure_cn = (
+        _has_positive_cn_signal(norm_title)
+        and not _GLOBAL_SERVER_RE.search(norm_title)
+        and not _CN_NEGATED_RE.search(norm_title)
+    )
+    scope: Literal["none", "cn", "global", "both"] = "cn" if title_is_pure_cn else "none"
     cn_lines = []
     for ln in lines:
         if _ALI213_STOP_SECTION_RE.match(ln):
             scope = "none"
             continue
 
-        has_cn = bool(_CN_SERVER_RE.search(ln))
-        has_global = bool(_GLOBAL_SERVER_RE.search(ln))
         negates_cn = bool(_CN_NEGATED_RE.search(ln))
+        has_cn = _has_positive_cn_signal(ln)
+        has_global = bool(_GLOBAL_SERVER_RE.search(ln))
         is_both = bool(_BOTH_SERVER_RE.search(ln))
 
-        if _line_has_candidate_code(ln):
-            if negates_cn:
-                continue
-            if has_global and not has_cn:
-                continue
-            if has_cn and has_global:
-                if is_both:
-                    cn_lines.append(ln)
-                continue
-            if has_cn:
-                cn_lines.append(ln)
-                continue
-            if scope in {"cn", "both"}:
-                cn_lines.append(ln)
-            continue
-
-        # Non-code heading / descriptive line
-        if negates_cn:
+        # 1. Update section scope first from any server/negation signals on the current line.
+        if negates_cn and not has_cn:
             scope = "global"
-            continue
-        if has_cn and not has_global:
+        elif has_cn and not has_global and not negates_cn:
             scope = "cn"
-            cn_lines.append(ln)
         elif has_global and not has_cn:
             scope = "global"
         elif has_cn and has_global:
-            if is_both:
+            if is_both and not negates_cn:
                 scope = "both"
-                cn_lines.append(ln)
             else:
                 scope = "none"
-        elif scope in {"cn", "both"}:
+
+        # 2. Only retain lines in CN/both scope and never retain CN-negated lines.
+        if negates_cn and not (has_cn and is_both):
+            continue
+        if scope in {"cn", "both"}:
             cn_lines.append(ln)
 
     return "\n".join(cn_lines)
@@ -734,15 +729,24 @@ class NTEAdapter(BaseGameAdapter):
     async def _fetch_official_codes(
         self, server: ServerRegion
     ) -> tuple[list[RedeemCode], bool]:
-        """Fetch official codes; returns (codes, has_recent_article_codes)."""
+        """Fetch official codes; returns (codes, needs_cn_backup)."""
         articles = await self._get_articles(server)
         results: list[RedeemCode] = []
-        has_recent_codes = False
+        recent_recap_count = 0
+        unextracted_recent_recap = False
+        has_fresh_active_code = False
 
         for article in articles:
             is_recent = article.published_at is None or (
                 (self.now - article.published_at) <= timedelta(days=_CN_RECAP_MAX_AGE_DAYS)
             )
+            is_recent_recap = (
+                server == "cn" and is_recent and _is_livestream_recap_title(article.title)
+            )
+            if is_recent_recap:
+                recent_recap_count += 1
+
+            article_codes: list[RedeemCode] = []
             if is_code_related(article.title) or is_code_related(article.text):
                 filtered = "\n".join(
                     ln for ln in article.text.splitlines() if not is_single_use_code_line(ln)
@@ -754,7 +758,7 @@ class NTEAdapter(BaseGameAdapter):
                 ]
                 if candidates:
                     channel = infer_channel(f"{article.title}\n{filtered}", default="")
-                    built = await self.build_codes_from_text(
+                    article_codes = await self.build_codes_from_text(
                         title=article.title,
                         text=filtered,
                         source_url=article.url,
@@ -762,17 +766,11 @@ class NTEAdapter(BaseGameAdapter):
                         channel=channel,
                         structured_codes=candidates,
                     )
-                    if built:
-                        results.extend(built)
-                        if is_recent or any(c.status == "active" for c in built):
-                            has_recent_codes = True
-                    continue
 
             # Optional VLM long-image extraction for recent CN livestream/recap posts
             if (
-                server == "cn"
-                and is_recent
-                and _is_livestream_recap_title(article.title)
+                not article_codes
+                and is_recent_recap
                 and self.llm is not None
                 and self.llm.has_vision_model
             ):
@@ -781,41 +779,54 @@ class NTEAdapter(BaseGameAdapter):
                     article.url,
                     max_images=_OFFICIAL_MAX_VISION_IMAGES,
                 )
-                if not image_urls:
-                    continue
-                vision_items = await self.llm.parse_images(
-                    self.client,
-                    image_urls,
-                    self.now,
-                    article_title=article.title,
-                    publish_date=article.published_at,
-                    max_images=_OFFICIAL_MAX_VISION_IMAGES,
-                )
-                structured = [
-                    (item.code, item.rewards or "", item.expire_at)
-                    for item in vision_items
-                    if is_valid_promo_code(item.code)
-                ]
-                if not structured:
-                    continue
-                source_title = (
-                    article.title
-                    if "官网" in article.title
-                    else f"异环官网 · {article.title}"
-                )
-                built = await self.build_codes_from_text(
-                    title=source_title,
-                    text=article.text,
-                    source_url=article.url,
-                    server="cn",
-                    channel="前瞻直播",
-                    structured_codes=structured,
-                )
-                if built:
-                    results.extend(built)
-                    has_recent_codes = True
+                if image_urls:
+                    vision_items = await self.llm.parse_images(
+                        self.client,
+                        image_urls,
+                        self.now,
+                        article_title=article.title,
+                        publish_date=article.published_at,
+                        max_images=_OFFICIAL_MAX_VISION_IMAGES,
+                    )
+                    structured = [
+                        (item.code, item.rewards or "", item.expire_at)
+                        for item in vision_items
+                        if is_valid_promo_code(item.code)
+                    ]
+                    if structured:
+                        source_title = (
+                            article.title
+                            if "官网" in article.title
+                            else f"异环官网 · {article.title}"
+                        )
+                        article_codes = await self.build_codes_from_text(
+                            title=source_title,
+                            text=article.text,
+                            source_url=article.url,
+                            server="cn",
+                            channel="前瞻直播",
+                            structured_codes=structured,
+                        )
 
-        return results, has_recent_codes
+            if article_codes:
+                results.extend(article_codes)
+                if any(
+                    c.status == "active" and (is_recent or c.expire_at is not None)
+                    for c in article_codes
+                ):
+                    has_fresh_active_code = True
+            elif is_recent_recap:
+                unextracted_recent_recap = True
+
+        if server != "cn":
+            return results, False
+
+        # Trigger Ali213 CN backup whenever any recent recap yielded no codes,
+        # or when no recent recap exists and official CN has no active non-stale code.
+        needs_cn_backup = unextracted_recent_recap or (
+            recent_recap_count == 0 and not has_fresh_active_code
+        )
+        return results, needs_cn_backup
 
     async def _fetch_ali213_cn_codes(
         self,
@@ -1039,19 +1050,19 @@ class NTEAdapter(BaseGameAdapter):
         _append_unique(agg_codes, exclude_expired=True)
         global_rewards_by_code = {c.code: c.rewards for c in agg_codes if c.rewards}
 
-        has_recent_official_cn = False
+        needs_cn_backup = True
         for server in ("cn", "global"):
             try:
-                official_codes, has_recent = await self._fetch_official_codes(server)
-                if server == "cn" and has_recent:
-                    has_recent_official_cn = True
+                official_codes, server_needs_backup = await self._fetch_official_codes(server)
+                if server == "cn":
+                    needs_cn_backup = server_needs_backup
                 _append_unique(official_codes, exclude_expired=(server == "global"))
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
                 self._log_source_error(f"_fetch_official_codes({server})", exc)
 
-        if not has_recent_official_cn:
+        if needs_cn_backup:
             try:
                 ali213_codes = await self._fetch_ali213_cn_codes(
                     global_rewards_by_code=global_rewards_by_code

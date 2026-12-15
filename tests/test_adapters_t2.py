@@ -1144,6 +1144,180 @@ def test_nte_ali213_strict_cn_section_isolation() -> None:
     ambiguous = "异环1.6前瞻兑换码：\n兑换码1：CRAZYPUKALAND\n兑换码2：FINALE1223"
     assert nte_mod._extract_ali213_cn_scoped_text("异环1.6前瞻兑换码", ambiguous) == ""
 
+    # 5. Interleaved code line with Global prefix switches scope for subsequent lines
+    interleaved = (
+        "国服兑换码\n"
+        "兑换码1：FINALE1217\n"
+        "国际服兑换码1：FINALE1223\n"
+        "兑换码2：COMEBACK\n"
+    )
+    scoped_interleaved = nte_mod._extract_ali213_cn_scoped_text("异环兑换码", interleaved)
+    assert [c for c, _ in nte_mod.extract_codes(scoped_interleaved)] == ["FINALE1217"]
+    assert "COMEBACK" not in scoped_interleaved
+    assert "FINALE1223" not in scoped_interleaved
+
+    # 6. Negated CN phrasing must NEVER be treated as positive CN evidence
+    for neg_phrase in ("国服不可用", "国服无法使用", "不支持国服", "非国服"):
+        neg_text = f"{neg_phrase}\n兑换码：FINALE1223\n"
+        assert nte_mod._extract_ali213_cn_scoped_text("异环兑换码", neg_text) == ""
+
+    # 7. CN section followed by CN-negated block without mentioning "国际服"
+    cn_then_negated = (
+        "国服兑换码\n"
+        "兑换码1：FINALE1217\n"
+        "以下码国服不可用：\n"
+        "兑换码2：FINALE1223\n"
+    )
+    scoped_cn_neg = nte_mod._extract_ali213_cn_scoped_text("异环兑换码", cn_then_negated)
+    assert [c for c, _ in nte_mod.extract_codes(scoped_cn_neg)] == ["FINALE1217"]
+    assert "FINALE1223" not in scoped_cn_neg
+
+
+async def test_nte_ali213_triggered_when_new_recap_has_no_codes_despite_old_official() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+    ali213_search = (
+        '<ul class="glList"><li>'
+        '<a href="https://m.ali213.net/news/gl2612/1837053.html" class="glTitle">'
+        "异环1.6前瞻兑换码大全</a>"
+        '<span class="glLinkTime">2026-12-10</span>'
+        "</li></ul>"
+    )
+    ali213_detail = (
+        '<div class="contentbox">'
+        "<p>异环1.6国服限时兑换码，有效期至2026年12月20日23:59</p>"
+        "<p>兑换码1：OLDCNCODE1（游侠网低优先级）</p>"
+        "<p>兑换码2：NEWLIVECN1</p>"
+        "<p>兑换码3：RVRomance</p>"
+        "</div>"
+    )
+    empty_recap_html = (
+        '<div class="articleContent"><p>1.6版本前瞻回顾见下方长图</p>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261214/a.jpg" width="800"/>'
+        '</div><div class="rel articleBottom"></div>'
+    )
+
+    # Scenario A: 6-day-old expired official CN announcement + new image-only recap (no VLM)
+    cn_js_6d = (
+        'var newsdataObj = {"pc": {"news": ['
+        '{"title":"《异环》1.6版本前瞻特别节目 | 情报回顾",'
+        '"url":"/news/gamebroad/20261214/265500.html","time":"2026-12-14"},'
+        '{"title":"《异环》限时兑换码公告",'
+        '"url":"/news/gamenews/20261209/265460.html","time":"2026-12-09"}'
+        '], "gamebroad": [], "gamenews": [], "gameevent": []}};'
+    )
+    expired_6d_html = (
+        '<div class="articleContent">'
+        "<p>兑换码1：OLDCNCODE1（官方6天前奖励）</p>"
+        "<p>有效期至2026年12月10日 23:59</p>"
+        '</div><div class="rel articleBottom"></div>'
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text=cn_js_6d)
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261214/265500.html").mock(
+            return_value=httpx.Response(200, text=empty_recap_html)
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/20261209/265460.html").mock(
+            return_value=httpx.Response(200, text=expired_6d_html)
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        ali_route_a = mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text=ali213_search)
+        )
+        mock.get("https://m.ali213.net/news/gl2612/1837053.html").mock(
+            return_value=httpx.Response(200, text=ali213_detail)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            codes_a = await adapter.fetch_codes()
+
+    assert ali_route_a.call_count == 1
+    by_a = {(c.code, c.server): c for c in codes_a}
+    assert ("NEWLIVECN1", "cn") in by_a
+    assert ("RVROMANCE", "cn") in by_a
+    # Official first-hand record wins over Ali213 on duplicate (OLDCNCODE1, "cn")
+    assert by_a[("OLDCNCODE1", "cn")].rewards == "官方6天前奖励"
+
+    # Scenario B: 45-day-old undated official CN code + new image-only recap (no VLM)
+    cn_js_45d = (
+        'var newsdataObj = {"pc": {"news": ['
+        '{"title":"《异环》1.6版本前瞻特别节目 | 情报回顾",'
+        '"url":"/news/gamebroad/20261214/265500.html","time":"2026-12-14"},'
+        '{"title":"《异环》开服福利兑换码公告",'
+        '"url":"/news/gamenews/20261031/264700.html","time":"2026-10-31"}'
+        '], "gamebroad": [], "gamenews": [], "gameevent": []}};'
+    )
+    undated_45d_html = (
+        '<div class="articleContent">'
+        "<p>兑换码1：OLDCNCODE1（官方45天前无期限奖励）</p>"
+        '</div><div class="rel articleBottom"></div>'
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text=cn_js_45d)
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261214/265500.html").mock(
+            return_value=httpx.Response(200, text=empty_recap_html)
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/20261031/264700.html").mock(
+            return_value=httpx.Response(200, text=undated_45d_html)
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        ali_route_b = mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text=ali213_search)
+        )
+        mock.get("https://m.ali213.net/news/gl2612/1837053.html").mock(
+            return_value=httpx.Response(200, text=ali213_detail)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            codes_b = await adapter.fetch_codes()
+
+    assert ali_route_b.call_count == 1
+    by_b = {(c.code, c.server): c for c in codes_b}
+    assert ("NEWLIVECN1", "cn") in by_b
+    assert ("RVROMANCE", "cn") in by_b
+    assert by_b[("OLDCNCODE1", "cn")].rewards == "官方45天前无期限奖励"
+
 
 async def test_nte_official_cn_takes_priority_over_ali213() -> None:
     now = datetime(2026, 12, 11, 12, 0, tzinfo=CN_TZ)
