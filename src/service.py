@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -73,6 +74,34 @@ def derive_jsdelivr_mirror(url: str) -> str | None:
         f"https://cdn.jsdelivr.net/gh/{match.group('owner')}/{match.group('repo')}"
         f"@{match.group('ref')}/{match.group('path')}"
     )
+
+
+def derive_v2_data_url(url: str) -> str | None:
+    """Derive the sibling full-snapshot latest_v2.json URL from a .../latest.json URL."""
+    cleaned = url.strip()
+    if not cleaned:
+        return None
+    parts = urlsplit(cleaned)
+    if not parts.path.endswith("/latest.json"):
+        return None
+    v2_path = f"{parts.path[:-len('/latest.json')]}/latest_v2.json"
+    return urlunsplit((parts.scheme, parts.netloc, v2_path, parts.query, parts.fragment))
+
+
+def _expand_remote_fetch_urls(urls: Sequence[str]) -> list[str]:
+    """Try derived latest_v2.json URLs first across configured mirrors, then original URLs."""
+    expanded: list[str] = []
+    seen: set[str] = set()
+    for url in urls:
+        v2_url = derive_v2_data_url(url)
+        if v2_url and v2_url not in seen:
+            seen.add(v2_url)
+            expanded.append(v2_url)
+    for url in urls:
+        if url not in seen:
+            seen.add(url)
+            expanded.append(url)
+    return expanded
 
 
 def _parse_data_urls(raw: str) -> list[str]:
@@ -460,8 +489,9 @@ class RadarService:
         last_exc: Exception | None = None
         errors: list[str] = []
         remote_data: RadarData | None = None
+        candidate_urls = _expand_remote_fetch_urls(self.data_urls)
         async with build_client() as client:
-            for url in self.data_urls:
+            for url in candidate_urls:
                 try:
                     raw = await request_json(
                         client,
@@ -498,15 +528,21 @@ class RadarService:
         async def _run_one(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
             codes = None
             maintenance = None
+            auth_scopes = None
             try:
                 codes = await adapter.fetch_codes()
+                auth_scopes = adapter.get_succeeded_authoritative_code_scopes()
             except Exception as exc:
                 logger.warning("[%s] 直连抓取兑换码失败：%s", adapter.game_id, exc)
             try:
                 maintenance = await adapter.fetch_maintenance()
             except Exception as exc:
                 logger.warning("[%s] 直连抓取维护公告失败：%s", adapter.game_id, exc)
-            return adapter.game_id, ScrapeResult(codes=codes, maintenance=maintenance)
+            return adapter.game_id, ScrapeResult(
+                codes=codes,
+                maintenance=maintenance,
+                authoritative_code_scopes=auth_scopes,
+            )
 
         async with build_client() as client:
             instances = [cls(client=client, llm=self.llm_parser, now=now) for cls in adapters]

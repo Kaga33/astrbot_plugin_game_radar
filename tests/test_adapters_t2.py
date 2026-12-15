@@ -1666,3 +1666,109 @@ async def test_endfield_adapter_prydwen_primary_and_pt_fallback() -> None:
     assert pt_route.call_count == 0
     assert [(c.code, c.server) for c in codes] == [("AKEGACHAGAMING", "global")]
     assert codes[0].expire_at == datetime(2027, 12, 31, 23, 59, tzinfo=CN_TZ)
+
+
+def test_ali213_p1_01_enumeration_comma_and_period_per_code_isolation() -> None:
+    # Defender Dragon exact repro cases: enumeration comma (、) and Chinese period (。)
+    for sep in ("、", "。"):
+        line = f"兑换码1：CRAZYPUKALAND（国服/国际服通用）{sep}兑换码2：COMEBACK（国际服）"
+        scoped = nte_mod._extract_ali213_cn_scoped_text("异环1.6前瞻兑换码", line)
+        codes = [c for c, _ in web_utils_mod.extract_ali213_codes(scoped)]
+        assert codes == ["CRAZYPUKALAND"], f"Failed for separator {sep!r}: {codes}"
+        assert "COMEBACK" not in scoped
+
+    # Inner enumeration comma inside parentheses stays intact, outer splits cleanly
+    inner_paren = "兑换码1：CRAZYPUKALAND（国服、国际服通用）、兑换码2：COMEBACK（国际服）"
+    scoped_inner = nte_mod._extract_ali213_cn_scoped_text("异环兑换码", inner_paren)
+    assert [c for c, _ in web_utils_mod.extract_ali213_codes(scoped_inner)] == ["CRAZYPUKALAND"]
+
+    # Untagged sibling code on the same mixed line is conservatively skipped (ambiguous)
+    ambig_line = (
+        "兑换码1：CRAZYPUKALAND（国服/国际服通用）、"
+        "兑换码2：MYSTERY999、兑换码3：COMEBACK（国际服）"
+    )
+    scoped_ambig = nte_mod._extract_ali213_cn_scoped_text("异环兑换码", ambig_line)
+    assert [c for c, _ in web_utils_mod.extract_ali213_codes(scoped_ambig)] == ["CRAZYPUKALAND"]
+    assert "MYSTERY999" not in scoped_ambig
+    assert "COMEBACK" not in scoped_ambig
+
+
+async def test_nikke_adapter_hayasa_cjk_cn_codes_and_strict_server_filtering() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+    hayasa_payload = {
+        "version": 2.5,
+        "lastUpdate": "2026-12-15T00:00:00.000Z",
+        "cdks": [
+            {
+                "type": "group",
+                "groupName": "[国服]周年庆中文口令",
+                "cdks": [
+                    {
+                        "code": "胜利女神公测福利",
+                        "name": "国服中文口令码",
+                        "reward": "珠宝×300",
+                        "servers": ["cn"],
+                        "status": "可用",
+                        "created": "2026-12-10",
+                    }
+                ],
+            },
+            {
+                "type": "group",
+                "groupName": "多服混合测试",
+                "cdks": [
+                    {
+                        "code": "GLOBALANDTW1",
+                        "name": "国际服与台服共存",
+                        "reward": "珠宝×100",
+                        "servers": ["global", "tw"],
+                        "status": "可用",
+                        "created": "2026-12-10",
+                    },
+                    {
+                        "code": "TWONLYCODE1",
+                        "name": "仅台服",
+                        "reward": "珠宝×100",
+                        "servers": ["tw"],
+                        "status": "可用",
+                        "created": "2026-12-10",
+                    },
+                    {
+                        "code": "JPUNKNOWNCODE",
+                        "name": "未知区服",
+                        "reward": "珠宝×100",
+                        "servers": ["jp"],
+                        "status": "可用",
+                        "created": "2026-12-10",
+                    },
+                    {
+                        "code": "NOSERVERCODE",
+                        "name": "空区服",
+                        "reward": "珠宝×100",
+                        "servers": [],
+                        "status": "可用",
+                        "created": "2026-12-10",
+                    },
+                ],
+            },
+        ],
+    }
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(return_value=httpx.Response(200, json=hayasa_payload))
+        mock.get("https://nikke.gg/news/").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NikkeAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    by_key = {(c.code, c.server): c for c in codes}
+    assert ("胜利女神公测福利", "cn") in by_key
+    assert ("GLOBALANDTW1", "global") in by_key
+    assert ("TWONLYCODE1", "global") not in by_key
+    assert ("TWONLYCODE1", "cn") not in by_key
+    assert ("JPUNKNOWNCODE", "global") not in by_key
+    assert ("NOSERVERCODE", "global") not in by_key
+    assert len(by_key) == 2

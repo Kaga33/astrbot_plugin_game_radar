@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 LATEST_PATH = DATA_DIR / "latest.json"
+LATEST_V2_PATH = DATA_DIR / "latest_v2.json"
 MANUAL_PATH = DATA_DIR / "manual_override.json"
 README_PATH = ROOT_DIR / "README.md"
 

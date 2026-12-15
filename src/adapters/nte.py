@@ -698,6 +698,7 @@ class NTEAdapter(BaseGameAdapter):
             logger.warning("NTE code source %s failed: %s", source_name, summary)
 
     async def fetch_codes(self) -> list[RedeemCode]:
+        self.reset_authoritative_code_scopes()
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
         expired_codes: set[str] = set()
@@ -721,6 +722,9 @@ class NTEAdapter(BaseGameAdapter):
             agg_codes.extend(prydwen_codes)
             succeeded += 1
             agg_succeeded = True
+            self.mark_authoritative_code_scope(NTE_PRYDWEN_CODES_URL, "global")
+            self.mark_authoritative_code_scope(NTE_NTEBUILD_CODES_URL, "global")
+            self.mark_authoritative_code_scope(NTE_POCKETTACTICS_CODES_URL, "global")
         except Exception as exc:
             last_exc = exc
             self._log_source_error(self._fetch_prydwen_codes.__name__, exc, allow_403_info=True)
@@ -732,6 +736,8 @@ class NTEAdapter(BaseGameAdapter):
                 agg_codes.extend(ntebuild_codes)
                 succeeded += 1
                 agg_succeeded = True
+                self.mark_authoritative_code_scope(NTE_NTEBUILD_CODES_URL, "global")
+                self.mark_authoritative_code_scope(NTE_POCKETTACTICS_CODES_URL, "global")
             except Exception as exc:
                 last_exc = exc
                 self._log_source_error(
@@ -743,6 +749,7 @@ class NTEAdapter(BaseGameAdapter):
                 pt_codes = await self._fetch_pockettactics_codes()
                 agg_codes.extend(pt_codes)
                 succeeded += 1
+                self.mark_authoritative_code_scope(NTE_POCKETTACTICS_CODES_URL, "global")
             except Exception as exc:
                 last_exc = exc
                 self._log_source_error(

@@ -15,6 +15,7 @@ from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
+from .models import RadarData, filter_legacy_compatible_data
 from .render_card import (
     build_codes_card_html,
     build_games_card_html,
@@ -35,8 +36,10 @@ from .service import (
 async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
     codes = None
     maintenance = None
+    auth_scopes = None
     try:
         codes = await adapter.fetch_codes()
+        auth_scopes = adapter.get_succeeded_authoritative_code_scopes()
     except Exception as exc:
         logger.warning("[%s] 抓取兑换码失败，将沿用历史数据：%s", adapter.game_id, exc)
 
@@ -45,7 +48,27 @@ async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
     except Exception as exc:
         logger.warning("[%s] 抓取维护公告失败，将沿用历史数据：%s", adapter.game_id, exc)
 
-    return adapter.game_id, ScrapeResult(codes=codes, maintenance=maintenance)
+    return adapter.game_id, ScrapeResult(
+        codes=codes,
+        maintenance=maintenance,
+        authoritative_code_scopes=auth_scopes,
+    )
+
+
+def _resolve_full_snapshot_path(latest_path: Path, full_out: Path | None = None) -> Path:
+    if full_out is not None:
+        return full_out
+    return latest_path.with_name("latest_v2.json")
+
+
+def _load_best_history(latest_path: Path, full_out: Path | None = None) -> RadarData | None:
+    """Prefer full latest_v2.json snapshot as history baseline; fallback to legacy latest.json."""
+    full_path = _resolve_full_snapshot_path(latest_path, full_out)
+    if full_path != latest_path:
+        v2_hist = load_history(full_path)
+        if v2_hist is not None:
+            return v2_hist
+    return load_history(latest_path)
 
 
 async def run_radar(
@@ -54,6 +77,8 @@ async def run_radar(
     only_game: str | None = None,
     readme_out: Path | None = None,
     no_readme: bool = False,
+    output_path: Path | None = None,
+    full_out: Path | None = None,
 ) -> int:
     load_dotenv()
 
@@ -74,7 +99,9 @@ async def run_radar(
         logger.error("%s", exc)
         return 1
 
-    history = load_history(LATEST_PATH)
+    latest_path = output_path if output_path is not None else LATEST_PATH
+    full_path = _resolve_full_snapshot_path(latest_path, full_out)
+    history = _load_best_history(latest_path, full_path)
     llm = LLMParser.from_env()
 
     scraped: dict[str, ScrapeResult] = {}
@@ -93,9 +120,18 @@ async def run_radar(
     )
 
     if dry_run:
-        logger.info("dry-run 模式：跳过写入 latest.json 和看板 Markdown")
+        logger.info("dry-run 模式：跳过写入 latest.json / latest_v2.json 和看板 Markdown")
     else:
-        json_changed = dump_json(merged, LATEST_PATH)
+        v2_changed = dump_json(merged, full_path)
+        legacy_merged = filter_legacy_compatible_data(merged)
+        prev_legacy = load_history(latest_path)
+        if prev_legacy is not None and legacy_merged.model_dump(
+            exclude={"generated_at"}
+        ) == prev_legacy.model_dump(exclude={"generated_at"}):
+            legacy_merged = legacy_merged.model_copy(
+                update={"generated_at": prev_legacy.generated_at}
+            )
+        json_changed = dump_json(legacy_merged, latest_path)
         if no_readme:
             readme_status = "已跳过（--no-readme）"
         elif readme_out is not None:
@@ -115,8 +151,9 @@ async def run_radar(
         else:
             readme_status = "已跳过（主 README 不含动态标记，如需导出独立看板请使用 --readme-out）"
         logger.info(
-            "输出完成：latest.json %s，看板 %s",
+            "输出完成：latest.json %s，latest_v2.json %s，看板 %s",
             "已更新" if json_changed else "无变化",
+            "已更新" if v2_changed else "无变化",
             readme_status,
         )
 
@@ -153,6 +190,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="game-pulse-radar 数据更新入口")
     parser.add_argument("--dry-run", action="store_true", help="仅抓取和合并，不写入文件")
     parser.add_argument("--only", dest="only_game", default=None, help="仅抓取指定 game_id")
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="指定旧版兼容快照输出路径（默认 data/latest.json）",
+    )
+    parser.add_argument(
+        "--full-out",
+        default=None,
+        help="指定完整快照（含中文兑换码）输出路径（默认与主输出同目录的 latest_v2.json）",
+    )
     parser.add_argument(
         "--readme-out",
         default=None,
@@ -225,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.export_help_html:
-        history = load_history(LATEST_PATH)
+        history = _load_best_history(LATEST_PATH)
         html_doc = build_help_card_html(
             radar_data=history,
             data_source="cache" if history is not None else "",
@@ -233,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return _export_card(args.export_help_html, html_doc, build_help_text(), "帮助卡片")
     if args.export_subs_html:
-        history = load_history(LATEST_PATH)
+        history = _load_best_history(LATEST_PATH)
         sample_subs = {
             "wuthering_waves": ["cn", "global"],
             "zzz": ["cn"],
@@ -247,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return _export_card(args.export_subs_html, html_doc, "", "订阅卡片")
     if args.export_games_html:
-        history = load_history(LATEST_PATH)
+        history = _load_best_history(LATEST_PATH)
         html_doc = build_games_card_html(
             radar_data=history,
             data_source="cache" if history is not None else "",
@@ -262,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             logger.error("%s", exc)
             return 2
-        history = load_history(LATEST_PATH)
+        history = _load_best_history(LATEST_PATH)
         src = "cache" if history is not None else ""
         if args.export_codes_html:
             html_doc = build_codes_card_html(
@@ -284,12 +331,16 @@ def main(argv: list[str] | None = None) -> int:
         fallback = format_maintenance_message(history, gid, server=srv) if history else ""
         return _export_card(args.export_maint_html, html_doc, fallback, "停服维护卡片")
     readme_out = Path(args.readme_out) if args.readme_out else None
+    output_path = Path(args.out) if args.out else None
+    full_out = Path(args.full_out) if args.full_out else None
     return asyncio.run(
         run_radar(
             dry_run=args.dry_run,
             only_game=args.only_game,
             readme_out=readme_out,
             no_readme=args.no_readme,
+            output_path=output_path,
+            full_out=full_out,
         )
     )
 

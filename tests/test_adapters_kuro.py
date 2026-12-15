@@ -347,3 +347,92 @@ async def test_pgr_find_event_list_primary_and_pockettactics_global_codes() -> N
     assert ("PBNIA6P0G", "global") in by_key
     assert ("PBSZ5DD0G", "global") in by_key
     assert ("C2B83FM30G", "global") not in by_key
+
+
+async def test_ww_ali213_generic_guide_and_inline_mixed_isolation() -> None:
+    from src.adapters import _web_utils as web_utils_mod
+    from src.adapters.wuthering_waves import (
+        WW_ALI213_SEARCH_URL,
+        WW_PRYDWEN_CODES_URL,
+        WutheringWavesAdapter,
+    )
+
+    ww_menu_url = WutheringWavesAdapter.article_menu_url
+
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+    web_utils_mod._ALI213_NEXT_ALLOWED_MONO = 0.0
+
+    # Case 1: Generic non-livestream guide with untagged WUTHERINGGIFT -> CN must be EMPTY!
+    search_generic = (
+        '<ul class="glList"><li>'
+        '<a href="https://m.ali213.net/news/gl2612/1839001.html" class="glTitle">'
+        "鸣潮最新可用兑换码汇总2026</a>"
+        '<span class="glLinkTime">2026-12-14</span>'
+        "</li></ul>"
+    )
+    detail_generic = (
+        '<div class="contentbox">'
+        "<p>鸣潮长期可用礼包码分享</p>"
+        "<p>兑换码：WUTHERINGGIFT</p>"
+        "</div>"
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(ww_menu_url).mock(return_value=httpx.Response(200, json=[]))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"list": []}})
+        )
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+        mock.get(WW_PRYDWEN_CODES_URL).mock(return_value=httpx.Response(200, text="<html></html>"))
+        mock.get(WW_ALI213_SEARCH_URL).mock(return_value=httpx.Response(200, text=search_generic))
+        mock.get("https://m.ali213.net/news/gl2612/1839001.html").mock(
+            return_value=httpx.Response(200, text=detail_generic)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = WutheringWavesAdapter(client=client, llm=None, now=now)
+            codes_generic = await adapter.fetch_codes()
+
+    cn_generic = [c for c in codes_generic if c.server == "cn"]
+    assert cn_generic == []
+
+    # Case 2: Livestream guide with 、/。 mixed inline codes -> only universal kept, global excluded
+    web_utils_mod._ALI213_NEXT_ALLOWED_MONO = 0.0
+    search_live = (
+        '<ul class="glList"><li>'
+        '<a href="https://m.ali213.net/news/gl2612/1839002.html" class="glTitle">'
+        "鸣潮4.0前瞻兑换码大全</a>"
+        '<span class="glLinkTime">2026-12-14</span>'
+        "</li></ul>"
+    )
+    detail_live = (
+        '<div class="contentbox">'
+        "<p>兑换码1：CRAZYPUKALAND（国服/国际服通用）、兑换码2：COMEBACK（国际服）</p>"
+        "<p>兑换码3：WWLIVECN88（国服/国际服通用）。兑换码4：GLOBALONLY99（国际服）</p>"
+        "</div>"
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(ww_menu_url).mock(return_value=httpx.Response(200, json=[]))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"list": []}})
+        )
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+        mock.get(WW_PRYDWEN_CODES_URL).mock(return_value=httpx.Response(200, text="<html></html>"))
+        mock.get(WW_ALI213_SEARCH_URL).mock(return_value=httpx.Response(200, text=search_live))
+        mock.get("https://m.ali213.net/news/gl2612/1839002.html").mock(
+            return_value=httpx.Response(200, text=detail_live)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = WutheringWavesAdapter(client=client, llm=None, now=now)
+            codes_live = await adapter.fetch_codes()
+
+    cn_live_codes = {c.code for c in codes_live if c.server == "cn"}
+    assert cn_live_codes == {"CRAZYPUKALAND", "WWLIVECN88"}
+    assert "COMEBACK" not in cn_live_codes
+    assert "GLOBALONLY99" not in cn_live_codes

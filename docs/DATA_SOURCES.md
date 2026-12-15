@@ -14,7 +14,7 @@
 | 库街区帖子详情 | `POST https://api.kurobbs.com/forum/getPostDetail`（`postId`、`isOnlyPublisher=0`、`showOrderType=2`） | ✅ `200 OK` | 正文在 `data.postDetail.postContent`（分段列表，`contentType == 1` 为文本）。 |
 | 国际服官网 CDN（维护主源） | `GET https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/{zh-tw,en}/ArticleMenu.json` + `/article/{aid}.json` | ✅ `200 OK` | 已修正路径为 `G152`（原 `G153` 404）；优先解析繁体中文 `zh-tw` 维护公告（含 `UTC+8` 时间与星声补偿），失败回退英文 `en`。 |
 | Prydwen 国际服兑换码（国际服主源） | `GET https://www.prydwen.gg/wuthering-waves/codes` | ✅ `200 OK` | 权威聚合主源（下架无过期时间码自动退役）；当国服官方与游侠网暂未产出近期前瞻码时，仅将明确标注 `前瞻直播` 的通用码同步至 `cn`（绝不盲目复制常驻外服码如 `WUTHERINGGIFT`）。 |
-| 游侠网国服纯文本备源 | `GET https://so.ali213.net/s/c?keyword=鸣潮+兑换码` + `m.ali213.net` | ✅ `200 OK` | 与异环共用进程内全局限速锁（最小间隔 1.2s，429 自动冷却降级）与子句级分服隔离，仅在国服官方未产出有效码时启用（鸣潮不启用 VLM 长图识图）。 |
+| 游侠网国服纯文本备源 | `GET https://so.ali213.net/s/c?keyword=鸣潮+兑换码` + `m.ali213.net` | ✅ `200 OK` | 与异环共用进程内全局限速锁（最小间隔 1.2s，429 自动冷却降级）与子句级分服隔离，仅在国服官方未产出有效码时启用（鸣潮不启用 VLM 长图识图；非前瞻普通攻略必须具备明确国服正证据，绝不误收无标记的 `WUTHERINGGIFT`）。 |
 | B 站官号动态 | `api.bilibili.com/x/polymer/web-dynamic/v1/feed/space` | 默认关闭 | B 站存在风控与签名校验，仅保留 `ENABLE_BILIBILI` 配置开关，默认不请求。 |
 
 > 说明：库街区 `user/role/minePost`、`forum/company/list` 等个人/内部接口实测返回 `code: 220`（访问令牌不能为空），本项目严禁硬编码私有凭证，因此未予使用。
@@ -86,7 +86,7 @@
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
-| NIKKE CDK Tools 公开 JSON（主源，双服） | `GET https://nikke.hayasa.link/cdk-list.json`（网页：`https://nikke.hayasa.link/#/announcement`） | ✅ `200 OK` | 免登录结构化静态 JSON，同时覆盖国服（`servers: ["cn"]`）与国际服/台服（`servers: ["global", "tw"]`），含中文奖励、活动分组、`可用`/`已过期` 状态与创建日期（超 180 天自动标 `往期`）；作为权威主源，下架码合并时自动退役。 |
+| NIKKE CDK Tools 公开 JSON（主源，双服） | `GET https://nikke.hayasa.link/cdk-list.json`（网页：`https://nikke.hayasa.link/#/announcement`） | ✅ `200 OK` | 免登录结构化静态 JSON，同时覆盖国服（`servers: ["cn"]`，支持中文国服兑换码）与国际服（仅采信明确 `cn`/`global`，跳过独立 `tw` 或未知区服），含中文奖励、活动分组、`可用`/`已过期` 状态与创建日期（超 180 天自动标 `往期`）；按「来源 + 区服」记录成功范围，主源超时失败绝不误退役昨日国服码。 |
 | NIKKE.gg 兑换码汇总（次级回退） | `GET https://nikke.gg/cd-keys-guide/` | ✅ `200 OK` | 仅当主源失败或无近期有效国际服码时启用；读取 Expired 列表作交叉剔除。 |
 | PocketTactics 兑换码汇总（末级回退） | `GET https://www.pockettactics.com/nikke/codes` | ✅ `200 OK` | 仅在主源与 `nikke.gg` 均失败或无近期有效国际服码时回退启用，过滤过期区块与单账号限用码。 |
 | NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | ✅ `200 OK` | 补充最新公告码（剔除已知 Expired 码），以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
@@ -147,3 +147,12 @@
 | Prydwen 国际服兑换码（主源） | `GET https://www.prydwen.gg/neverness-to-everness/codes` | ✅ `200 OK` | 解析 `<article class="code-card">` 有效码与结构化奖励/过期时间，并读取 `data-archive-code` 归档表作交叉剔除；作为权威聚合主源，下架的无过期时间码会在合并时自动退役（严格仅产出 `server="global"`）。 |
 | NTEBuild 兑换码汇总（备源） | `GET https://www.ntebuild.com/codes` | ✅ `200 OK` | 当 Prydwen 失败（或 HTTP 403 短路）及无有效码时作为回退，解析表格并过滤 `live-code-dead` 已过期码（严格仅产出 `server="global"`）。 |
 | PocketTactics 兑换码汇总（末级备源） | `GET https://www.pockettactics.com/neverness-to-everness/codes` | ✅ `200 OK` | 仅在前两级聚合源均失败或无有效码时回退启用，自动过滤过期区块与单账号限用码（严格仅产出 `server="global"`）。 |
+
+---
+
+## 11. 双文件快照发布契约（`data` 分支）
+
+为在支持原神 / NIKKE 等**中文兑换码**的同时确保旧版 AstrBot 插件及第三方下游 100% 零破坏兼容，数据分支同步发布两份同结构（`schema_version: 1`、`ServerRegion = "cn" | "global"`、`extra="forbid"`）快照：
+
+- **`latest.json`（旧版兼容快照）**：经 `filter_legacy_compatible_data()` 过滤，仅包含满足旧版严格 ASCII 规则（`^[A-Z0-9]{4,32}$`）的兑换码，其余字段与维护记录完全一致，确保未升级的旧版插件零校验报错。
+- **`latest_v2.json`（完整快照）**：包含全部合法兑换码（含纯中文及中英数混合码）。新版 `RadarService` 在配置的 `data_url` 以 `/latest.json` 结尾时，会自动优先尝试同目录的 `/latest_v2.json`（跨镜像），遇到 404/不可用时无缝静默回退至 `/latest.json`。

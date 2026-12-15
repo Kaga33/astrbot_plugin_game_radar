@@ -811,18 +811,33 @@ _SERVER_MARKER_HINT = (
     r"美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|通用|全服|双服|"
     r"不通用|不可用|暂不可用|暂不支持|仅限?|非国服)"
 )
-_CLAUSE_PUNCT_SPLIT_RE = re.compile(
-    rf"[;；|]|[,，](?=\s*[^,，;；|]*{_SERVER_MARKER_HINT})",
+_SERVER_MARKER_HINT_RE = re.compile(_SERVER_MARKER_HINT, re.IGNORECASE)
+_CODE_ANCHOR_PREFIX_RE = re.compile(
+    r"^(?:[\d一二三四五六七八九十]+[、.．)）]\s*)?"
+    r"(?:(?:国服|中国大陆服|简中服|国内服|大陆服|国际服|外服|海外服|全球服|"
+    r"美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|非国服|"
+    r"仅限?(?:国际服|外服|海外服|全球服)|通用|双服|全服)\s*(?:专属|限定|通用)?)?"
+    r"(?:兑换码|礼包码|福利码|口令码|激活码|CDK|code)\s*\d*\s*[:：]",
     re.IGNORECASE,
 )
-_CLAUSE_SPACE_SERVER_SPLIT_RE = re.compile(
-    r"\s+(?=(?:国服|中国大陆服|国际服|外服|海外服|全球服|美服|欧服|亚服|日服|韩服|台服|"
-    r"非国服|仅限?(?:国际服|外服)|通用码?)\s*(?:专属|限定)?(?:兑换码|礼包码|码)?\s*\d*\s*[:：])",
+_CODE_ANCHOR_ANY_RE = re.compile(
+    r"(?:兑换码|礼包码|福利码|口令码|激活码|CDK|code)\s*\d*\s*[:：]",
     re.IGNORECASE,
 )
-_CLAUSE_SLASH_SERVER_SPLIT_RE = re.compile(
-    r"\s*/\s*(?=(?:国服|中国大陆服|国际服|外服|海外服|全球服|美服|欧服|亚服|日服|韩服|台服|"
-    r"非国服|仅限?(?:国际服|外服)|通用码?)\s*(?:专属|限定)?(?:兑换码|礼包码|码)?\s*\d*\s*[:：])",
+_SERVER_LABEL_COLON_PREFIX_RE = re.compile(
+    r"^(?:[\d一二三四五六七八九十]+[、.．)）]\s*)?"
+    r"(?:国服|中国大陆服|简中服|国内服|大陆服|国际服|外服|海外服|全球服|"
+    r"美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|非国服|"
+    r"仅限?(?:国际服|外服|海外服|全球服)|通用码?|双服|全服)"
+    r"\s*(?:专属|限定|通用)?(?:兑换码|礼包码|码)?\s*\d*\s*[:：]",
+    re.IGNORECASE,
+)
+_BARE_SERVER_LABEL_RE = re.compile(
+    r"^(?:[\d一二三四五六七八九十]+[、.．)）]\s*)?"
+    r"(?:国服|中国大陆服|简中服|国内服|大陆服|国际服|外服|海外服|全球服|"
+    r"美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|非国服|通用|双服|全服)"
+    r"(?:\s*[/、,，]\s*(?:国服|中国大陆服|简中服|国内服|大陆服|国际服|外服|海外服|全球服|"
+    r"美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|通用|双服|全服))*$",
     re.IGNORECASE,
 )
 _CN_SHORT_LABEL_ANCHOR_RE = re.compile(
@@ -904,15 +919,96 @@ def has_positive_both_signal(text: str) -> bool:
 
 
 def _split_server_clauses(line: str) -> list[str]:
-    """Split a line into server-scoped clauses when multiple server markers coexist on one line."""
-    parts = _CLAUSE_PUNCT_SPLIT_RE.split(line)
+    """Split a line into per-code / server-scoped clauses without breaking parenthetical tags."""
+    open_brackets = {"(", "（", "[", "【"}
+    close_brackets = {")", "）", "]", "】"}
+    hard_seps = {";", "；", "|", "。"}
+    soft_seps = {",", "，", "、"}
+
+    def _next_top_level_segment(text: str, start_idx: int) -> str:
+        depth = 0
+        for idx in range(start_idx, len(text)):
+            ch = text[idx]
+            if ch in open_brackets:
+                depth += 1
+            elif ch in close_brackets and depth > 0:
+                depth -= 1
+            elif depth == 0 and (ch in hard_seps or ch in soft_seps):
+                return text[start_idx:idx]
+        return text[start_idx:]
+
     clauses: list[str] = []
-    for part in parts:
-        for sub in _CLAUSE_SLASH_SERVER_SPLIT_RE.split(part):
-            for leaf in _CLAUSE_SPACE_SERVER_SPLIT_RE.split(sub):
-                cleaned = leaf.strip(" ,，;；|/")
-                if cleaned:
-                    clauses.append(cleaned)
+    buf: list[str] = []
+    depth = 0
+    n = len(line)
+    i = 0
+
+    def _flush() -> None:
+        cleaned = "".join(buf).strip(" \t,，、;；|。/")
+        if cleaned:
+            clauses.append(cleaned)
+        buf.clear()
+
+    while i < n:
+        ch = line[i]
+        if ch in open_brackets:
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch in close_brackets:
+            if depth > 0:
+                depth -= 1
+            buf.append(ch)
+            i += 1
+            continue
+
+        if depth == 0:
+            if ch in hard_seps:
+                _flush()
+                i += 1
+                continue
+
+            if ch in soft_seps:
+                current = "".join(buf).strip()
+                next_seg = _next_top_level_segment(line, i + 1).strip()
+                if (
+                    current
+                    and next_seg
+                    and not _BARE_SERVER_LABEL_RE.match(current)
+                    and (
+                        _CODE_ANCHOR_ANY_RE.search(next_seg)
+                        or _SERVER_MARKER_HINT_RE.search(next_seg)
+                    )
+                ):
+                    _flush()
+                    i += 1
+                    continue
+
+            if ch == "/":
+                rest = line[i + 1 :].lstrip()
+                if _SERVER_LABEL_COLON_PREFIX_RE.match(rest) or _CODE_ANCHOR_PREFIX_RE.match(rest):
+                    _flush()
+                    i += 1
+                    continue
+
+            if ch.isspace():
+                j = i
+                while j < n and line[j].isspace():
+                    j += 1
+                current = "".join(buf).strip()
+                rest = line[j:]
+                if current and (
+                    _SERVER_LABEL_COLON_PREFIX_RE.match(rest) or _CODE_ANCHOR_PREFIX_RE.match(rest)
+                ):
+                    _flush()
+                    i = j
+                    continue
+
+        buf.append(ch)
+        i += 1
+
+    _flush()
     return clauses or [line]
 
 
@@ -959,7 +1055,8 @@ def extract_ali213_cn_scoped_text(
             scope = "none"
             continue
 
-        for clause in _split_server_clauses(ln):
+        clauses = _split_server_clauses(ln)
+        for clause in clauses:
             negates_cn = bool(_CN_NEGATED_RE.search(clause))
             has_cn = has_positive_cn_signal(clause)
             has_global = bool(_GLOBAL_SERVER_RE.search(clause))
@@ -978,10 +1075,19 @@ def extract_ali213_cn_scoped_text(
                 scope = "both"
 
             # 2. Keep clause only if in CN/both scope and NOT negated.
-            if negates_cn:
-                continue
-            if scope in {"cn", "both"}:
+            if not negates_cn and scope in {"cn", "both"}:
                 kept.append(clause)
+
+            # 3. Per-code trailing parenthetical tag (e.g. "兑换码1：AAA（国服/国际服通用）")
+            # should not leak CN/both scope onto an untagged sibling clause on the same line.
+            if (
+                len(clauses) > 1
+                and scope in {"cn", "both"}
+                and _CODE_ANCHOR_PREFIX_RE.match(clause)
+                and not _SERVER_LABEL_COLON_PREFIX_RE.match(clause)
+                and clause.rstrip().endswith((")", "）", "]", "】"))
+            ):
+                scope = "none"
 
     return "\n".join(kept)
 

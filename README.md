@@ -140,13 +140,18 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 ### 1. 直接读取仓库 JSON
 
-仓库内置的 GitHub Actions 工作流会定时运行并将最新的 `latest.json` 与 [data 分支实时看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data) 推送到独立 `data` 分支，其他机器人（NoneBot、Koishi 等）或前端网页可直接读取：
+仓库内置的 GitHub Actions 工作流会定时运行并将双文件快照（`latest.json` 与 `latest_v2.json`）及 [data 分支实时看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data) 推送到独立 `data` 分支，其他机器人（NoneBot、Koishi 等）或前端网页可直接读取：
+
+- **`latest.json`**：永久向后兼容旧版严格 ASCII 模型（仅含 `^[A-Z0-9]{4,32}$` 兑换码），老版本插件及既有第三方消费方零报错；
+- **`latest_v2.json`**：完整快照（包含原神 / NIKKE 等中文兑换码），保持与 `latest.json` 完全一致的 `schema_version: 1` 字段结构。新版插件配置以 `/latest.json` 结尾的地址时会自动优先拉取同目录 `latest_v2.json`，不可用时无缝回退 `latest.json`。
 
 ```text
-# GitHub Raw
-https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json
+# 完整快照（含中文兑换码，推荐新消费方使用）
+https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest_v2.json
+https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest_v2.json
 
-# jsDelivr 镜像回退
+# 旧版兼容快照（仅 ASCII 英文数字兑换码）
+https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json
 https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 ```
 

@@ -30,6 +30,7 @@ from .models import (
 class ScrapeResult:
     codes: list[RedeemCode] | None = None
     maintenance: list[MaintenanceInfo] | None = None
+    authoritative_code_scopes: frozenset[tuple[str, ServerRegion]] | None = None
 
 
 def load_history(path: Path) -> RadarData | None:
@@ -198,10 +199,18 @@ def merge(
         code_map: dict[tuple[str, ServerRegion], RedeemCode] = dict(hist_codes_map)
         scrape_res = scraped.get(gid)
         scraped_keys: set[tuple[str, ServerRegion]] | None = None
+        scraped_active_keys: set[tuple[str, ServerRegion]] = set()
+        scraped_expired_keys: set[tuple[str, ServerRegion]] = set()
+        scraped_auth_scopes: frozenset[tuple[str, ServerRegion]] | None = None
         if scrape_res is not None and scrape_res.codes is not None:
             scraped_keys = {(item.code, item.server) for item in scrape_res.codes}
+            scraped_auth_scopes = scrape_res.authoritative_code_scopes
             for item in scrape_res.codes:
                 code_key = (item.code, item.server)
+                if item.status == "active":
+                    scraped_active_keys.add(code_key)
+                else:
+                    scraped_expired_keys.add(code_key)
                 code_map[code_key] = _merge_code(code_map.get(code_key), item)
 
         manual_forced_status: dict[tuple[str, ServerRegion], str] = {}
@@ -261,16 +270,29 @@ def merge(
             ):
                 continue
 
+            if scraped_auth_scopes is not None:
+                auth_scope_covered = any(
+                    srv == server_val and item.source_url.startswith(prefix)
+                    for prefix, srv in scraped_auth_scopes
+                )
+            else:
+                auth_scope_covered = bool(auth_sources) and any(
+                    item.source_url.startswith(prefix) for prefix in auth_sources
+                )
+
             retired_from_auth = (
                 scraped_keys is not None
-                and bool(auth_sources)
                 and code_key not in scraped_keys
                 and code_key not in manual_keys
                 and item.expire_at is None
                 and bool(item.source_url)
-                and any(item.source_url.startswith(prefix) for prefix in auth_sources)
+                and auth_scope_covered
             )
             prev_hist = hist_codes_map.get(code_key)
+            was_hist_expired = prev_hist is not None and prev_hist.status == "expired"
+            keep_expired_without_active_evidence = (code_key in scraped_expired_keys) or (
+                was_hist_expired and code_key not in scraped_active_keys
+            )
 
             forced = manual_forced_status.get(code_key)
             is_permanent_manual = (
@@ -284,14 +306,16 @@ def merge(
                 status = "expired" if now >= item.expire_at else "active"
             elif is_permanent_manual:
                 status = "active"
-            elif retired_from_auth:
+            elif forced == "active":
+                status = "active"
+            elif retired_from_auth or keep_expired_without_active_evidence:
                 status = "expired"
             else:
                 status = "expired" if (now - item.first_seen_at) > ttl_delta else "active"
 
             if item.expire_at is not None:
                 expiry_point = item.expire_at
-            elif retired_from_auth:
+            elif retired_from_auth or keep_expired_without_active_evidence:
                 expiry_point = (
                     prev_hist.updated_at
                     if prev_hist is not None and prev_hist.status == "expired"

@@ -246,6 +246,7 @@ class BaseKuroAdapter(BaseGameAdapter):
         return [], 0, None
 
     async def fetch_codes(self) -> list[RedeemCode]:
+        self.reset_authoritative_code_scopes()
         cutoff_ts = (self.now - timedelta(days=30)).timestamp()
         codes_by_key: dict[tuple[str, str], RedeemCode] = {}
         source_success = 0

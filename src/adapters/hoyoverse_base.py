@@ -222,6 +222,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         return pid, subj, text
 
     async def fetch_codes(self) -> list[RedeemCode]:
+        self.reset_authoritative_code_scopes()
         codes_by_key: dict[str, RedeemCode] = {}
         source_success = 0
         last_exc: Exception | None = None
@@ -412,6 +413,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     self.client, self.prydwen_codes_url
                 )
                 source_success += 1
+                self.mark_authoritative_code_scope(self.prydwen_codes_url, "global")
                 for code, reward, channel, tags, expire_at, card_text in parsed_pw:
                     built = await self.build_codes_from_text(
                         title=f"Prydwen {self.display_name} Codes",

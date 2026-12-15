@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from src.adapters.base import BaseGameAdapter
 from src.config import CN_TZ
 from src.merger import ScrapeResult, dump_json, merge
@@ -716,3 +718,348 @@ def test_merge_permanent_manual_codes_exempt_from_14_day_ttl() -> None:
     assert by_code["TAGPERMCODE"].status == "active"
     assert by_code["EXPIREDWITHDATE"].status == "expired"
     assert by_code["SCRAPEDTTL1"].status == "expired"
+
+
+async def test_legacy_compatible_export_passes_537aaad_strict_model_and_preserves_v2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import re
+    from typing import Literal
+
+    from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+    import src.main as cli_main
+    from src.models import filter_legacy_compatible_data
+
+    # Independent legacy model matching commit 537aaad (strict ASCII ^[A-Z0-9]{4,32}$)
+    legacy_code_re = re.compile(r"^[A-Z0-9]{4,32}$")
+
+    class _LegacyStrict(BaseModel):
+        model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    class _LegacyRedeemCode(_LegacyStrict):
+        code: str
+        game_id: str
+        server: Literal["cn", "global"] = "cn"
+        channel: str = ""
+        tags: list[str] = Field(default_factory=list)
+        rewards: str = ""
+        source_title: str = ""
+        source_url: str = ""
+        expire_at: datetime | None = None
+        status: Literal["active", "expired"] = "active"
+        first_seen_at: datetime
+        updated_at: datetime
+
+        @field_validator("code")
+        @classmethod
+        def _validate_legacy_code(cls, v: str) -> str:
+            code = v.strip().upper()
+            if not legacy_code_re.match(code):
+                raise ValueError(f"Invalid legacy code: {v!r}")
+            return code
+
+    class _LegacyMaintenance(_LegacyStrict):
+        game_id: str
+        server: Literal["cn", "global"] = "cn"
+        version: str | None = None
+        title: str
+        start_time: datetime
+        end_time: datetime | None = None
+        end_time_estimated: bool = False
+        compensation: str = ""
+        status: Literal["upcoming", "ongoing", "completed"]
+        source_url: str = ""
+        updated_at: datetime
+
+    class _LegacyGameData(_LegacyStrict):
+        name: str
+        codes: list[_LegacyRedeemCode] = Field(default_factory=list)
+        maintenance: list[_LegacyMaintenance] = Field(default_factory=list)
+
+    class _LegacyRadarData(_LegacyStrict):
+        schema_version: int = 1
+        generated_at: datetime
+        games: dict[str, _LegacyGameData] = Field(default_factory=dict)
+
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+
+    class _StubGenshinAdapter(BaseGameAdapter):
+        game_id = "genshin"
+        display_name = "原神"
+
+        async def fetch_codes(self) -> list[RedeemCode]:
+            return [
+                RedeemCode(
+                    code="她所眷爱的世界",
+                    game_id="genshin",
+                    server="cn",
+                    channel="前瞻直播",
+                    rewards="原石×100",
+                    expire_at=now + timedelta(days=1),
+                    status="active",
+                    first_seen_at=now,
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="冰之女皇安娜丝塔夏",
+                    game_id="genshin",
+                    server="cn",
+                    channel="前瞻直播",
+                    rewards="原石×100",
+                    expire_at=now + timedelta(days=1),
+                    status="active",
+                    first_seen_at=now,
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="冬宫侍影达妮卡",
+                    game_id="genshin",
+                    server="cn",
+                    channel="前瞻直播",
+                    rewards="原石×100",
+                    expire_at=now + timedelta(days=1),
+                    status="active",
+                    first_seen_at=now,
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="GENSHINGIFT",
+                    game_id="genshin",
+                    server="global",
+                    rewards="原石×50",
+                    status="active",
+                    first_seen_at=now,
+                    updated_at=now,
+                ),
+            ]
+
+        async def fetch_maintenance(self) -> list[MaintenanceInfo]:
+            return [
+                MaintenanceInfo(
+                    game_id="genshin",
+                    server="cn",
+                    version="7.3",
+                    title="7.3版本更新维护",
+                    start_time=now + timedelta(days=2),
+                    end_time=now + timedelta(days=2, hours=5),
+                    status="upcoming",
+                    updated_at=now,
+                )
+            ]
+
+    latest_path = tmp_path / "data" / "latest.json"
+    v2_path = tmp_path / "data" / "latest_v2.json"
+    manual_path = tmp_path / "data" / "manual_override.json"
+
+    monkeypatch.setattr(cli_main, "LATEST_PATH", latest_path)
+    monkeypatch.setattr(cli_main, "MANUAL_PATH", manual_path)
+    monkeypatch.setattr(cli_main, "discover_adapters", lambda: [_StubGenshinAdapter])
+    monkeypatch.setattr(cli_main, "now_cn", lambda: now)
+
+    rc = await cli_main.run_radar(no_readme=True)
+    assert rc == 0
+    assert latest_path.exists()
+    assert v2_path.exists()
+
+    v1_text = latest_path.read_text(encoding="utf-8")
+    v2_text = v2_path.read_text(encoding="utf-8")
+
+    # 1. latest.json passes 537aaad strict legacy model 100%
+    legacy_parsed = _LegacyRadarData.model_validate_json(v1_text)
+    assert [c.code for c in legacy_parsed.games["genshin"].codes] == ["GENSHINGIFT"]
+    assert len(legacy_parsed.games["genshin"].maintenance) == 1
+
+    # 2. latest_v2.json contains all 3 Genshin Chinese codes (and legacy model rejects it)
+    with pytest.raises(ValidationError):
+        _LegacyRadarData.model_validate_json(v2_text)
+    full_parsed = RadarData.model_validate_json(v2_text)
+    assert {c.code for c in full_parsed.games["genshin"].codes} == {
+        "她所眷爱的世界",
+        "冰之女皇安娜丝塔夏",
+        "冬宫侍影达妮卡",
+        "GENSHINGIFT",
+    }
+
+    # 3. Direct filter_legacy_compatible_data matches legacy output
+    direct_filtered = filter_legacy_compatible_data(full_parsed)
+    assert [c.code for c in direct_filtered.games["genshin"].codes] == ["GENSHINGIFT"]
+
+
+async def test_merge_scoped_authoritative_retirement_protects_failed_nikke_hayasa_cn() -> None:
+    import httpx
+    import respx
+
+    from src.adapters.nikke import (
+        NIKKE_GG_CODES_URL,
+        NIKKE_HAYASA_CODES_URL,
+        NIKKE_HAYASA_WEB_URL,
+        NikkeAdapter,
+    )
+
+    t0 = datetime(2026, 12, 14, 12, 0, tzinfo=CN_TZ)
+    t1 = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+
+    history = RadarData(
+        generated_at=t0,
+        games={
+            "nikke": GameData(
+                name="胜利女神：妮姬",
+                codes=[
+                    RedeemCode(
+                        code="NIKKECNKEEP1",
+                        game_id="nikke",
+                        server="cn",
+                        rewards="珠宝×300",
+                        source_title="NIKKE CDK Tools",
+                        source_url=NIKKE_HAYASA_WEB_URL,
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    RedeemCode(
+                        code="OLDGGRETIRE1",
+                        game_id="nikke",
+                        server="global",
+                        rewards="100 Gems",
+                        source_title="NIKKE CD Keys Guide",
+                        source_url=NIKKE_GG_CODES_URL,
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                ],
+                maintenance=[],
+            )
+        },
+    )
+
+    gg_html = (
+        "<table><tr><th>Code</th><th>Reward</th><th>Release Date</th><th>Status</th></tr>"
+        "<tr><td>FRESHGG2026</td><td>300 Gems</td><td>12/15/2026</td><td>Active</td></tr>"
+        "</table>"
+    )
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(side_effect=httpx.ReadTimeout("hayasa timeout"))
+        mock.get(NIKKE_GG_CODES_URL).mock(return_value=httpx.Response(200, text=gg_html))
+        mock.get("https://nikke.gg/news/").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NikkeAdapter(client=client, llm=None, now=t1)
+            scraped_codes = await adapter.fetch_codes()
+            scopes = adapter.get_succeeded_authoritative_code_scopes()
+
+    assert (NIKKE_HAYASA_WEB_URL, "cn") not in scopes
+    assert (NIKKE_GG_CODES_URL, "global") in scopes
+
+    out = merge(
+        history=history,
+        scraped={
+            "nikke": ScrapeResult(
+                codes=scraped_codes,
+                maintenance=[],
+                authoritative_code_scopes=scopes,
+            )
+        },
+        manual=ManualOverride(),
+        adapters=[NikkeAdapter],
+        now=t1,
+    )
+    by_key = {(c.code, c.server): c for c in out.games["nikke"].codes}
+    # Failed hayasa.link CN code must NOT be retired when only global nikke.gg succeeded
+    assert by_key[("NIKKECNKEEP1", "cn")].status == "active"
+    # Succeeded global nikke.gg scope DOES retire missing old nikke.gg code
+    assert by_key[("OLDGGRETIRE1", "global")].status == "expired"
+    assert by_key[("FRESHGG2026", "global")].status == "active"
+
+
+def test_merge_never_resurrects_expired_undated_code_without_new_active_evidence() -> None:
+    t0 = datetime(2026, 12, 14, 12, 0, tzinfo=CN_TZ)
+    t1 = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+
+    history = RadarData(
+        generated_at=t0,
+        games={
+            "zzz": GameData(
+                name="绝区零",
+                codes=[
+                    RedeemCode(
+                        code="ALREADYDEAD1",
+                        game_id="zzz",
+                        server="global",
+                        rewards="100 Polychrome",
+                        expire_at=None,
+                        status="expired",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+    )
+
+    # Secondary merge with scraped={} (exact path of service.py remote/cache refresh)
+    out_empty = merge(
+        history=history,
+        scraped={},
+        manual=ManualOverride(),
+        adapters=[_DummyZZZ],
+        now=t1,
+    )
+    assert out_empty.games["zzz"].codes[0].status == "expired"
+    assert out_empty.games["zzz"].codes[0].updated_at == t0
+
+    # New scrape returning status="expired" directly also stays expired
+    out_scraped_exp = merge(
+        history=None,
+        scraped={
+            "zzz": ScrapeResult(
+                codes=[
+                    RedeemCode(
+                        code="EXPLICITDEAD",
+                        game_id="zzz",
+                        server="global",
+                        expire_at=None,
+                        status="expired",
+                        first_seen_at=t1,
+                        updated_at=t1,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+        manual=ManualOverride(),
+        adapters=[_DummyZZZ],
+        now=t1,
+    )
+    assert out_scraped_exp.games["zzz"].codes[0].status == "expired"
+
+    # Explicit new active scrape evidence can reactivate if within TTL
+    out_reactivated = merge(
+        history=history,
+        scraped={
+            "zzz": ScrapeResult(
+                codes=[
+                    RedeemCode(
+                        code="ALREADYDEAD1",
+                        game_id="zzz",
+                        server="global",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t1,
+                        updated_at=t1,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+        manual=ManualOverride(),
+        adapters=[_DummyZZZ],
+        now=t1,
+    )
+    assert out_reactivated.games["zzz"].codes[0].status == "active"

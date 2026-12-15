@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -27,6 +28,34 @@ from .kuro_base import BaseKuroAdapter, _is_kuro_maintenance_title, _parse_menu_
 
 WW_PRYDWEN_CODES_URL = "https://www.prydwen.gg/wuthering-waves/codes"
 WW_ALI213_SEARCH_URL = build_ali213_search_url("鸣潮+兑换码")
+
+_WW_LIVESTREAM_TITLE_RE = re.compile(
+    r"(?:前瞻(?:特别)?(?:通讯|直播|节目)?|直播兑换码|版本前瞻)"
+)
+_WW_LIVESTREAM_BODY_RE = re.compile(
+    r"前瞻(?:特别)?(?:直播|通讯|节目)?(?:兑换码|礼包码|福利码)"
+)
+_WW_NON_LIVESTREAM_SECTION_RE = re.compile(
+    r"^(?:[一二三四五六七八九十0-9]+[、.．)）]\s*|【|\[|#+)?\s*"
+    r"(?:常驻|往期|永久|长期|通用福利|其他|普通|日常|国际服|外服|海外服|使用方法|兑换方法)"
+)
+
+
+def _extract_ww_livestream_block(text: str) -> str:
+    """Isolate only the livestream-code subsection from a generic WW guide body."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    collected: list[str] = []
+    in_live = False
+    for ln in lines:
+        if _WW_LIVESTREAM_BODY_RE.search(ln):
+            in_live = True
+            collected.append(ln)
+            continue
+        if in_live:
+            if _WW_NON_LIVESTREAM_SECTION_RE.match(ln):
+                break
+            collected.append(ln)
+    return "\n".join(collected)
 
 WW_GLOBAL_CDN_SOURCES: tuple[tuple[str, str, str, str], ...] = (
     (
@@ -100,9 +129,22 @@ class WutheringWavesAdapter(BaseKuroAdapter):
         results: list[RedeemCode] = []
         seen_codes: set[str] = set()
         for title, url, text, _pub_dt in articles:
-            # WW livestream codes are universal across CN/Global; allow guides without explicit
-            # "国服" tag while still strictly excluding any Global-only or CN-negated clauses.
-            cn_scoped = extract_ali213_cn_scoped_text(title, text, require_explicit_cn=False)
+            # Non-livestream generic guides MUST contain explicit CN/universal positive evidence
+            # so untagged global/permanent codes like WUTHERINGGIFT are never mislabeled as CN.
+            if _WW_LIVESTREAM_TITLE_RE.search(title):
+                cn_scoped = extract_ali213_cn_scoped_text(
+                    title, text, require_explicit_cn=False
+                )
+            else:
+                cn_scoped = extract_ali213_cn_scoped_text(
+                    title, text, require_explicit_cn=True
+                )
+                if not cn_scoped and _WW_LIVESTREAM_BODY_RE.search(text):
+                    live_block = _extract_ww_livestream_block(text)
+                    if live_block:
+                        cn_scoped = extract_ali213_cn_scoped_text(
+                            title, live_block, require_explicit_cn=False
+                        )
             if not cn_scoped:
                 continue
 
@@ -156,6 +198,7 @@ class WutheringWavesAdapter(BaseKuroAdapter):
             global_codes = await self._fetch_prydwen_global_codes()
             extra.extend(global_codes)
             succeeded += 1
+            self.mark_authoritative_code_scope(WW_PRYDWEN_CODES_URL, "global")
         except Exception as exc:
             last_exc = exc
             summary = format_http_error(exc)

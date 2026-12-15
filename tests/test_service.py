@@ -1215,3 +1215,154 @@ def test_overview_without_codes_and_llm_radar_result_anti_spam() -> None:
     # maintenance topic -> full maintenance message
     maint_only = format_llm_radar_result(data, "nikke", topic="maintenance")
     assert "版本停服维护情报" in maint_only
+
+
+async def test_radar_service_prefers_latest_v2_and_falls_back_to_latest_on_404(
+    tmp_path: Path,
+) -> None:
+    from src.service import derive_v2_data_url
+
+    now = now_cn()
+    v2_url = derive_v2_data_url(DEFAULT_DATA_URL)
+    v2_mirror_url = derive_v2_data_url(DEFAULT_FALLBACK_DATA_URL)
+    assert v2_url is not None
+    assert v2_url.endswith("/latest_v2.json")
+    assert v2_mirror_url is not None
+    assert v2_mirror_url.endswith("/latest_v2.json")
+    assert derive_v2_data_url("https://example.com/custom.json") is None
+
+    v2_payload = RadarData(
+        generated_at=now,
+        games={
+            "genshin": GameData(
+                name="原神",
+                codes=[
+                    RedeemCode(
+                        code="她所眷爱的世界",
+                        game_id="genshin",
+                        server="cn",
+                        rewards="原石×100",
+                        expire_at=now + timedelta(days=1),
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+    ).model_dump(mode="json")
+
+    v1_payload = RadarData(
+        generated_at=now,
+        games={
+            "genshin": GameData(
+                name="原神",
+                codes=[
+                    RedeemCode(
+                        code="GENSHINGIFT",
+                        game_id="genshin",
+                        server="global",
+                        rewards="原石×50",
+                        status="active",
+                        first_seen_at=now,
+                        updated_at=now,
+                    )
+                ],
+                maintenance=[],
+            )
+        },
+    ).model_dump(mode="json")
+
+    # 1. When latest_v2.json is available, RadarService prefers it and does NOT hit latest.json
+    svc_v2 = RadarService(
+        data_dir=tmp_path / "v2_ok",
+        fetch_mode="remote",
+        data_url=DEFAULT_DATA_URL,
+        cache_ttl_minutes=0,
+    )
+    with respx.mock(assert_all_called=False) as mock:
+        v2_route = mock.get(v2_url).mock(return_value=httpx.Response(200, json=v2_payload))
+        v1_route = mock.get(DEFAULT_DATA_URL).mock(
+            return_value=httpx.Response(200, json=v1_payload)
+        )
+        data_v2, src_v2 = await svc_v2.get_data()
+
+    assert src_v2 == "remote"
+    assert v2_route.call_count == 1
+    assert v1_route.call_count == 0
+    assert [c.code for c in data_v2.games["genshin"].codes] == ["她所眷爱的世界"]
+
+    # 2. When latest_v2.json returns 404 across mirrors, seamlessly fall back to latest.json
+    svc_fb = RadarService(
+        data_dir=tmp_path / "v2_404",
+        fetch_mode="remote",
+        data_url=DEFAULT_DATA_URL,
+        cache_ttl_minutes=0,
+    )
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get(v2_url).mock(return_value=httpx.Response(404))
+        mock.get(v2_mirror_url).mock(return_value=httpx.Response(404))
+        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=v1_payload))
+        data_fb, src_fb = await svc_fb.get_data()
+
+    assert src_fb == "remote"
+    assert [c.code for c in data_fb.games["genshin"].codes] == ["GENSHINGIFT"]
+
+
+async def test_radar_service_remote_and_cache_merge_do_not_resurrect_expired_code(
+    tmp_path: Path,
+) -> None:
+    now = now_cn()
+    remote_payload = RadarData(
+        generated_at=now - timedelta(hours=1),
+        games={
+            "nikke": GameData(
+                name="胜利女神：妮姬",
+                codes=[
+                    RedeemCode(
+                        code="EXPIREDNODATE",
+                        game_id="nikke",
+                        server="global",
+                        rewards="300 Gems",
+                        expire_at=None,
+                        status="expired",
+                        first_seen_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(hours=2),
+                    ),
+                    RedeemCode(
+                        code="ACTIVENIKKE1",
+                        game_id="nikke",
+                        server="global",
+                        rewards="300 Gems",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(hours=2),
+                    ),
+                ],
+                maintenance=[],
+            )
+        },
+    ).model_dump(mode="json")
+
+    svc = RadarService(
+        data_dir=tmp_path,
+        fetch_mode="remote",
+        data_url=DEFAULT_DATA_URL,
+        cache_ttl_minutes=15,
+    )
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=remote_payload))
+        d1, s1 = await svc.get_data()
+        d2, s2 = await svc.get_data()
+
+    assert s1 == "remote"
+    assert s2 == "cache"
+    for snap in (d1, d2):
+        by_code = {c.code: c for c in snap.games["nikke"].codes}
+        assert by_code["EXPIREDNODATE"].status == "expired"
+        assert by_code["ACTIVENIKKE1"].status == "active"
+        msg = format_codes_message(snap, "nikke")
+        assert "ACTIVENIKKE1" in msg
+        assert "EXPIREDNODATE" not in msg

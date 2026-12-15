@@ -45,6 +45,19 @@ CNDateTime = Annotated[datetime, AfterValidator(normalize_cn_datetime)]
 OptionalCNDateTime = Annotated[datetime | None, AfterValidator(normalize_optional_cn_datetime)]
 
 
+def is_legacy_ascii_code(value: str) -> bool:
+    """Return True iff code conforms to the legacy strict ASCII ^[A-Z0-9]{4,32}$ rule."""
+    return bool(_ASCII_CODE_RE.fullmatch(value.strip().upper()))
+
+
+def is_valid_redeem_code(value: str) -> bool:
+    """Return True iff value is accepted by RedeemCode / ManualCode validation."""
+    code = value.strip().upper()
+    if _ASCII_CODE_RE.match(code):
+        return True
+    return bool(_HAS_CJK_RE.search(code) and _CJK_CODE_RE.match(code))
+
+
 def _normalize_code(v: str) -> str:
     code = v.strip().upper()
     if _ASCII_CODE_RE.match(code):
@@ -107,6 +120,22 @@ class RadarData(StrictModel):
     schema_version: int = 1
     generated_at: CNDateTime
     games: dict[str, GameData] = Field(default_factory=dict)
+
+
+def filter_legacy_compatible_data(data: RadarData) -> RadarData:
+    """Return a RadarData copy containing only legacy ASCII ^[A-Z0-9]{4,32}$ redeem codes."""
+    filtered_games: dict[str, GameData] = {}
+    for gid, gdata in data.games.items():
+        filtered_games[gid] = GameData(
+            name=gdata.name,
+            codes=[c for c in gdata.codes if is_legacy_ascii_code(c.code)],
+            maintenance=list(gdata.maintenance),
+        )
+    return RadarData(
+        schema_version=data.schema_version,
+        generated_at=data.generated_at,
+        games=filtered_games,
+    )
 
 
 class ManualCode(StrictModel):

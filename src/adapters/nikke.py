@@ -12,7 +12,13 @@ from ..config import CN_TZ
 from ..extractors import extract_codes
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
-from ..models import MaintenanceInfo, RedeemCode, ServerRegion
+from ..models import (
+    MaintenanceInfo,
+    RedeemCode,
+    ServerRegion,
+    is_legacy_ascii_code,
+    is_valid_redeem_code,
+)
 from ._web_utils import (
     extract_en_compensation,
     infer_channel,
@@ -91,6 +97,16 @@ def _parse_release_date(raw: str) -> datetime | None:
         return datetime(year, month, day, tzinfo=CN_TZ)
     except ValueError:
         return None
+
+
+def _is_valid_hayasa_code(raw_code: str) -> bool:
+    """Validate structured NIKKE CDK codes, supporting both ASCII and Chinese CN codes."""
+    cleaned = raw_code.strip().upper()
+    if not is_valid_redeem_code(cleaned):
+        return False
+    if is_legacy_ascii_code(cleaned):
+        return is_valid_promo_code(cleaned)
+    return True
 
 
 def _clean_cell(raw_html: str) -> str:
@@ -209,7 +225,7 @@ class NikkeAdapter(BaseGameAdapter):
 
         for group_name, item in flat_items:
             raw_code = str(item.get("code") or "").strip()
-            if not is_valid_promo_code(raw_code):
+            if not _is_valid_hayasa_code(raw_code):
                 continue
             code = raw_code.upper()
 
@@ -218,14 +234,12 @@ class NikkeAdapter(BaseGameAdapter):
             if isinstance(raw_servers, list):
                 for raw_srv in raw_servers:
                     s_low = str(raw_srv or "").strip().lower()
-                    if s_low == "cn":
-                        if "cn" not in mapped_servers:
-                            mapped_servers.append("cn")
-                    elif s_low:
-                        if "global" not in mapped_servers:
-                            mapped_servers.append("global")
+                    if s_low == "cn" and "cn" not in mapped_servers:
+                        mapped_servers.append("cn")
+                    elif s_low == "global" and "global" not in mapped_servers:
+                        mapped_servers.append("global")
             if not mapped_servers:
-                mapped_servers = ["global"]
+                continue
 
             status_raw = str(item.get("status") or "").strip().lower()
             if status_raw in _HAYASA_EXPIRED_STATUSES or any(
@@ -390,6 +404,7 @@ class NikkeAdapter(BaseGameAdapter):
         return results
 
     async def fetch_codes(self) -> list[RedeemCode]:
+        self.reset_authoritative_code_scopes()
         all_codes: list[RedeemCode] = []
         expired_global: set[str] = set()
         succeeded = 0
@@ -403,9 +418,14 @@ class NikkeAdapter(BaseGameAdapter):
             expired_global.update(code for code, srv in hayasa_expired if srv == "global")
             all_codes = _merge_codes(all_codes, hayasa_codes)
             succeeded += 1
+            self.mark_authoritative_code_scope(NIKKE_HAYASA_WEB_URL, "cn", "global")
+            self.mark_authoritative_code_scope(NIKKE_HAYASA_CODES_URL, "cn", "global")
             hayasa_has_fresh_global = any(
                 c.server == "global" and "往期" not in c.tags for c in hayasa_codes
             )
+            if hayasa_has_fresh_global:
+                self.mark_authoritative_code_scope(NIKKE_GG_CODES_URL, "global")
+                self.mark_authoritative_code_scope(POCKETTACTICS_CODES_URL, "global")
         except Exception as exc:
             last_exc = exc
             logger.warning(
@@ -422,6 +442,7 @@ class NikkeAdapter(BaseGameAdapter):
                 filtered_gg = [c for c in gg_codes if c.code not in expired_global]
                 all_codes = _merge_codes(all_codes, filtered_gg)
                 succeeded += 1
+                self.mark_authoritative_code_scope(NIKKE_GG_CODES_URL, "global")
                 gg_has_fresh_global = any("往期" not in c.tags for c in filtered_gg)
             except Exception as exc:
                 last_exc = exc
@@ -454,6 +475,7 @@ class NikkeAdapter(BaseGameAdapter):
                 ]
                 all_codes = _merge_codes(all_codes, pt_codes)
                 succeeded += 1
+                self.mark_authoritative_code_scope(POCKETTACTICS_CODES_URL, "global")
             except Exception as exc:
                 last_exc = exc
                 summary = format_http_error(exc)

@@ -36,9 +36,12 @@ jobs:
           if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
             git fetch origin data --depth=1
             git worktree add -B data _data_branch FETCH_HEAD
+            mkdir -p data
             if [ -f _data_branch/latest.json ]; then
-              mkdir -p data
               cp _data_branch/latest.json data/latest.json
+            fi
+            if [ -f _data_branch/latest_v2.json ]; then
+              cp _data_branch/latest_v2.json data/latest_v2.json
             fi
           else
             git worktree add --orphan -b data _data_branch
@@ -50,6 +53,7 @@ jobs:
         run: |
           uv run --frozen --no-dev python -m src.main --readme-out _data_branch/README.md
           cp data/latest.json _data_branch/latest.json
+          cp data/latest_v2.json _data_branch/latest_v2.json
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
@@ -59,13 +63,13 @@ jobs:
       - name: Commit and push data branch if changed
         run: |
           cd _data_branch
-          if git ls-files --error-unmatch latest.json >/dev/null 2>&1 \
-            && git diff --quiet -- latest.json; then
-            echo "No substantive changes to latest.json, skipping commit and push."
+          if git ls-files --error-unmatch latest.json latest_v2.json >/dev/null 2>&1 \
+            && git diff --quiet -- latest.json latest_v2.json; then
+            echo "No substantive changes to latest.json or latest_v2.json, skipping commit and push."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add latest.json README.md
+          git add latest.json latest_v2.json README.md
           git commit -m "chore(data): update game radar snapshot [skip ci]"
           git push origin data

@@ -284,6 +284,7 @@ class EndfieldAdapter(BaseGameAdapter):
         return results
 
     async def fetch_codes(self) -> list[RedeemCode]:
+        self.reset_authoritative_code_scopes()
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
         expired_codes: set[str] = set()
@@ -320,6 +321,8 @@ class EndfieldAdapter(BaseGameAdapter):
             _append_unique(prydwen_codes, exclude_expired=True)
             succeeded += 1
             prydwen_succeeded = True
+            self.mark_authoritative_code_scope(EF_PRYDWEN_CODES_URL, "global")
+            self.mark_authoritative_code_scope(EF_POCKETTACTICS_CODES_URL, "global")
         except Exception as exc:
             last_exc = exc
             summary = format_http_error(exc)
@@ -341,6 +344,7 @@ class EndfieldAdapter(BaseGameAdapter):
             try:
                 _append_unique(await self._fetch_pockettactics_codes(), exclude_expired=True)
                 succeeded += 1
+                self.mark_authoritative_code_scope(EF_POCKETTACTICS_CODES_URL, "global")
             except Exception as exc:
                 last_exc = exc
                 summary = format_http_error(exc)

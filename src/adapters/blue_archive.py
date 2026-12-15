@@ -506,6 +506,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         logger.warning("Blue Archive %s source %s failed: %s", kind, fetcher_name, summary)
 
     async def fetch_codes(self) -> list[RedeemCode]:
+        self.reset_authoritative_code_scopes()
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
         succeeded = 0
@@ -524,6 +525,8 @@ class BlueArchiveAdapter(BaseGameAdapter):
                         seen.add(key)
                         all_codes.append(item)
                 succeeded += 1
+                if fetcher == self._fetch_pockettactics_codes:
+                    self.mark_authoritative_code_scope(BA_POCKETTACTICS_CODES_URL, "global")
             except Exception as exc:
                 last_exc = exc
                 self._log_source_failure(

@@ -53,6 +53,26 @@ class BaseGameAdapter(ABC):
         self.llm = llm
         self.now = now
         self._llm_cache: dict[str, LLMAnnouncement | None] = {}
+        self._succeeded_authoritative_code_scopes: set[tuple[str, ServerRegion]] = set()
+
+    def reset_authoritative_code_scopes(self) -> None:
+        """Clear runtime tracking of authoritative (source_prefix, server) scopes."""
+        self._succeeded_authoritative_code_scopes.clear()
+
+    def mark_authoritative_code_scope(
+        self, source_prefix: str, *servers: ServerRegion
+    ) -> None:
+        """Record that an authoritative code source succeeded for the given server(s)."""
+        if not source_prefix:
+            return
+        for srv in servers:
+            self._succeeded_authoritative_code_scopes.add((source_prefix, srv))
+
+    def get_succeeded_authoritative_code_scopes(
+        self,
+    ) -> frozenset[tuple[str, ServerRegion]]:
+        """Return runtime authoritative (source_prefix, server) scopes that succeeded."""
+        return frozenset(self._succeeded_authoritative_code_scopes)
 
     @abstractmethod
     async def fetch_codes(self) -> list[RedeemCode]:

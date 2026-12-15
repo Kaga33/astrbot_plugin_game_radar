@@ -66,4 +66,5 @@ class PGRAdapter(BaseKuroAdapter):
                     structured_codes=[(code, reward, None)],
                 )
             )
+        self.mark_authoritative_code_scope(PGR_POCKETTACTICS_CODES_URL, "global")
         return results, 1, None
