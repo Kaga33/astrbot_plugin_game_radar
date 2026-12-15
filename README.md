@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-15 10:25:25 +0800`（东八区）
+> 最后更新：`2026-12-16 01:36:17 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -28,6 +28,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:30 | 🟢 已完成 | 240 Pyroxene |
 | - | [国际服] [[日服] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1089/3754/index986764537.html) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
 | - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🟢 已完成 | Pyroxene x600 |
@@ -81,6 +82,7 @@
 | `PJ2KEBRAYSRM` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `QYJWFB784MFL` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `POYMANSXF877` | 国际服 (global) | Primogem ×20, Geode of Replication ×160 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `GS73XANLRT` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 2026-12-24 12:00 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ANASTASYA` | 国际服 (global) | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AZHGG7H2ZQZS` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
@@ -162,7 +164,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [《流光抛诸寰宇》版本更新公告](https://pns.kurogames.com/news/5682) | 2026-11-05 05:00 | 2026-11-05 11:00 | 🟢 已完成 | 黑卡 * 800 + 螺母 * 100000 + 中型血清组β * 2 |
+| - | [《愿你生于明日》版本更新公告](https://pns.kurogames.com/news/5939) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟡 即将开始 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 |
 
 #### 有效兑换码
 
@@ -182,7 +184,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟡 即将开始 | 星声*300、结晶溶剂*2 |
+| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://www.kurobbs.com/mc/post/1582047982328057856) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟡 即将开始 | 星声*300、结晶溶剂*2 |
 | 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟡 即将开始 | 星聲*300、結晶溶劑*2 |
 
 #### 有效兑换码

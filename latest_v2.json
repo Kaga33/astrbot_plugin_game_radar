@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-15T10:25:25+08:00",
+  "generated_at": "2026-12-16T01:36:17+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -136,6 +136,19 @@
         }
       ],
       "maintenance": [
+        {
+          "game_id": "blue_archive",
+          "server": "global",
+          "version": null,
+          "title": "12/15(Tue) Temporary Maintenance",
+          "start_time": "2026-12-15T14:00:00+08:00",
+          "end_time": "2026-12-15T17:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "360 Pyroxene, 1 Total Assault Ticket",
+          "status": "completed",
+          "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024",
+          "updated_at": "2026-12-16T01:36:17+08:00"
+        },
         {
           "game_id": "blue_archive",
           "server": "global",
@@ -336,6 +349,20 @@
     "genshin": {
       "name": "原神",
       "codes": [
+        {
+          "code": "GS73XANLRT",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": "2026-12-24T12:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-16T01:36:17+08:00",
+          "updated_at": "2026-12-16T01:36:17+08:00"
+        },
         {
           "code": "ANASTASYA",
           "game_id": "genshin",
@@ -2476,14 +2503,14 @@
           "game_id": "pgr",
           "server": "cn",
           "version": null,
-          "title": "《流光抛诸寰宇》版本更新公告",
-          "start_time": "2026-11-05T05:00:00+08:00",
-          "end_time": "2026-11-05T11:00:00+08:00",
+          "title": "《愿你生于明日》版本更新公告",
+          "start_time": "2026-12-17T05:00:00+08:00",
+          "end_time": "2026-12-17T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "黑卡 * 800 + 螺母 * 100000 + 中型血清组β * 2",
-          "status": "completed",
-          "source_url": "https://pns.kurogames.com/news/5682",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2",
+          "status": "upcoming",
+          "source_url": "https://pns.kurogames.com/news/5939",
+          "updated_at": "2026-12-16T01:36:17+08:00"
         }
       ]
     },
@@ -2614,8 +2641,8 @@
           "end_time_estimated": false,
           "compensation": "星声*300、结晶溶剂*2",
           "status": "upcoming",
-          "source_url": "https://mc.kurogame.com/m/main/news/detail/5929",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "source_url": "https://www.kurobbs.com/mc/post/1582047982328057856",
+          "updated_at": "2026-12-16T01:36:17+08:00"
         },
         {
           "game_id": "wuthering_waves",
