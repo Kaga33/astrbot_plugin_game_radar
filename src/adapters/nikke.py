@@ -202,10 +202,10 @@ class NikkeAdapter(BaseGameAdapter):
         """Fetch dual-server (CN + Global) structured CDK list from nikke.hayasa.link."""
         payload = await request_json(self.client, "GET", NIKKE_HAYASA_CODES_URL)
         if not isinstance(payload, dict):
-            return [], set()
+            raise ValueError(f"Invalid hayasa.link payload type: {type(payload).__name__}")
         raw_entries = payload.get("cdks")
         if not isinstance(raw_entries, list):
-            return [], set()
+            raise ValueError("Invalid hayasa.link payload: missing or non-list 'cdks'")
 
         flat_items: list[tuple[str, dict[str, Any]]] = []
         for entry in raw_entries:
@@ -423,9 +423,6 @@ class NikkeAdapter(BaseGameAdapter):
             hayasa_has_fresh_global = any(
                 c.server == "global" and "往期" not in c.tags for c in hayasa_codes
             )
-            if hayasa_has_fresh_global:
-                self.mark_authoritative_code_scope(NIKKE_GG_CODES_URL, "global")
-                self.mark_authoritative_code_scope(POCKETTACTICS_CODES_URL, "global")
         except Exception as exc:
             last_exc = exc
             logger.warning(

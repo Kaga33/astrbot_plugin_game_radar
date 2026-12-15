@@ -1622,6 +1622,18 @@ async def test_nikke_adapter_hayasa_primary_cn_and_global() -> None:
     # Primary hayasa yielded fresh global codes -> nikke.gg table & PT must not be called
     assert gg_route.call_count == 0
     assert pt_route.call_count == 0
+    # Authoritative scopes must ONLY include actually queried hayasa.link (never unqueried backups)
+    scopes = adapter.get_succeeded_authoritative_code_scopes()
+    assert scopes == frozenset(
+        {
+            ("https://nikke.hayasa.link/#/announcement", "cn"),
+            ("https://nikke.hayasa.link/#/announcement", "global"),
+            (NIKKE_HAYASA_CODES_URL, "cn"),
+            (NIKKE_HAYASA_CODES_URL, "global"),
+        }
+    )
+    assert ("https://nikke.gg/cd-keys-guide/", "global") not in scopes
+    assert ("https://www.pockettactics.com/nikke/codes", "global") not in scopes
 
     by_key = {(c.code, c.server): c for c in codes}
     assert ("TOTHEFRONTLINE", "global") in by_key
@@ -1691,6 +1703,23 @@ def test_ali213_p1_01_enumeration_comma_and_period_per_code_isolation() -> None:
     assert [c for c, _ in web_utils_mod.extract_ali213_codes(scoped_ambig)] == ["CRAZYPUKALAND"]
     assert "MYSTERY999" not in scoped_ambig
     assert "COMEBACK" not in scoped_ambig
+
+    # Partially tagged inline list WITHOUT any "国际服" keyword anywhere -> still per-code scoped!
+    for partial in (
+        "兑换码1：CNONLY99（国服）、兑换码2：WUTHERINGGIFT",
+        "兑换码1：WUTHERINGGIFT、兑换码2：CNONLY99（国服）",
+    ):
+        scoped_partial = nte_mod._extract_ali213_cn_scoped_text("异环国服兑换码", partial)
+        assert [c for c, _ in web_utils_mod.extract_ali213_codes(scoped_partial)] == ["CNONLY99"]
+        assert "WUTHERINGGIFT" not in scoped_partial
+
+    # Pure CN announcement without inline per-code server tags keeps all codes intact
+    pure_cn = "国服兑换码\n兑换码1：AAA11111\n兑换码2：BBB22222"
+    scoped_pure = nte_mod._extract_ali213_cn_scoped_text("异环兑换码", pure_cn)
+    assert [c for c, _ in web_utils_mod.extract_ali213_codes(scoped_pure)] == [
+        "AAA11111",
+        "BBB22222",
+    ]
 
 
 async def test_nikke_adapter_hayasa_cjk_cn_codes_and_strict_server_filtering() -> None:

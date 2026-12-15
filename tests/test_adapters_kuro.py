@@ -436,3 +436,40 @@ async def test_ww_ali213_generic_guide_and_inline_mixed_isolation() -> None:
     assert cn_live_codes == {"CRAZYPUKALAND", "WWLIVECN88"}
     assert "COMEBACK" not in cn_live_codes
     assert "GLOBALONLY99" not in cn_live_codes
+
+    # Case 3: Partially tagged inline list WITHOUT any "国际服" keyword anywhere
+    web_utils_mod._ALI213_NEXT_ALLOWED_MONO = 0.0
+    search_partial = (
+        '<ul class="glList"><li>'
+        '<a href="https://m.ali213.net/news/gl2612/1839003.html" class="glTitle">'
+        "鸣潮最新兑换码大全</a>"
+        '<span class="glLinkTime">2026-12-14</span>'
+        "</li></ul>"
+    )
+    detail_partial = (
+        '<div class="contentbox">'
+        "<p>兑换码1：CNONLY99（国服）、兑换码2：WUTHERINGGIFT</p>"
+        "</div>"
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(ww_menu_url).mock(return_value=httpx.Response(200, json=[]))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"list": []}})
+        )
+        mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+        mock.get(WW_PRYDWEN_CODES_URL).mock(return_value=httpx.Response(200, text="<html></html>"))
+        mock.get(WW_ALI213_SEARCH_URL).mock(return_value=httpx.Response(200, text=search_partial))
+        mock.get("https://m.ali213.net/news/gl2612/1839003.html").mock(
+            return_value=httpx.Response(200, text=detail_partial)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = WutheringWavesAdapter(client=client, llm=None, now=now)
+            codes_partial = await adapter.fetch_codes()
+
+    cn_partial_codes = {c.code for c in codes_partial if c.server == "cn"}
+    assert cn_partial_codes == {"CNONLY99"}
+    assert "WUTHERINGGIFT" not in cn_partial_codes

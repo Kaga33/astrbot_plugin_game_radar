@@ -976,6 +976,41 @@ async def test_merge_scoped_authoritative_retirement_protects_failed_nikke_hayas
     assert by_key[("OLDGGRETIRE1", "global")].status == "expired"
     assert by_key[("FRESHGG2026", "global")].status == "active"
 
+    # Also verify HTTP 200 error payload missing 'cdks' (e.g. {"error": "maintenance"})
+    # treats hayasa.link as failed and preserves yesterday's active CN code!
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(
+            return_value=httpx.Response(200, json={"error": "maintenance"})
+        )
+        mock.get(NIKKE_GG_CODES_URL).mock(return_value=httpx.Response(200, text=gg_html))
+        mock.get("https://nikke.gg/news/").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter2 = NikkeAdapter(client=client, llm=None, now=t1)
+            scraped_codes2 = await adapter2.fetch_codes()
+            scopes2 = adapter2.get_succeeded_authoritative_code_scopes()
+
+    assert (NIKKE_HAYASA_WEB_URL, "cn") not in scopes2
+    assert (NIKKE_HAYASA_CODES_URL, "cn") not in scopes2
+    assert (NIKKE_GG_CODES_URL, "global") in scopes2
+    out2 = merge(
+        history=history,
+        scraped={
+            "nikke": ScrapeResult(
+                codes=scraped_codes2,
+                maintenance=[],
+                authoritative_code_scopes=scopes2,
+            )
+        },
+        manual=ManualOverride(),
+        adapters=[NikkeAdapter],
+        now=t1,
+    )
+    by_key2 = {(c.code, c.server): c for c in out2.games["nikke"].codes}
+    assert by_key2[("NIKKECNKEEP1", "cn")].status == "active"
+
 
 def test_merge_never_resurrects_expired_undated_code_without_new_active_evidence() -> None:
     t0 = datetime(2026, 12, 14, 12, 0, tzinfo=CN_TZ)

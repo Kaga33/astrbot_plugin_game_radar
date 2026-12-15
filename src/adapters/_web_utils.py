@@ -918,6 +918,25 @@ def has_positive_both_signal(text: str) -> bool:
     return bool(_BOTH_SERVER_RE.search(cleaned))
 
 
+_INLINE_PAREN_TAG_RE = re.compile(r"[（(\[【][^）)\]】]{1,24}[）)\]】]")
+
+
+def _clause_has_per_code_server_tag(clause: str) -> bool:
+    """Return True if a clause carries an inline per-code server tag (e.g. '（国服）')."""
+    if _SERVER_LABEL_COLON_PREFIX_RE.match(clause):
+        return False
+    for m in _INLINE_PAREN_TAG_RE.finditer(clause):
+        tag = m.group(0)
+        if (
+            _CN_NEGATED_RE.search(tag)
+            or has_positive_cn_signal(tag)
+            or _GLOBAL_SERVER_RE.search(tag)
+            or has_positive_both_signal(tag)
+        ):
+            return True
+    return False
+
+
 def _split_server_clauses(line: str) -> list[str]:
     """Split a line into per-code / server-scoped clauses without breaking parenthetical tags."""
     open_brackets = {"(", "（", "[", "【"}
@@ -979,6 +998,7 @@ def _split_server_clauses(line: str) -> list[str]:
                     and (
                         _CODE_ANCHOR_ANY_RE.search(next_seg)
                         or _SERVER_MARKER_HINT_RE.search(next_seg)
+                        or _clause_has_per_code_server_tag(current)
                     )
                 ):
                     _flush()
@@ -1034,7 +1054,13 @@ def extract_ali213_cn_scoped_text(
         return ""
 
     lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()]
-    if not has_non_cn_anywhere:
+    split_lines = [(ln, _split_server_clauses(ln)) for ln in lines]
+    has_inline_tagged_multi_clause = any(
+        len(cs) > 1 and any(_clause_has_per_code_server_tag(c) for c in cs)
+        for _, cs in split_lines
+    )
+
+    if not has_non_cn_anywhere and not has_inline_tagged_multi_clause:
         cn_lines: list[str] = []
         for ln in lines:
             if _ALI213_STOP_SECTION_RE.match(ln):
@@ -1050,12 +1076,43 @@ def extract_ali213_cn_scoped_text(
     scope: Literal["none", "cn", "global", "both"] = "cn" if title_is_pure_cn else "none"
     kept: list[str] = []
 
-    for ln in lines:
+    for ln, clauses in split_lines:
         if _ALI213_STOP_SECTION_RE.match(ln):
             scope = "none"
             continue
 
-        clauses = _split_server_clauses(ln)
+        is_inline_tagged_line = len(clauses) > 1 and any(
+            _clause_has_per_code_server_tag(c) for c in clauses
+        )
+
+        if is_inline_tagged_line:
+            last_clause_scope: Literal["none", "cn", "global", "both"] = "none"
+            for clause in clauses:
+                negates_cn = bool(_CN_NEGATED_RE.search(clause))
+                has_cn = has_positive_cn_signal(clause)
+                has_global = bool(_GLOBAL_SERVER_RE.search(clause))
+                is_both = has_positive_both_signal(clause)
+
+                clause_scope: Literal["none", "cn", "global", "both"] = "none"
+                if negates_cn:
+                    clause_scope = "global"
+                elif has_cn and not has_global:
+                    clause_scope = "cn"
+                elif has_global and not has_cn:
+                    clause_scope = "global"
+                elif has_cn and has_global:
+                    clause_scope = "both" if is_both else "none"
+                elif is_both:
+                    clause_scope = "both"
+
+                last_clause_scope = clause_scope
+                if not negates_cn and clause_scope in {"cn", "both"}:
+                    kept.append(clause)
+
+            if last_clause_scope == "global":
+                scope = "global"
+            continue
+
         for clause in clauses:
             negates_cn = bool(_CN_NEGATED_RE.search(clause))
             has_cn = has_positive_cn_signal(clause)
