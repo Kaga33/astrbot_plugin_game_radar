@@ -8,7 +8,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from .config import CN_TZ
 
-_CODE_RE = re.compile(r"^[A-Z0-9]{4,32}$")
+_ASCII_CODE_RE = re.compile(r"^[A-Z0-9]{4,32}$")
+_CJK_CODE_RE = re.compile(r"^[\u4e00-\u9fffA-Z0-9]{2,32}$")
+_HAS_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 ServerRegion = Literal["cn", "global"]
 ALL_SERVERS: tuple[ServerRegion, ...] = ("cn", "global")
@@ -45,9 +47,11 @@ OptionalCNDateTime = Annotated[datetime | None, AfterValidator(normalize_optiona
 
 def _normalize_code(v: str) -> str:
     code = v.strip().upper()
-    if not _CODE_RE.match(code):
-        raise ValueError(f"Invalid redeem code format: {v!r}")
-    return code
+    if _ASCII_CODE_RE.match(code):
+        return code
+    if _HAS_CJK_RE.search(code) and _CJK_CODE_RE.match(code):
+        return code
+    raise ValueError(f"Invalid redeem code format: {v!r}")
 
 
 class StrictModel(BaseModel):

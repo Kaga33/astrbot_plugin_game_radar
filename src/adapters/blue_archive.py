@@ -20,6 +20,7 @@ from ._web_utils import (
     is_valid_promo_code,
     parse_english_maintenance_range,
     parse_iso_to_cn,
+    parse_pockettactics_codes,
     request_text,
     strip_style_script_html,
 )
@@ -42,6 +43,7 @@ NEXON_HEADERS = {
 NEXON_BOARDS = (3217, 3218, 3219)
 
 BA_JP_NOTICE_INDEX_URL = "https://prod-noticeindex.bluearchiveyostar.com/prod/index.json"
+BA_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/blue-archive/codes"
 
 _UTC9 = timezone(timedelta(hours=9))
 _EN_CODE_HINT_RE = re.compile(
@@ -91,6 +93,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
     aliases = ("蔚蓝档案", "ba", "碧蓝档案")
     supported_servers = ("cn", "global")
     icon_filename = "blue_archive.png"
+    authoritative_code_sources = (BA_POCKETTACTICS_CODES_URL,)
 
     def __init__(
         self,
@@ -341,6 +344,23 @@ class BlueArchiveAdapter(BaseGameAdapter):
             )
         return results
 
+    async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
+        page_html = await request_text(self.client, "GET", BA_POCKETTACTICS_CODES_URL)
+        results: list[RedeemCode] = []
+        for code, reward, channel, tags, li_text in parse_pockettactics_codes(page_html):
+            results.extend(
+                await self.build_codes_from_text(
+                    title="PocketTactics Blue Archive Codes",
+                    text=li_text,
+                    source_url=BA_POCKETTACTICS_CODES_URL,
+                    server="global",
+                    channel=channel,
+                    tags=tags,
+                    structured_codes=[(code, reward, None)],
+                )
+            )
+        return results
+
     async def _fetch_cn_maintenance(self) -> list[MaintenanceInfo]:
         rows = await self._get_cn_news()
         results: list[MaintenanceInfo] = []
@@ -491,7 +511,12 @@ class BlueArchiveAdapter(BaseGameAdapter):
         succeeded = 0
         last_exc: Exception | None = None
 
-        for fetcher in (self._fetch_cn_codes, self._fetch_en_codes, self._fetch_jp_codes):
+        for fetcher in (
+            self._fetch_cn_codes,
+            self._fetch_en_codes,
+            self._fetch_jp_codes,
+            self._fetch_pockettactics_codes,
+        ):
             try:
                 for item in await fetcher():
                     key = (item.code, item.server)
@@ -504,7 +529,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 self._log_source_failure(
                     "code",
                     fetcher.__name__,
-                    is_en=(fetcher == self._fetch_en_codes),
+                    is_en=(fetcher in (self._fetch_en_codes, self._fetch_pockettactics_codes)),
                     exc=exc,
                 )
 

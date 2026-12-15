@@ -17,6 +17,7 @@ from ._web_utils import (
     extract_en_compensation,
     extract_nextjs_article_html,
     extract_nextjs_flight_chunks,
+    fetch_prydwen_codes,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
@@ -35,6 +36,7 @@ EF_CN_NEWS_URL = "https://endfield.hypergryph.com/news"
 EF_CN_DETAIL_URL = "https://endfield.hypergryph.com/news/{cid}"
 EF_GLOBAL_NEWS_URL = "https://endfield.gryphline.com/en-us/news"
 EF_GLOBAL_DETAIL_URL = "https://endfield.gryphline.com/en-us/news/{cid}"
+EF_PRYDWEN_CODES_URL = "https://www.prydwen.gg/arknights-endfield/codes"
 EF_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/arknights-endfield/codes"
 
 _EN_CODE_HINT_RE = re.compile(
@@ -86,7 +88,7 @@ class EndfieldAdapter(BaseGameAdapter):
     aliases = ("终末地", "endfield", "zmd")
     supported_servers = ("cn", "global")
     icon_filename = "endfield.png"
-    authoritative_code_sources = (EF_POCKETTACTICS_CODES_URL,)
+    authoritative_code_sources = (EF_PRYDWEN_CODES_URL, EF_POCKETTACTICS_CODES_URL)
 
     def __init__(
         self,
@@ -202,6 +204,23 @@ class EndfieldAdapter(BaseGameAdapter):
             )
         return results
 
+    async def _fetch_prydwen_codes(self) -> tuple[list[RedeemCode], set[str]]:
+        parsed, expired_codes = await fetch_prydwen_codes(self.client, EF_PRYDWEN_CODES_URL)
+        results: list[RedeemCode] = []
+        for code, reward, channel, tags, expire_at, card_text in parsed:
+            results.extend(
+                await self.build_codes_from_text(
+                    title="Prydwen Arknights: Endfield Codes",
+                    text=card_text,
+                    source_url=EF_PRYDWEN_CODES_URL,
+                    server="global",
+                    channel=channel,
+                    tags=tags,
+                    structured_codes=[(code, reward, expire_at)],
+                )
+            )
+        return results, expired_codes
+
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
         page_html = await request_text(self.client, "GET", EF_POCKETTACTICS_CODES_URL)
         results: list[RedeemCode] = []
@@ -267,33 +286,75 @@ class EndfieldAdapter(BaseGameAdapter):
     async def fetch_codes(self) -> list[RedeemCode]:
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
+        expired_codes: set[str] = set()
         succeeded = 0
         last_exc: Exception | None = None
 
-        for fetcher in (
-            self._fetch_cn_codes,
-            self._fetch_global_official_codes,
-            self._fetch_pockettactics_codes,
-        ):
+        def _append_unique(items: list[RedeemCode], *, exclude_expired: bool = False) -> None:
+            for item in items:
+                if exclude_expired and item.code in expired_codes:
+                    continue
+                key = (item.code, item.server)
+                if key not in seen:
+                    seen.add(key)
+                    all_codes.append(item)
+
+        for fetcher in (self._fetch_cn_codes, self._fetch_global_official_codes):
             try:
-                for item in await fetcher():
-                    key = (item.code, item.server)
-                    if key not in seen:
-                        seen.add(key)
-                        all_codes.append(item)
+                _append_unique(await fetcher())
+                succeeded += 1
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "Endfield code source %s failed: %s",
+                    fetcher.__name__,
+                    format_http_error(exc),
+                )
+
+        # Global primary authoritative aggregator: Prydwen
+        prydwen_succeeded = False
+        prydwen_codes: list[RedeemCode] = []
+        try:
+            prydwen_codes, pw_expired = await self._fetch_prydwen_codes()
+            expired_codes.update(pw_expired)
+            _append_unique(prydwen_codes, exclude_expired=True)
+            succeeded += 1
+            prydwen_succeeded = True
+        except Exception as exc:
+            last_exc = exc
+            summary = format_http_error(exc)
+            if is_http_status(exc, 403):
+                logger.info(
+                    "Endfield code source %s skipped (HTTP 403, Cloudflare/WAF restricted): %s",
+                    self._fetch_prydwen_codes.__name__,
+                    summary,
+                )
+            else:
+                logger.warning(
+                    "Endfield code source %s failed: %s",
+                    self._fetch_prydwen_codes.__name__,
+                    summary,
+                )
+
+        # Fallback aggregator: PocketTactics (only when Prydwen fails or yields 0 active codes)
+        if not prydwen_succeeded or not prydwen_codes:
+            try:
+                _append_unique(await self._fetch_pockettactics_codes(), exclude_expired=True)
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
                 summary = format_http_error(exc)
-                if fetcher == self._fetch_pockettactics_codes and is_http_status(exc, 403):
+                if is_http_status(exc, 403):
                     logger.info(
                         "Endfield code source %s skipped (HTTP 403, Cloudflare/WAF restricted): %s",
-                        fetcher.__name__,
+                        self._fetch_pockettactics_codes.__name__,
                         summary,
                     )
                 else:
                     logger.warning(
-                        "Endfield code source %s failed: %s", fetcher.__name__, summary
+                        "Endfield code source %s failed: %s",
+                        self._fetch_pockettactics_codes.__name__,
+                        summary,
                     )
 
         if succeeded == 0 and last_exc is not None:

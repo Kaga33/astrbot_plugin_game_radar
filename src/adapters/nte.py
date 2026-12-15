@@ -7,7 +7,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -18,11 +18,16 @@ from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, ServerRegion
 from ._web_utils import (
+    build_ali213_search_url,
+    extract_ali213_cn_scoped_text,
+    extract_ali213_codes,
+    extract_ali213_summary_reward,
+    fetch_ali213_cn_articles,
     infer_channel,
     is_single_use_code_line,
     is_valid_promo_code,
-    parse_iso_to_cn,
     parse_pockettactics_codes,
+    parse_prydwen_codes,
     request_text,
     strip_style_script_html,
 )
@@ -48,9 +53,7 @@ NTE_GLOBAL_BOARD_HTML_URLS = (
 NTE_PRYDWEN_CODES_URL = "https://www.prydwen.gg/neverness-to-everness/codes"
 NTE_NTEBUILD_CODES_URL = "https://www.ntebuild.com/codes"
 NTE_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/neverness-to-everness/codes"
-NTE_ALI213_SEARCH_URL = (
-    "https://so.ali213.net/s/c?keyword=%E5%BC%82%E7%8E%AF+%E5%85%91%E6%8D%A2%E7%A0%81"
-)
+NTE_ALI213_SEARCH_URL = build_ali213_search_url("异环+兑换码")
 
 _CN_RECAP_MAX_AGE_DAYS = 30
 _ALI213_MAX_AGE_DAYS = 45
@@ -82,18 +85,6 @@ _NON_CONTENT_IMG_RE = re.compile(
     re.IGNORECASE,
 )
 
-_PRYDWEN_CARD_RE = re.compile(
-    r'<article\s+class="code-card"([^>]*)>(.*?)</article>',
-    re.IGNORECASE | re.DOTALL,
-)
-_PRYDWEN_ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
-_PRYDWEN_REWARDS_P_RE = re.compile(
-    r'<p\s+class="code-rewards"[^>]*>(.*?)</p>',
-    re.IGNORECASE | re.DOTALL,
-)
-_PRYDWEN_REWARD_SPAN_SPLIT_RE = re.compile(r'<span\s+class="code-reward"[^>]*>', re.IGNORECASE)
-_PRYDWEN_ARCHIVE_CODE_RE = re.compile(r'data-archive-code="([^"]+)"', re.IGNORECASE)
-
 _NTEBUILD_TABLE_RE = re.compile(r"<table[^>]*>(.*?)</table>", re.IGNORECASE | re.DOTALL)
 _NTEBUILD_ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.IGNORECASE | re.DOTALL)
 _NTEBUILD_TD_RE = re.compile(r"<td[^>]*>(.*?)</td>", re.IGNORECASE | re.DOTALL)
@@ -106,61 +97,8 @@ _LIMITED_RE = re.compile(r"(?:usage\s*limit|limited\s*(?:quantity|uses?)|限额|
 _CODE_TITLE_KEYWORDS = ("前瞻", "直播", "情报回顾", "兑换", "礼包", "福利", "答谢", "CDK")
 _LIVESTREAM_RECAP_KEYWORDS = ("前瞻", "直播", "特别节目", "情报回顾")
 
-# Ali213 CN plain-text backup patterns
-_ALI213_GLLIST_RE = re.compile(
-    r'<ul[^>]*class="[^"]*glList[^"]*"[^>]*>(.*?)</ul>',
-    re.IGNORECASE | re.DOTALL,
-)
-_ALI213_LI_RE = re.compile(r"<li[^>]*>(.*?)</li>", re.IGNORECASE | re.DOTALL)
-_ALI213_TITLE_LINK_RE = re.compile(
-    r'<a[^>]*href="([^"]+)"[^>]*class="[^"]*glTitle[^"]*"[^>]*>(.*?)</a>'
-    r'|<a[^>]*class="[^"]*glTitle[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
-    re.IGNORECASE | re.DOTALL,
-)
-_ALI213_FRONT_TAG_RE = re.compile(
-    r'<span[^>]*class="[^"]*titleFront[^"]*"[^>]*>.*?</span>',
-    re.IGNORECASE | re.DOTALL,
-)
-_ALI213_LINK_TIME_RE = re.compile(
-    r'class="[^"]*glLinkTime[^"]*"[^>]*>.*?(20\d{2}-\d{1,2}-\d{1,2})',
-    re.IGNORECASE | re.DOTALL,
-)
-_ALI213_CONTENTBOX_RE = re.compile(
-    r'<div[^>]*class="[^"]*contentbox[^"]*"[^>]*>(.*)',
-    re.IGNORECASE | re.DOTALL,
-)
-_ALI213_CONTENT_CUT_RE = re.compile(
-    r'(?:<table[^>]*class="[^"]*hidden-table|<div[^>]*class="[^"]*(?:page|newsapp|related|comment)|'
-    r"热门攻略|相关推荐)",
-    re.IGNORECASE,
-)
-_ALI213_META_DESC_RE = re.compile(
-    r'<meta[^>]*name="description"[^>]*content="([^"]*)"'
-    r'|<meta[^>]*content="([^"]*)"[^>]*name="description"',
-    re.IGNORECASE,
-)
-_ALI213_PUBDATE_RE = re.compile(r'"pubDate"\s*:\s*"(20\d{2}-\d{1,2}-\d{1,2})')
-_ALI213_SUMMARY_REWARD_RE = re.compile(
-    r"(?:全部兑换)?(?:合计|共)?可(?:领取|获得)\s*([^，。,.\n]{2,40}?奖励)"
-)
-
-_CN_SERVER_RE = re.compile(r"(?:国服|中国大陆服|简中服|国内服|大陆服)")
-_CN_NEGATED_RE = re.compile(
-    r"(?:非\s*(?:国服|中国大陆服|简中服|国内服|大陆服)"
-    r"|(?:国服|中国大陆服|简中服|国内服|大陆服)\s*(?:不可用|无法使用|不能用|不适用|不支持|无效|除外|不行)"
-    r"|(?:不适用于?|不支持)\s*(?:国服|中国大陆服|简中服|国内服|大陆服)"
-    r"|仅限?\s*(?:国际服|外服|海外服|全球服|美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服))"
-)
-_GLOBAL_SERVER_RE = re.compile(
-    r"(?:国际服|外服|海外服|全球服|美服|欧服|亚服|日服|韩服|台服|港澳台服|东南亚服|"
-    r"(?<![a-z])global(?![a-z]))",
-    re.IGNORECASE,
-)
-_BOTH_SERVER_RE = re.compile(r"(?:通用|全服|双服)")
-_ALI213_STOP_SECTION_RE = re.compile(
-    r"^(?:[一二三四五六七八九十0-9]+[、.．)）]\s*|【|\[|#+)?\s*"
-    r"(?:使用方法|兑换方法|兑换流程|领取方法|领取流程|使用教程|热门攻略|相关推荐)"
-)
+_parse_prydwen_codes = parse_prydwen_codes
+_extract_ali213_cn_scoped_text = extract_ali213_cn_scoped_text
 
 
 @dataclass(frozen=True)
@@ -350,220 +288,6 @@ def _extract_article_image_urls(
             candidates.append(abs_url)
 
     return candidates[-max_images:]
-
-
-def _parse_ali213_search_html(
-    page_html: str,
-    now: datetime,
-    *,
-    max_age_days: int = _ALI213_MAX_AGE_DAYS,
-) -> list[tuple[str, str, datetime | None]]:
-    """Parse recent NTE redeem-code guide links from Ali213 search HTML."""
-    ul_match = _ALI213_GLLIST_RE.search(page_html)
-    scope = ul_match.group(1) if ul_match else page_html
-
-    results: list[tuple[str, str, datetime | None]] = []
-    seen_urls: set[str] = set()
-    for li_html in _ALI213_LI_RE.findall(scope):
-        m_link = _ALI213_TITLE_LINK_RE.search(li_html)
-        if not m_link:
-            continue
-        raw_href = html.unescape(m_link.group(1) or m_link.group(3) or "").strip()
-        raw_title_html = m_link.group(2) or m_link.group(4) or ""
-        title_no_front = _ALI213_FRONT_TAG_RE.sub("", raw_title_html)
-        title = _clean_text(title_no_front)
-        if not title or not raw_href:
-            continue
-
-        if raw_href.startswith("http://"):
-            url = "https://" + raw_href[len("http://") :]
-        else:
-            url = urljoin("https://so.ali213.net/", raw_href)
-
-        parsed = urlparse(url)
-        host = (parsed.netloc or "").lower()
-        if "ali213.net" not in host or host.startswith("patch."):
-            continue
-        if not _is_valid_article_url(url) or url in seen_urls:
-            continue
-
-        norm_title = unicodedata.normalize("NFKC", title)
-        if "异环" not in norm_title or not any(
-            kw in norm_title for kw in ("兑换码", "礼包码", "前瞻", "CDK", "福利码")
-        ):
-            continue
-        if _GLOBAL_SERVER_RE.search(norm_title) and not _CN_SERVER_RE.search(norm_title):
-            continue
-
-        pub_dt: datetime | None = None
-        if m_date := _ALI213_LINK_TIME_RE.search(li_html):
-            pub_dt = _parse_article_date(m_date.group(1), url)
-        if pub_dt is not None:
-            age = now - pub_dt
-            if age > timedelta(days=max_age_days) or age < -timedelta(days=2):
-                continue
-
-        seen_urls.add(url)
-        results.append((title, url, pub_dt))
-
-    results.sort(
-        key=lambda item: item[2].timestamp() if item[2] is not None else 0.0,
-        reverse=True,
-    )
-    return results
-
-
-def _extract_ali213_article_text(page_html: str) -> tuple[str, datetime | None]:
-    """Extract main content text and optional publish date from an Ali213 guide detail page."""
-    pub_dt: datetime | None = None
-    if m_pub := _ALI213_PUBDATE_RE.search(page_html):
-        pub_dt = _parse_article_date(m_pub.group(1), "")
-
-    meta_desc = ""
-    if m_desc := _ALI213_META_DESC_RE.search(page_html):
-        meta_desc = html.unescape(m_desc.group(1) or m_desc.group(2) or "").strip()
-
-    body_html = page_html
-    if m_box := _ALI213_CONTENTBOX_RE.search(page_html):
-        body_html = m_box.group(1)
-        if m_cut := _ALI213_CONTENT_CUT_RE.search(body_html):
-            body_html = body_html[: m_cut.start()]
-
-    body_text = strip_style_script_html(body_html)
-    if meta_desc and meta_desc[:24] not in body_text:
-        body_text = f"{meta_desc}\n{body_text}".strip()
-    return body_text, pub_dt
-
-
-def _has_positive_cn_signal(text: str) -> bool:
-    """Return True iff text contains positive CN server evidence (ignoring negated CN phrases)."""
-    without_negations = _CN_NEGATED_RE.sub("", text)
-    return bool(_CN_SERVER_RE.search(without_negations))
-
-
-def _extract_ali213_cn_scoped_text(title: str, text: str) -> str:
-    """Strictly isolate CN-only sections from an Ali213 article, excluding Global/non-CN parts."""
-    norm_title = unicodedata.normalize("NFKC", title)
-    norm_text = unicodedata.normalize("NFKC", text)
-    combined = f"{norm_title}\n{norm_text}"
-
-    # Must contain positive CN evidence somewhere; negated phrases like "国服不可用" never qualify.
-    if not _has_positive_cn_signal(combined):
-        return ""
-
-    has_non_cn_anywhere = bool(
-        _GLOBAL_SERVER_RE.search(combined) or _CN_NEGATED_RE.search(combined)
-    )
-    lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()]
-
-    if not has_non_cn_anywhere:
-        cn_lines: list[str] = []
-        for ln in lines:
-            if _ALI213_STOP_SECTION_RE.match(ln):
-                break
-            cn_lines.append(ln)
-        return "\n".join(cn_lines)
-
-    # Article contains Global or CN-negated signals -> update scope BEFORE deciding code inclusion.
-    title_is_pure_cn = (
-        _has_positive_cn_signal(norm_title)
-        and not _GLOBAL_SERVER_RE.search(norm_title)
-        and not _CN_NEGATED_RE.search(norm_title)
-    )
-    scope: Literal["none", "cn", "global", "both"] = "cn" if title_is_pure_cn else "none"
-    cn_lines = []
-    for ln in lines:
-        if _ALI213_STOP_SECTION_RE.match(ln):
-            scope = "none"
-            continue
-
-        negates_cn = bool(_CN_NEGATED_RE.search(ln))
-        has_cn = _has_positive_cn_signal(ln)
-        has_global = bool(_GLOBAL_SERVER_RE.search(ln))
-        is_both = bool(_BOTH_SERVER_RE.search(ln))
-
-        # 1. Update section scope first from any server/negation signals on the current line.
-        if negates_cn and not has_cn:
-            scope = "global"
-        elif has_cn and not has_global and not negates_cn:
-            scope = "cn"
-        elif has_global and not has_cn:
-            scope = "global"
-        elif has_cn and has_global:
-            if is_both and not negates_cn:
-                scope = "both"
-            else:
-                scope = "none"
-
-        # 2. Only retain lines in CN/both scope and never retain CN-negated lines.
-        if negates_cn and not (has_cn and is_both):
-            continue
-        if scope in {"cn", "both"}:
-            cn_lines.append(ln)
-
-    return "\n".join(cn_lines)
-
-
-def _extract_ali213_summary_reward(text: str) -> str:
-    normalized = unicodedata.normalize("NFKC", text)
-    if m := _ALI213_SUMMARY_REWARD_RE.search(normalized):
-        return m.group(1).strip(" ，。,.:：")
-    return ""
-
-
-def _parse_prydwen_codes(
-    page_html: str,
-) -> tuple[list[tuple[str, str, str, list[str], datetime | None, str]], set[str]]:
-    """Parse active and archived redeem codes from Prydwen NTE codes HTML."""
-    expired_codes: set[str] = set()
-    for raw_arch in _PRYDWEN_ARCHIVE_CODE_RE.findall(page_html):
-        cand = html.unescape(raw_arch).strip().upper()
-        if is_valid_promo_code(cand):
-            expired_codes.add(cand)
-
-    active: list[tuple[str, str, str, list[str], datetime | None, str]] = []
-    seen: set[str] = set()
-    for attrs_raw, body in _PRYDWEN_CARD_RE.findall(page_html):
-        attrs = {
-            k.lower(): html.unescape(v).strip()
-            for k, v in _PRYDWEN_ATTR_RE.findall(attrs_raw)
-        }
-        raw_code = attrs.get("data-code", "")
-        if not is_valid_promo_code(raw_code):
-            continue
-        code = raw_code.upper()
-        state = attrs.get("data-state", "").lower()
-        manually_expired = attrs.get("data-manually-expired", "").lower() == "true"
-        if manually_expired or state != "active":
-            expired_codes.add(code)
-            continue
-
-        card_text = _clean_text(body)
-        if is_single_use_code_line(card_text):
-            continue
-
-        reward_parts: list[str] = []
-        if rp_match := _PRYDWEN_REWARDS_P_RE.search(body):
-            chunks = _PRYDWEN_REWARD_SPAN_SPLIT_RE.split(rp_match.group(1))
-            for chunk in chunks[1:]:
-                cleaned_reward = _clean_text(chunk)
-                if cleaned_reward:
-                    reward_parts.append(cleaned_reward)
-        rewards = ", ".join(reward_parts)
-
-        expire_at = parse_iso_to_cn(attrs.get("data-expires-at", ""))
-        code_group = attrs.get("data-code-group", "").lower()
-        if any(kw in code_group for kw in ("live", "stream")):
-            channel = "前瞻直播"
-        else:
-            channel = infer_channel(f"{code_group} {card_text}", default="")
-
-        tags = ["限额"] if _LIMITED_RE.search(card_text) else []
-        if code not in seen:
-            seen.add(code)
-            active.append((code, rewards, channel, tags, expire_at, card_text))
-
-    return active, expired_codes
 
 
 def _parse_ntebuild_codes(
@@ -833,50 +557,28 @@ class NTEAdapter(BaseGameAdapter):
         *,
         global_rewards_by_code: dict[str, str] | None = None,
     ) -> list[RedeemCode]:
-        """Fetch CN redeem codes from Ali213 plain-text guides with strict CN section isolation."""
-        search_html = await request_text(self.client, "GET", NTE_ALI213_SEARCH_URL)
-        listings = _parse_ali213_search_html(search_html, self.now)
-        if not listings:
+        """Fetch CN redeem codes from Ali213 plain-text guides with strict CN clause isolation."""
+        articles = await fetch_ali213_cn_articles(
+            self.client,
+            search_url=NTE_ALI213_SEARCH_URL,
+            game_keyword="异环",
+            now=self.now,
+            max_age_days=_ALI213_MAX_AGE_DAYS,
+        )
+        if not articles:
             return []
 
         reward_lookup = global_rewards_by_code or {}
         results: list[RedeemCode] = []
         seen_codes: set[str] = set()
 
-        async def _load_detail(
-            title: str, url: str, pub_dt: datetime | None
-        ) -> tuple[str, str, str, datetime | None] | None:
-            async with self._sem:
-                try:
-                    detail_html = await request_text(self.client, "GET", url)
-                except Exception as exc:
-                    logger.debug("NTE Ali213 detail %s failed: %s", url, exc)
-                    return None
-                text, parsed_pub = _extract_ali213_article_text(detail_html)
-                return (title, url, text, pub_dt or parsed_pub)
-
-        loaded = await asyncio.gather(*(_load_detail(t, u, d) for t, u, d in listings[:3]))
-        for entry in loaded:
-            if entry is None:
-                continue
-            title, url, text, pub_dt = entry
-            if pub_dt is not None:
-                age = self.now - pub_dt
-                if age > timedelta(days=_ALI213_MAX_AGE_DAYS) or age < -timedelta(days=2):
-                    continue
-
-            cn_scoped = _extract_ali213_cn_scoped_text(title, text)
+        for title, url, text, _pub_dt in articles:
+            cn_scoped = extract_ali213_cn_scoped_text(title, text, require_explicit_cn=True)
             if not cn_scoped:
                 continue
 
-            filtered = "\n".join(
-                ln for ln in cn_scoped.splitlines() if not is_single_use_code_line(ln)
-            )
-            extracted = extract_codes(filtered)
-            if not extracted:
-                extracted = extract_codes(f"国服兑换码：\n{filtered}")
-
-            summary_reward = _extract_ali213_summary_reward(cn_scoped)
+            extracted = extract_ali213_codes(cn_scoped)
+            summary_reward = extract_ali213_summary_reward(cn_scoped)
             structured: list[tuple[str, str, datetime | None]] = []
             for raw_code, raw_reward in extracted:
                 code = raw_code.strip().upper()

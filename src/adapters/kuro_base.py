@@ -16,6 +16,7 @@ from .base import BaseGameAdapter
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
 
+KUROBBS_EVENT_LIST_URL = "https://api.kurobbs.com/forum/companyEvent/findEventList"
 KUROBBS_LIST_URL = "https://api.kurobbs.com/forum/list"
 KUROBBS_DETAIL_URL = "https://api.kurobbs.com/forum/getPostDetail"
 KUROBBS_HEADERS = {
@@ -36,7 +37,9 @@ def _parse_menu_time(raw: str | None) -> datetime | None:
 
 
 def _is_kuro_maintenance_title(title: str) -> bool:
-    return is_maintenance_title(title) or ("版本" in title and "更新公告" in title)
+    return is_maintenance_title(title) or (
+        "版本" in title and ("更新公告" in title or "更新維護" in title)
+    )
 
 
 def _extract_kurobbs_text(detail: dict[str, Any]) -> str:
@@ -98,46 +101,103 @@ class BaseKuroAdapter(BaseGameAdapter):
             return self._kurobbs_posts_cache
         seen: set[str] = set()
         results: list[dict[str, Any]] = []
-        ok_forums = 0
+        ok_calls = 0
         last_exc: Exception | None = None
-        for fid in self.kurobbs_forum_ids:
-            try:
-                resp = await request_json(
-                    self.client,
-                    "POST",
-                    KUROBBS_LIST_URL,
-                    data={
-                        "forumId": fid,
-                        "gameId": self.kurobbs_game_id,
-                        "pageIndex": "1",
-                        "pageSize": "20",
-                        "searchType": "1",
-                        "timeType": "0",
-                    },
-                    headers=KUROBBS_HEADERS,
-                )
-            except Exception as exc:
-                last_exc = exc
-                logger.warning("[%s] 库街区版块 %s 列表获取失败：%s", self.game_id, fid, exc)
-                continue
-            if not isinstance(resp, dict) or resp.get("code") != 200:
-                code_val = resp.get("code") if isinstance(resp, dict) else type(resp).__name__
-                last_exc = RuntimeError(f"KuroBBS forum {fid} bad response: {code_val}")
-                logger.warning("[%s] 库街区版块 %s 返回异常：%s", self.game_id, fid, code_val)
-                continue
-            ok_forums += 1
-            posts = (resp.get("data") or {}).get("postList") or []
-            for p in posts:
-                pid = str(p.get("postId", ""))
-                uid = str(p.get("userId", ""))
-                uname = str(p.get("userName", ""))
-                if not pid or pid in seen:
-                    continue
-                if uid in self.kurobbs_official_uids or uname in self.kurobbs_official_names:
+
+        # Primary: public companyEvent/findEventList (no login required, official posts only)
+        try:
+            event_resp = await request_json(
+                self.client,
+                "POST",
+                KUROBBS_EVENT_LIST_URL,
+                data={
+                    "gameId": self.kurobbs_game_id,
+                    "type": "1",
+                    "pageIndex": "1",
+                    "pageSize": "20",
+                },
+                headers=KUROBBS_HEADERS,
+            )
+            if isinstance(event_resp, dict) and event_resp.get("code") == 200:
+                ok_calls += 1
+                event_list = (event_resp.get("data") or {}).get("list") or []
+                for item in event_list:
+                    if not isinstance(item, dict):
+                        continue
+                    pid = str(item.get("postId", "")).strip()
+                    if not pid or pid in seen:
+                        continue
                     seen.add(pid)
-                    results.append(p)
-        if ok_forums == 0:
-            raise last_exc or RuntimeError("KuroBBS forum list failed")
+                    results.append(
+                        {
+                            "postId": pid,
+                            "postTitle": str(item.get("postTitle") or ""),
+                            "createTimestamp": (
+                                item.get("publishTime")
+                                or item.get("firstPublishTime")
+                                or item.get("shelveTime")
+                            ),
+                        }
+                    )
+            else:
+                code_val = (
+                    event_resp.get("code")
+                    if isinstance(event_resp, dict)
+                    else type(event_resp).__name__
+                )
+                last_exc = RuntimeError(f"KuroBBS findEventList bad response: {code_val}")
+                logger.debug(
+                    "[%s] 库街区 findEventList 返回异常（%s），回退 forum/list",
+                    self.game_id,
+                    code_val,
+                )
+        except Exception as exc:
+            last_exc = exc
+            logger.debug("[%s] 库街区 findEventList 失败，回退 forum/list：%s", self.game_id, exc)
+
+        # Fallback: legacy forum/list filtered by official UID/name
+        if not results:
+            for fid in self.kurobbs_forum_ids:
+                try:
+                    resp = await request_json(
+                        self.client,
+                        "POST",
+                        KUROBBS_LIST_URL,
+                        data={
+                            "forumId": fid,
+                            "gameId": self.kurobbs_game_id,
+                            "pageIndex": "1",
+                            "pageSize": "20",
+                            "searchType": "1",
+                            "timeType": "0",
+                        },
+                        headers=KUROBBS_HEADERS,
+                    )
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning("[%s] 库街区版块 %s 列表获取失败：%s", self.game_id, fid, exc)
+                    continue
+                if not isinstance(resp, dict) or resp.get("code") != 200:
+                    code_val = resp.get("code") if isinstance(resp, dict) else type(resp).__name__
+                    last_exc = RuntimeError(f"KuroBBS forum {fid} bad response: {code_val}")
+                    logger.warning(
+                        "[%s] 库街区版块 %s 返回异常：%s", self.game_id, fid, code_val
+                    )
+                    continue
+                ok_calls += 1
+                posts = (resp.get("data") or {}).get("postList") or []
+                for p in posts:
+                    pid = str(p.get("postId", ""))
+                    uid = str(p.get("userId", ""))
+                    uname = str(p.get("userName", ""))
+                    if not pid or pid in seen:
+                        continue
+                    if uid in self.kurobbs_official_uids or uname in self.kurobbs_official_names:
+                        seen.add(pid)
+                        results.append(p)
+
+        if ok_calls == 0:
+            raise last_exc or RuntimeError("KuroBBS official post list failed")
         self._kurobbs_posts_cache = results
         return results
 
@@ -172,9 +232,22 @@ class BaseKuroAdapter(BaseGameAdapter):
                 logger.warning("[%s] 库街区帖子 %s 详情获取失败：%s", self.game_id, pid, exc)
                 return None
 
+    async def _fetch_extra_codes(
+        self,
+        existing_cn_codes: list[RedeemCode],
+    ) -> tuple[list[RedeemCode], int, Exception | None]:
+        """Optional subclass hook for additional global/backup code sources."""
+        return [], 0, None
+
+    async def _fetch_extra_maintenance(
+        self,
+    ) -> tuple[list[MaintenanceInfo], int, Exception | None]:
+        """Optional subclass hook for additional global maintenance sources."""
+        return [], 0, None
+
     async def fetch_codes(self) -> list[RedeemCode]:
         cutoff_ts = (self.now - timedelta(days=30)).timestamp()
-        codes_by_key: dict[str, RedeemCode] = {}
+        codes_by_key: dict[tuple[str, str], RedeemCode] = {}
         source_success = 0
         last_exc: Exception | None = None
 
@@ -213,7 +286,7 @@ class BaseKuroAdapter(BaseGameAdapter):
                     server="cn",
                 )
                 for c in parsed:
-                    codes_by_key.setdefault(c.code, c)
+                    codes_by_key.setdefault((c.code, c.server), c)
         except Exception as exc:
             last_exc = exc
             logger.warning("[%s] 官网 CDN 兑换码抓取失败：%s", self.game_id, exc)
@@ -266,12 +339,22 @@ class BaseKuroAdapter(BaseGameAdapter):
                     extra_expiry_texts=others,
                 )
                 for c in parsed:
-                    codes_by_key.setdefault(c.code, c)
+                    codes_by_key.setdefault((c.code, c.server), c)
         except Exception as exc:
             last_exc = exc
             logger.warning("[%s] 库街区兑换码抓取失败：%s", self.game_id, exc)
 
-        # Source 3: Optional Bilibili (disabled by default)
+        # Source 3: Game-specific global / CN backup sources
+        extra_codes, extra_ok, extra_exc = await self._fetch_extra_codes(
+            [c for c in codes_by_key.values() if c.server == "cn"]
+        )
+        source_success += extra_ok
+        if extra_exc is not None:
+            last_exc = extra_exc
+        for c in extra_codes:
+            codes_by_key.setdefault((c.code, c.server), c)
+
+        # Source 4: Optional Bilibili (disabled by default)
         if is_bilibili_enabled():
             logger.info(
                 "[%s] ENABLE_BILIBILI=true，但当前适配器未启用 B 站风控接口，已跳过",
@@ -288,7 +371,7 @@ class BaseKuroAdapter(BaseGameAdapter):
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
         cutoff_ts = (self.now - timedelta(days=60)).timestamp()
         results: list[MaintenanceInfo] = []
-        seen_keys: set[str] = set()
+        seen_keys: set[tuple[str, str]] = set()
         source_success = 0
         last_exc: Exception | None = None
 
@@ -326,7 +409,7 @@ class BaseKuroAdapter(BaseGameAdapter):
                     source_url=self.article_web_url.format(aid=aid),
                 )
                 if info is not None:
-                    key = info.version or info.start_time.isoformat()
+                    key = (info.server, info.version or info.start_time.isoformat())
                     if key not in seen_keys:
                         seen_keys.add(key)
                         results.append(info)
@@ -367,13 +450,24 @@ class BaseKuroAdapter(BaseGameAdapter):
                         source_url=self.kurobbs_post_url.format(pid=pid),
                     )
                     if info is not None:
-                        key = info.version or info.start_time.isoformat()
+                        key = (info.server, info.version or info.start_time.isoformat())
                         if key not in seen_keys:
                             seen_keys.add(key)
                             results.append(info)
             except Exception as exc:
                 last_exc = exc
                 logger.warning("[%s] 库街区维护公告抓取失败：%s", self.game_id, exc)
+
+        # Source 3: Game-specific global maintenance sources
+        extra_maint, extra_ok, extra_exc = await self._fetch_extra_maintenance()
+        source_success += extra_ok
+        if extra_exc is not None:
+            last_exc = extra_exc
+        for info in extra_maint:
+            key = (info.server, info.version or info.start_time.isoformat())
+            if key not in seen_keys:
+                seen_keys.add(key)
+                results.append(info)
 
         if source_success == 0:
             raise RuntimeError(

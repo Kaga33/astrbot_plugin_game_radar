@@ -8,24 +8,34 @@ import httpx
 import pytest
 import respx
 
+from src.adapters import _web_utils as web_utils_mod
 from src.adapters import blue_archive as ba_mod
 from src.adapters import discover_adapters
 from src.adapters import nte as nte_mod
 from src.adapters._web_utils import (
+    extract_ali213_cn_scoped_text,
+    extract_ali213_codes,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
     is_valid_promo_code,
     parse_english_maintenance_range,
+    parse_pockettactics_codes,
 )
 from src.adapters.arknights import ArknightsAdapter
 from src.adapters.blue_archive import BlueArchiveAdapter
 from src.adapters.endfield import EndfieldAdapter
-from src.adapters.nikke import NikkeAdapter
+from src.adapters.nikke import NIKKE_HAYASA_CODES_URL, NikkeAdapter
 from src.adapters.nte import NTEAdapter
 from src.config import CN_TZ
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _fast_ali213_for_unit_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_utils_mod, "_ALI213_MIN_INTERVAL_SEC", 0.0)
+    monkeypatch.setattr(web_utils_mod, "_ALI213_NEXT_ALLOWED_MONO", 0.0)
 
 
 def test_discover_adapters_registers_t2_games() -> None:
@@ -81,6 +91,7 @@ async def test_nikke_adapter_normal_and_filtering() -> None:
     )
 
     with respx.mock(assert_all_called=False) as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(return_value=httpx.Response(500, text="hayasa down"))
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(200, text=cd_keys_html)
         )
@@ -125,8 +136,9 @@ async def test_nikke_adapter_pockettactics_fallback_when_primary_fails_or_empty(
     now = datetime(2026, 12, 1, 12, 0, tzinfo=CN_TZ)
     pt_html = (FIXTURES / "nikke_pockettactics.html").read_text(encoding="utf-8")
 
-    # 1. nikke.gg fails (500) -> falls back to PocketTactics
+    # 1. hayasa + nikke.gg fail (500) -> falls back to PocketTactics
     with respx.mock() as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(return_value=httpx.Response(500, text="down"))
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(500, text="down")
         )
@@ -143,8 +155,11 @@ async def test_nikke_adapter_pockettactics_fallback_when_primary_fails_or_empty(
     assert {c.code for c in codes} == {"NIKKEDISCORD1", "NIKKE2026LIVE"}
     assert {c.channel for c in codes if c.code == "NIKKEDISCORD1"} == {"Discord"}
 
-    # 2. nikke.gg returns empty table -> falls back to PocketTactics
+    # 2. hayasa + nikke.gg return empty -> falls back to PocketTactics
     with respx.mock() as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(
+            return_value=httpx.Response(200, json={"version": 2.5, "cdks": []})
+        )
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(200, text="<html><body></body></html>")
         )
@@ -168,6 +183,7 @@ async def test_nikke_adapter_partial_failure_and_all_fail() -> None:
     cd_keys_html = (FIXTURES / "nikke_cd_keys.html").read_text(encoding="utf-8")
 
     with respx.mock(assert_all_called=False) as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(return_value=httpx.Response(500, text="error"))
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(200, text=cd_keys_html)
         )
@@ -186,6 +202,7 @@ async def test_nikke_adapter_partial_failure_and_all_fail() -> None:
     assert {c.code for c in codes} == {"NIKKE2026LIVE", "NIKKE1104", "NIKKEOLD2025"}
 
     with respx.mock() as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(return_value=httpx.Response(500, text="down"))
         mock.get("https://nikke.gg/cd-keys-guide/").mock(
             return_value=httpx.Response(500, text="down")
         )
@@ -232,6 +249,16 @@ async def test_blue_archive_adapter_cn_global_jp() -> None:
         mock.get("https://prod-notice.bluearchiveyostar.com/prod/1086/code.html").mock(
             return_value=httpx.Response(200, text=jp_notice)
         )
+        mock.get("https://www.pockettactics.com/blue-archive/codes").mock(
+            return_value=httpx.Response(
+                200,
+                text=(
+                    "<h2>Active Blue Archive codes</h2><ul>"
+                    "<li><strong>DOKIDOKIRAID</strong> - 600 Pyroxene</li></ul>"
+                    "<p><strong>Expired codes:</strong></p><ul><li>OLDEXPIRED1</li></ul>"
+                ),
+            )
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = BlueArchiveAdapter(client=client, llm=None, now=now)
@@ -239,7 +266,9 @@ async def test_blue_archive_adapter_cn_global_jp() -> None:
             maint = await adapter.fetch_maintenance()
 
     by_code = {c.code: c for c in codes}
-    assert set(by_code) == {"BACNLIVE2026", "BAGLOBALLIVE26", "BAJPLIVE2026"}
+    assert set(by_code) == {"BACNLIVE2026", "BAGLOBALLIVE26", "BAJPLIVE2026", "DOKIDOKIRAID"}
+    assert by_code["DOKIDOKIRAID"].server == "global"
+    assert "OLDEXPIRED1" not in by_code
     assert by_code["BACNLIVE2026"].server == "cn"
     assert by_code["BAGLOBALLIVE26"].server == "global"
     assert by_code["BAJPLIVE2026"].server == "global"
@@ -271,6 +300,9 @@ async def test_blue_archive_adapter_partial_failure_and_all_fail() -> None:
         mock.get("https://prod-noticeindex.bluearchiveyostar.com/prod/index.json").mock(
             return_value=httpx.Response(500, text="down")
         )
+        mock.get("https://www.pockettactics.com/blue-archive/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = BlueArchiveAdapter(client=client, llm=None, now=now)
@@ -289,6 +321,9 @@ async def test_blue_archive_adapter_partial_failure_and_all_fail() -> None:
                 return_value=httpx.Response(500, text="down")
             )
         mock.get("https://prod-noticeindex.bluearchiveyostar.com/prod/index.json").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.pockettactics.com/blue-archive/codes").mock(
             return_value=httpx.Response(500, text="down")
         )
 
@@ -345,6 +380,9 @@ async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches(
         mock.get("https://prod-notice.bluearchiveyostar.com/prod/1086/code.html").mock(
             return_value=httpx.Response(200, text=jp_notice)
         )
+        mock.get("https://www.pockettactics.com/blue-archive/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = BlueArchiveAdapter(client=client, llm=None, now=now)
@@ -360,7 +398,7 @@ async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches(
     assert "HTTP 403" in info_logs[0]
     assert warn_logs == []
 
-    # If CN + EN(403) + JP all fail, RuntimeError must still be raised
+    # If CN + EN(403) + JP + PT all fail, RuntimeError must still be raised
     with respx.mock(assert_all_called=False) as mock:
         mock.get("https://bluearchive-cn.com/api/news/list").mock(
             return_value=httpx.Response(500, text="down")
@@ -369,6 +407,9 @@ async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches(
             return_value=httpx.Response(403, text="Forbidden")
         )
         mock.get("https://prod-noticeindex.bluearchiveyostar.com/prod/index.json").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.pockettactics.com/blue-archive/codes").mock(
             return_value=httpx.Response(500, text="down")
         )
 
@@ -497,6 +538,9 @@ async def test_endfield_adapter_cn_global_and_pockettactics() -> None:
         mock.get("https://endfield.gryphline.com/en-us/news/0740").mock(
             return_value=httpx.Response(200, text=gl_maint)
         )
+        mock.get("https://www.prydwen.gg/arknights-endfield/codes").mock(
+            return_value=httpx.Response(500, text="prydwen fallback to pt")
+        )
         mock.get("https://www.pockettactics.com/arknights-endfield/codes").mock(
             return_value=httpx.Response(200, text=pt_html)
         )
@@ -541,6 +585,9 @@ async def test_endfield_adapter_partial_failure_and_all_fail() -> None:
         mock.get("https://endfield.gryphline.com/en-us/news").mock(
             return_value=httpx.Response(500, text="down")
         )
+        mock.get("https://www.prydwen.gg/arknights-endfield/codes").mock(
+            return_value=httpx.Response(500, text="down")
+        )
         mock.get("https://www.pockettactics.com/arknights-endfield/codes").mock(
             return_value=httpx.Response(200, text=pt_html)
         )
@@ -558,6 +605,9 @@ async def test_endfield_adapter_partial_failure_and_all_fail() -> None:
             return_value=httpx.Response(500, text="down")
         )
         mock.get("https://endfield.gryphline.com/en-us/news").mock(
+            return_value=httpx.Response(500, text="down")
+        )
+        mock.get("https://www.prydwen.gg/arknights-endfield/codes").mock(
             return_value=httpx.Response(500, text="down")
         )
         mock.get("https://www.pockettactics.com/arknights-endfield/codes").mock(
@@ -1395,3 +1445,224 @@ async def test_nte_official_cn_takes_priority_over_ali213() -> None:
     assert by_key[("FINALE1217", "cn")].source_url == (
         "https://m.ali213.net/news/gl2612/1837053.html"
     )
+
+
+def test_nte_ali213_p1_01_clause_and_negation_isolation() -> None:
+    # 1. "不通用" / "并非通用" / "非通用" must NEVER match "通用" or be treated as CN
+    for s in (
+        "国际服兑换码：COMEBACK（与国服不通用）",
+        "国际服兑换码：COMEBACK（和国服不通用）",
+        "国际服兑换码：COMEBACK（并非通用）",
+        "国际服兑换码：COMEBACK（非通用）",
+    ):
+        scoped = extract_ali213_cn_scoped_text("异环兑换码", s, require_explicit_cn=True)
+        assert scoped == ""
+        assert extract_ali213_codes(scoped) == []
+
+    # 2. Expanded CN-negation phrases followed by a code line must NEVER produce CN codes
+    for phrase in (
+        "国服暂不可用",
+        "国服暂不支持",
+        "国服暂无",
+        "国服无法兑换",
+        "国服不可兑换",
+        "国服不适用",
+        "仅国际服",
+        "仅外服",
+    ):
+        scoped = extract_ali213_cn_scoped_text(
+            "异环兑换码", f"{phrase}\n兑换码：COMEBACK\n", require_explicit_cn=True
+        )
+        assert scoped == ""
+
+    # 3. Single-line multi-clause isolation
+    line_a = "通用码：CRAZYPUKALAND，国际服专属：FINALE1223"
+    scoped_a = extract_ali213_cn_scoped_text("异环1.6兑换码", line_a, require_explicit_cn=True)
+    assert [c for c, _ in extract_ali213_codes(scoped_a)] == ["CRAZYPUKALAND"]
+
+    line_b = "国服：FINALE1217 / 国际服：FINALE1223"
+    scoped_b = extract_ali213_cn_scoped_text("异环1.6兑换码", line_b, require_explicit_cn=True)
+    assert [c for c, _ in extract_ali213_codes(scoped_b)] == ["FINALE1217"]
+
+    line_c = "兑换码1：CRAZYPUKALAND（国服/国际服通用）；兑换码2：FINALE1223（国际服专属）"
+    scoped_c = extract_ali213_cn_scoped_text("异环1.6兑换码", line_c, require_explicit_cn=True)
+    assert [c for c, _ in extract_ali213_codes(scoped_c)] == ["CRAZYPUKALAND"]
+
+    # 4. Conflicting server signals in the same clause without "通用" -> conservatively skipped
+    ambiguous_clause = "国服国际服兑换码：MYSTERY99"
+    scoped_d = extract_ali213_cn_scoped_text(
+        "异环1.6兑换码", ambiguous_clause, require_explicit_cn=True
+    )
+    assert scoped_d == ""
+
+
+def test_parse_pockettactics_pgr_active_p_strong_and_lowercase() -> None:
+    pgr_html = (
+        "<html><body>"
+        "<p>To help you make a strong start, we update this Punishing Gray Raven code list "
+        "frequently with all active and expired codes available.</p>"
+        "<h2>Here are the latest Punishing Gray Raven codes</h2>"
+        "<p><strong>Active codes:</strong></p>"
+        "<ul>"
+        "<li><strong>pbnia6p0g</strong> - 100 black cards and three EXP pods</li>"
+        "<li><strong>pbsz5dd0g</strong> - 30k overclock</li>"
+        "<li><strong>pb26ji40g</strong> - 60k cogs</li>"
+        "<li><strong>pbmw3z30g</strong> - 100 basic construct R&amp;D tickets</li>"
+        "<li><strong>pb5dj6s0g</strong> - 100 basic construct R&amp;D tickets</li>"
+        "</ul>"
+        "<p><strong>Expired codes:</strong></p>"
+        "<ul><li>C2b83fm30g</li><li>rbybk3k0g</li></ul>"
+        "</body></html>"
+    )
+    parsed = parse_pockettactics_codes(pgr_html)
+    assert [c for c, *_ in parsed] == [
+        "PBNIA6P0G",
+        "PBSZ5DD0G",
+        "PB26JI40G",
+        "PBMW3Z30G",
+        "PB5DJ6S0G",
+    ]
+
+
+async def test_ali213_rate_limiter_and_429_graceful_downgrade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(web_utils_mod, "_ALI213_MIN_INTERVAL_SEC", 0.01)
+    monkeypatch.setattr(web_utils_mod, "_ALI213_429_COOLDOWN_SEC", 0.01)
+    monkeypatch.setattr(web_utils_mod, "_ALI213_NEXT_ALLOWED_MONO", 0.0)
+
+    url = "https://so.ali213.net/s/c?keyword=test429"
+    with respx.mock() as mock:
+        mock.get(url).mock(return_value=httpx.Response(429, text="Too Many Requests"))
+        async with httpx.AsyncClient() as client:
+            res = await web_utils_mod.ali213_request_text(client, url)
+    assert res is None
+
+
+async def test_nikke_adapter_hayasa_primary_cn_and_global() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+    hayasa_payload = {
+        "version": 2.5,
+        "lastUpdate": "2026-11-17T08:08:27.000Z",
+        "cdks": [
+            {
+                "type": "group",
+                "groupName": "4周年直播",
+                "cdks": [
+                    {
+                        "code": "ToTheFrontline",
+                        "name": "奔赴前线",
+                        "reward": "珠宝×900",
+                        "servers": ["global", "tw"],
+                        "status": "可用",
+                        "created": "2026-10-24",
+                    },
+                    {
+                        "code": "EXPIREDHAYASA1",
+                        "name": "已失效",
+                        "reward": "珠宝×100",
+                        "servers": ["global"],
+                        "status": "已过期",
+                        "created": "2026-10-24",
+                    },
+                ],
+            },
+            {
+                "type": "group",
+                "groupName": "[国服]直播 CDK 组合",
+                "cdks": [
+                    {
+                        "code": "NIKKECN2026",
+                        "name": "国服最新直播",
+                        "reward": "珠宝×300",
+                        "servers": ["cn"],
+                        "status": "可用",
+                        "created": "2026-11-20",
+                    },
+                    {
+                        "code": "SLNSZB1",
+                        "name": "国服往期直播",
+                        "reward": "芯尘盒：1H×3",
+                        "servers": ["cn"],
+                        "status": "可用",
+                        "created": "2025-06-19",
+                    },
+                ],
+            },
+        ],
+    }
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(NIKKE_HAYASA_CODES_URL).mock(return_value=httpx.Response(200, json=hayasa_payload))
+        gg_route = mock.get("https://nikke.gg/cd-keys-guide/").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        pt_route = mock.get("https://www.pockettactics.com/nikke/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nikke.gg/news/").mock(
+            return_value=httpx.Response(
+                200,
+                text=(
+                    '<article><h2 class="entry-title">'
+                    '<a href="https://nikke.gg/dec-cd-keys/">CD Keys</a></h2></article>'
+                ),
+            )
+        )
+        mock.get("https://nikke.gg/dec-cd-keys/").mock(
+            return_value=httpx.Response(
+                200, text="<p>Redeem code: EXPIREDHAYASA1</p><p>Redeem code: FRESHNEWS9</p>"
+            )
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NikkeAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    # Primary hayasa yielded fresh global codes -> nikke.gg table & PT must not be called
+    assert gg_route.call_count == 0
+    assert pt_route.call_count == 0
+
+    by_key = {(c.code, c.server): c for c in codes}
+    assert ("TOTHEFRONTLINE", "global") in by_key
+    assert by_key[("TOTHEFRONTLINE", "global")].channel == "前瞻直播"
+    assert ("NIKKECN2026", "cn") in by_key
+    assert "往期" not in by_key[("NIKKECN2026", "cn")].tags
+    assert ("SLNSZB1", "cn") in by_key
+    assert "往期" in by_key[("SLNSZB1", "cn")].tags
+    # Expired global code from hayasa cross-filters news code
+    assert ("EXPIREDHAYASA1", "global") not in by_key
+    assert ("FRESHNEWS9", "global") in by_key
+
+
+async def test_endfield_adapter_prydwen_primary_and_pt_fallback() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+    prydwen_html = (
+        '<article class="code-card" data-code="AKEGACHAGAMING" data-code-group="general" '
+        'data-expires-at="2027-12-31T15:59:00Z" data-manually-expired="false" data-state="active">'
+        '<p class="code-rewards"><span class="code-reward"><span>Oroberyl ×500</span></span></p>'
+        "</article>"
+        '<table class="codes-archive"><tr data-archive-code="AKENDFIELDSUB"></tr></table>'
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://endfield.hypergryph.com/news").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://endfield.gryphline.com/en-us/news").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.prydwen.gg/arknights-endfield/codes").mock(
+            return_value=httpx.Response(200, text=prydwen_html)
+        )
+        pt_route = mock.get("https://www.pockettactics.com/arknights-endfield/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = EndfieldAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    assert pt_route.call_count == 0
+    assert [(c.code, c.server) for c in codes] == [("AKEGACHAGAMING", "global")]
+    assert codes[0].expire_at == datetime(2027, 12, 31, 23, 59, tzinfo=CN_TZ)

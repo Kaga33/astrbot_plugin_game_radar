@@ -639,3 +639,80 @@ def test_merge_manual_override_omitting_source_title_preserves_scraped_title() -
     rec = out.games["zzz"].codes[0]
     assert rec.source_title == "Prydwen Codes"
     assert rec.status == "expired"
+
+
+def test_merge_permanent_manual_codes_exempt_from_14_day_ttl() -> None:
+    t0 = datetime(2026, 11, 1, 10, 0, tzinfo=CN_TZ)
+    t_later = datetime(2026, 12, 26, 10, 0, tzinfo=CN_TZ)  # 55 days later (> 14-day TTL)
+
+    history = RadarData(
+        generated_at=t0,
+        games={
+            "wuthering_waves": GameData(
+                name="鸣潮",
+                codes=[
+                    RedeemCode(
+                        code="MINGCHAO666",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    RedeemCode(
+                        code="TAGPERMCODE",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        tags=["常驻"],
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0,
+                        updated_at=t0,
+                    ),
+                    RedeemCode(
+                        code="SCRAPEDTTL1",
+                        game_id="wuthering_waves",
+                        server="cn",
+                        expire_at=None,
+                        status="active",
+                        first_seen_at=t0 + timedelta(days=30),  # 25d ago -> expired, kept (<30d)
+                        updated_at=t0 + timedelta(days=30),
+                    ),
+                ],
+                maintenance=[],
+            )
+        },
+    )
+    manual = ManualOverride(
+        codes=[
+            ManualCode(
+                code="MINGCHAO666",
+                game_id="wuthering_waves",
+                server="cn",
+                expire_at=None,
+                status="active",
+            ),
+            ManualCode(
+                code="TAGPERMCODE",
+                game_id="wuthering_waves",
+                server="cn",
+                tags=["常驻"],
+                expire_at=None,
+            ),
+            ManualCode(
+                code="EXPIREDWITHDATE",
+                game_id="wuthering_waves",
+                server="cn",
+                expire_at=datetime(2026, 12, 13, 23, 59, 59, tzinfo=CN_TZ),
+                status="active",
+            ),
+        ]
+    )
+
+    out = merge(history=history, scraped={}, manual=manual, adapters=[_DummyWW], now=t_later)
+    by_code = {c.code: c for c in out.games["wuthering_waves"].codes}
+    assert by_code["MINGCHAO666"].status == "active"
+    assert by_code["TAGPERMCODE"].status == "active"
+    assert by_code["EXPIREDWITHDATE"].status == "expired"
+    assert by_code["SCRAPEDTTL1"].status == "expired"

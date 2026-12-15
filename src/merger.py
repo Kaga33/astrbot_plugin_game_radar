@@ -273,10 +273,17 @@ def merge(
             prev_hist = hist_codes_map.get(code_key)
 
             forced = manual_forced_status.get(code_key)
+            is_permanent_manual = (
+                code_key in manual_keys
+                and item.expire_at is None
+                and (forced == "active" or "常驻" in item.tags)
+            )
             if forced == "expired":
                 status = "expired"
             elif item.expire_at is not None:
                 status = "expired" if now >= item.expire_at else "active"
+            elif is_permanent_manual:
+                status = "active"
             elif retired_from_auth:
                 status = "expired"
             else:

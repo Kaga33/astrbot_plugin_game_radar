@@ -12,6 +12,7 @@ from ..extractors import html_to_text, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
+from ._web_utils import fetch_prydwen_codes
 from .base import BaseGameAdapter
 
 if TYPE_CHECKING:
@@ -97,6 +98,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
     miyoushe_official_uid: ClassVar[str] = ""
     miyoushe_board_slug: ClassVar[str] = ""
     hoyolab_gids: ClassVar[str] = ""
+    prydwen_codes_url: ClassVar[str] = ""
     livestream_default_title: ClassVar[str] = "前瞻特别节目"
 
     def __init__(
@@ -402,6 +404,41 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     self.game_id,
                     format_http_error(exc),
                 )
+
+        # Source 3 (Global supplement): Prydwen codes page (official HoYoLAB takes priority)
+        if self.prydwen_codes_url:
+            try:
+                parsed_pw, _pw_expired = await fetch_prydwen_codes(
+                    self.client, self.prydwen_codes_url
+                )
+                source_success += 1
+                for code, reward, channel, tags, expire_at, card_text in parsed_pw:
+                    built = await self.build_codes_from_text(
+                        title=f"Prydwen {self.display_name} Codes",
+                        text=card_text,
+                        source_url=self.prydwen_codes_url,
+                        server="global",
+                        channel=channel,
+                        tags=tags,
+                        structured_codes=[(code, reward, expire_at)],
+                    )
+                    for item in built:
+                        codes_by_key.setdefault(f"global:{item.code}", item)
+            except Exception as exc:
+                last_exc = exc
+                summary = format_http_error(exc)
+                if is_http_status(exc, 403):
+                    logger.info(
+                        "[%s] Prydwen 国际服源跳过 (HTTP 403): %s",
+                        self.game_id,
+                        summary,
+                    )
+                else:
+                    logger.warning(
+                        "[%s] Prydwen 国际服兑换码抓取失败：%s",
+                        self.game_id,
+                        summary,
+                    )
 
         if source_success == 0:
             raise RuntimeError(

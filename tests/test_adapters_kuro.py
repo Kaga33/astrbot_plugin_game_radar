@@ -82,11 +82,17 @@ async def test_pgr_adapter_parses_cdn_and_kurobbs_codes_and_maintenance() -> Non
         mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=menu))
         mock.get(PGR_ARTICLE_5682_URL).mock(return_value=httpx.Response(200, json=maint_art))
         mock.get(PGR_ARTICLE_5690_URL).mock(return_value=httpx.Response(200, json=code_art))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(500, text="fallback to list")
+        )
         mock.post("https://api.kurobbs.com/forum/list").mock(
             return_value=httpx.Response(200, json=bbs_list_resp)
         )
         mock.post("https://api.kurobbs.com/forum/getPostDetail").mock(
             return_value=httpx.Response(200, json=bbs_detail_resp)
+        )
+        mock.get("https://www.pockettactics.com/punishing-gray-raven/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
         )
 
         async with httpx.AsyncClient() as client:
@@ -176,11 +182,17 @@ async def test_pgr_adapter_falls_back_to_kurobbs_when_cdn_fails() -> None:
 
     with respx.mock() as mock:
         mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(500, text="cdn down"))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(500, text="fallback to list")
+        )
         mock.post("https://api.kurobbs.com/forum/list").mock(
             return_value=httpx.Response(200, json=bbs_list_resp)
         )
         mock.post("https://api.kurobbs.com/forum/getPostDetail").mock(
             side_effect=detail_side_effect
+        )
+        mock.get("https://www.pockettactics.com/punishing-gray-raven/codes").mock(
+            return_value=httpx.Response(500, text="pt down")
         )
 
         async with httpx.AsyncClient() as client:
@@ -204,8 +216,14 @@ async def test_pgr_adapter_tolerates_kurobbs_failure_when_cdn_succeeds() -> None
         mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=menu))
         mock.get(PGR_ARTICLE_5682_URL).mock(return_value=httpx.Response(200, json=maint_art))
         mock.get(PGR_ARTICLE_5690_URL).mock(return_value=httpx.Response(200, json=code_art))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(500, text="kurobbs down")
+        )
         mock.post("https://api.kurobbs.com/forum/list").mock(
             return_value=httpx.Response(500, text="kurobbs down")
+        )
+        mock.get("https://www.pockettactics.com/punishing-gray-raven/codes").mock(
+            return_value=httpx.Response(500, text="pt down")
         )
 
         async with httpx.AsyncClient() as client:
@@ -221,7 +239,13 @@ async def test_pgr_adapter_all_fail_raises_runtime_error_and_caches_menu() -> No
     now = datetime(2026, 11, 22, 20, 0, tzinfo=CN_TZ)
     with respx.mock() as mock:
         mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(500))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(500)
+        )
         mock.post("https://api.kurobbs.com/forum/list").mock(return_value=httpx.Response(500))
+        mock.get("https://www.pockettactics.com/punishing-gray-raven/codes").mock(
+            return_value=httpx.Response(500)
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = PGRAdapter(client=client, llm=None, now=now)
@@ -235,8 +259,14 @@ async def test_pgr_adapter_all_fail_raises_runtime_error_and_caches_menu() -> No
         menu_route = mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=menu))
         mock.get(PGR_ARTICLE_5682_URL).mock(return_value=httpx.Response(500))
         mock.get(PGR_ARTICLE_5690_URL).mock(return_value=httpx.Response(500))
+        mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"list": []}})
+        )
         mock.post("https://api.kurobbs.com/forum/list").mock(
             return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+        mock.get("https://www.pockettactics.com/punishing-gray-raven/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
         )
 
         async with httpx.AsyncClient() as client:
@@ -247,3 +277,73 @@ async def test_pgr_adapter_all_fail_raises_runtime_error_and_caches_menu() -> No
     assert menu_route.call_count == 1
     assert codes == []
     assert maint == []
+
+
+async def test_pgr_find_event_list_primary_and_pockettactics_global_codes() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
+    event_list_resp = {
+        "code": 200,
+        "data": {
+            "list": [
+                {
+                    "postId": "1582042071",
+                    "postTitle": "七周年特别节目直播兑换码福利",
+                    "publishTime": int(now.timestamp() * 1000),
+                }
+            ]
+        },
+    }
+    detail_resp = {
+        "code": 200,
+        "data": {
+            "postDetail": {
+                "postId": "1582042071",
+                "postTitle": "七周年特别节目直播兑换码福利",
+                "postContent": [
+                    {"contentType": 1, "content": "兑换码：PGR7EVENT1：黑卡×250"},
+                    {"contentType": 1, "content": "有效期至2026年12月31日 23:59"},
+                ],
+            }
+        },
+    }
+    pgr_pt_html = (
+        "<html><body>"
+        "<p>We update this Punishing Gray Raven code list with all active and expired codes.</p>"
+        "<h2>Here are the latest Punishing Gray Raven codes</h2>"
+        "<p><strong>Active codes:</strong></p>"
+        "<ul>"
+        "<li><strong>pbnia6p0g</strong> - 100 black cards</li>"
+        "<li><strong>pbsz5dd0g</strong> - 30k overclock</li>"
+        "</ul>"
+        "<p><strong>Expired codes:</strong></p>"
+        "<ul><li>C2b83fm30g</li></ul>"
+        "</body></html>"
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(PGR_MENU_URL).mock(return_value=httpx.Response(200, json=[]))
+        ev_route = mock.post("https://api.kurobbs.com/forum/companyEvent/findEventList").mock(
+            return_value=httpx.Response(200, json=event_list_resp)
+        )
+        list_route = mock.post("https://api.kurobbs.com/forum/list").mock(
+            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
+        )
+        mock.post("https://api.kurobbs.com/forum/getPostDetail").mock(
+            return_value=httpx.Response(200, json=detail_resp)
+        )
+        mock.get("https://www.pockettactics.com/punishing-gray-raven/codes").mock(
+            return_value=httpx.Response(200, text=pgr_pt_html)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = PGRAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    assert ev_route.call_count == 1
+    # findEventList returned official posts -> legacy forum/list must not be called
+    assert list_route.call_count == 0
+    by_key = {(c.code, c.server): c for c in codes}
+    assert ("PGR7EVENT1", "cn") in by_key
+    assert ("PBNIA6P0G", "global") in by_key
+    assert ("PBSZ5DD0G", "global") in by_key
+    assert ("C2B83FM30G", "global") not in by_key

@@ -248,3 +248,25 @@ def test_extract_codes_bare_code_anchor_rejects_pascalcase_errors_keeps_rvromanc
     assert extract_codes("Code: CustomError") == []
     assert extract_codes("Error Code: BadGateway") == []
     assert extract_codes("Status Code: NotFound") == []
+
+
+def test_extract_expire_at_with_parenthetical_timezone_and_trad_maint() -> None:
+    ref = datetime(2026, 12, 12, 20, 0, tzinfo=CN_TZ)
+    hsr_text = "本次前瞻兑换码将于2026年12月14日00:00:00（UTC+8）失效，请开拓者及时兑换。"
+    assert extract_expire_at(hsr_text, ref) == datetime(2026, 12, 14, 0, 0, 0, tzinfo=CN_TZ)
+
+    jst_text = "有效期至2026年12月14日 00:00 (UTC+9)"
+    assert extract_expire_at(jst_text, ref) == datetime(2026, 12, 13, 23, 0, 0, tzinfo=CN_TZ)
+
+    trad_title = "《鳴潮》3.8版本更新維護預告"
+    trad_body = (
+        "【維護時間&補償說明】\n"
+        "✦更新維護時間:2026年11月12日04:00 ~ 2026年11月12日11:00(UTC+8)\n"
+        "✦更新維護補償:星聲*300、結晶溶劑*2\n"
+        "✦補償領取條件:2026年11月12日04:00(UTC+8)前創建角色\n"
+    )
+    assert is_maintenance_title(trad_title)
+    s, e = extract_time_range(trad_body, datetime(2026, 11, 7, 16, 0, tzinfo=CN_TZ))
+    assert s == datetime(2026, 11, 12, 4, 0, tzinfo=CN_TZ)
+    assert e == datetime(2026, 11, 12, 11, 0, tzinfo=CN_TZ)
+    assert extract_compensation(trad_body) == "星聲*300、結晶溶劑*2"

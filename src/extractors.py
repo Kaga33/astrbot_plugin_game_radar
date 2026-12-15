@@ -3,7 +3,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from .config import CN_TZ
 
@@ -55,18 +55,20 @@ _RANGE_RE = re.compile(
     rf"(?P<start>{_DT_EXPR})\s*(?:~|～|-|—|–|至|到)\s*(?P<end>{_END_EXPR})"
 )
 _MAINT_CONTEXT_RE = re.compile(
-    r"(?:维护时间|更新时间|停服时间|维护时段|停服维护|更新开始时间|维护开始时间)"
+    r"(?:更新维护时间|维护时间|更新时间|停服时间|维护时段|停服维护|更新开始时间|维护开始时间|"
+    r"更新維護時間|維護時間|更新時間|停服時間|維護時段|停服維護|更新開始時間|維護開始時間)"
 )
 
 _DURATION_RE = re.compile(
-    r"预计(?:维护|停服|更新)?(?:时间|时长)?(?:约|为|需要)?\s*(\d+(?:\.\d+)?)\s*个?小时"
+    r"(?:预计|預計)(?:维护|維護|停服|更新)?(?:时间|時間|时长|時長)?(?:约|約|为|為|需要)?\s*(\d+(?:\.\d+)?)\s*(?:个|個)?(?:小时|小時)"
 )
 _VERSION_RE = re.compile(r"(?:(?<!\d)(\d+\.\d+)\s*版本|版本\s*(\d+\.\d+)(?!\d))")
 _COMPENSATION_RE = re.compile(
-    r"(?:停服|更新)?(?:维护)?补偿(?:内容|说明)?\s*[：:]\s*([^\n]+(?:\n(?![\n【■◆●✦])[^\n]+){0,3})"
+    r"(?:停服|更新)?(?:维护|維護)?(?:补偿|補償)(?:内容|內容|说明|說明)?\s*[：:]\s*([^\n]+(?:\n(?![\n【■◆●✦])[^\n]+){0,3})"
 )
 _COMPENSATION_STOP_RE = re.compile(
-    r"(?:补偿对象|领取时间|领取方式|领取条件|发放时间|发放范围|※)"
+    r"(?:补偿对象|领取时间|领取方式|领取条件|发放时间|发放范围|"
+    r"補償對象|領取時間|領取方式|領取條件|發放時間|發放範圍|※)"
 )
 
 # Redeem code extraction
@@ -210,6 +212,11 @@ _EXPIRE_NON_CODE_RE = re.compile(
 )
 
 # Expiry extraction patterns
+_OPT_TZ_PAREN = r"(?:\s*[（(]\s*(?P<tz>[^）)\n]{1,20})\s*[）)])?"
+_TZ_OFFSET_RE = re.compile(
+    r"(?:UTC|GMT)\s*(?P<sign>[+-])\s*(?P<hours>\d{1,2})(?::(?P<minutes>\d{2}))?",
+    re.IGNORECASE,
+)
 _DATE_OR_DT_EXPR = (
     r"(?:20\d{2}\s*(?:年|[/-])\s*\d{1,2}\s*(?:月|[/-])\s*\d{1,2}\s*日?|\d{1,2}\s*月\s*\d{1,2}\s*日)"
     + _WEEKDAY_OPT
@@ -217,16 +224,16 @@ _DATE_OR_DT_EXPR = (
 )
 _EXPIRE_PATTERNS = [
     re.compile(
-        rf"有效期(?:至|到|截止|截至)?\s*[：:]?\s*(?:即日起)?\s*(?:至|到|~|～|-|—)?\s*({_DATE_OR_DT_EXPR})"
+        rf"有效期(?:至|到|截止|截至)?\s*[：:]?\s*(?:即日起)?\s*(?:至|到|~|～|-|—)?\s*({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}"
     ),
     re.compile(
-        rf"(?:截止|截至|过期|失效)(?:时间|日期)?\s*[：:]?\s*({_DATE_OR_DT_EXPR})"
+        rf"(?:截止|截至|过期|失效)(?:时间|日期)?\s*[：:]?\s*({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}"
     ),
     re.compile(
-        rf"({_DATE_OR_DT_EXPR})\s*(?:(?:前|之前)\s*(?:兑换|领取|使用|失效|过期|截止)|(?:失效|过期|截止))"
+        rf"({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}\s*(?:(?:前|之前)\s*(?:兑换|领取|使用|失效|过期|截止)|(?:失效|过期|截止))"
     ),
     re.compile(
-        rf"兑换(?:有效)?期[限间]?\s*[：:]?[^\n]{{0,25}}?(?:至|到|~|～|-|—)\s*({_DATE_OR_DT_EXPR})"
+        rf"兑换(?:有效)?期[限间]?\s*[：:]?[^\n]{{0,25}}?(?:至|到|~|～|-|—)\s*({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}"
     ),
 ]
 
@@ -427,7 +434,7 @@ def extract_compensation(text: str) -> str:
         return _truncate_compensation(m.group(1))
     for line in normalized.splitlines():
         stripped = line.strip()
-        if "补偿" in stripped and len(stripped) > 4:
+        if ("补偿" in stripped or "補償" in stripped) and len(stripped) > 4:
             if _COMPENSATION_STOP_RE.match(stripped):
                 continue
             return _truncate_compensation(stripped)
@@ -599,6 +606,24 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
     return results
 
 
+def _parse_paren_tz(tz_raw: str | None) -> timezone | None:
+    if not tz_raw:
+        return None
+    cleaned = tz_raw.strip().upper()
+    if m := _TZ_OFFSET_RE.search(cleaned):
+        sign = 1 if m.group("sign") == "+" else -1
+        hours = int(m.group("hours"))
+        minutes = int(m.group("minutes") or 0)
+        return timezone(sign * timedelta(hours=hours, minutes=minutes))
+    if cleaned in {"UTC", "GMT"}:
+        return UTC
+    if cleaned in {"JST", "KST"}:
+        return timezone(timedelta(hours=9))
+    if "北京" in cleaned or "东八" in cleaned or "CST" in cleaned:
+        return CN_TZ
+    return None
+
+
 def extract_expire_at(text: str, ref: datetime) -> datetime | None:
     """Extract code expiration datetime from announcement text, or None if not stated."""
     normalized = unicodedata.normalize("NFKC", text)
@@ -606,6 +631,9 @@ def extract_expire_at(text: str, ref: datetime) -> datetime | None:
         if m := pattern.search(normalized):
             dt = parse_cn_datetime(m.group(1), ref, default_end_of_day=True)
             if dt is not None:
+                explicit_tz = _parse_paren_tz(m.group("tz"))
+                if explicit_tz is not None and explicit_tz != CN_TZ:
+                    dt = dt.replace(tzinfo=explicit_tz).astimezone(CN_TZ)
                 return dt
     return None
 
@@ -678,7 +706,9 @@ def extract_code_expire_at(
 
 def is_maintenance_title(title: str) -> bool:
     t = unicodedata.normalize("NFKC", title)
-    return "维护" in t and any(kw in t for kw in ("更新", "版本", "停服", "预告", "说明"))
+    return ("维护" in t or "維護" in t) and any(
+        kw in t for kw in ("更新", "版本", "停服", "预告", "預告", "说明", "說明")
+    )
 
 
 def is_code_related(text: str) -> bool:

@@ -186,15 +186,18 @@ class BaseGameAdapter(ABC):
                         if expire_at is not None:
                             break
                 # 3b: fallback to related posts with explicit redeem-code/livestream context
+                # Guard against stale historical dates (e.g. typo years from unrelated posts)
                 if expire_at is None:
+                    stale_cutoff = self.now - timedelta(days=60)
                     for extra in extra_expiry_texts:
-                        expire_at = extract_code_expire_at(
+                        cand = extract_code_expire_at(
                             extra,
                             self.now,
                             code=None,
                             require_code_context=True,
                         )
-                        if expire_at is not None:
+                        if cand is not None and cand >= stale_cutoff:
+                            expire_at = cand
                             break
 
             final_reward = reward

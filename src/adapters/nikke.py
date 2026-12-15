@@ -4,15 +4,15 @@ import asyncio
 import html
 import re
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from ..config import CN_TZ
 from ..extractors import extract_codes
-from ..http_client import format_http_error, is_http_status
+from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
-from ..models import MaintenanceInfo, RedeemCode
+from ..models import MaintenanceInfo, RedeemCode, ServerRegion
 from ._web_utils import (
     extract_en_compensation,
     infer_channel,
@@ -29,9 +29,16 @@ from .base import BaseGameAdapter, compute_maintenance_status
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
 
+NIKKE_HAYASA_CODES_URL = "https://nikke.hayasa.link/cdk-list.json"
+NIKKE_HAYASA_WEB_URL = "https://nikke.hayasa.link/#/announcement"
 NIKKE_GG_CODES_URL = "https://nikke.gg/cd-keys-guide/"
 NIKKE_GG_NEWS_URL = "https://nikke.gg/news/"
 POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/nikke/codes"
+
+_HAYASA_EXPIRED_STATUSES = frozenset(
+    {"已过期", "已失效", "失效", "expired", "invalid", "inactive", "dead"}
+)
+_HAYASA_ACTIVE_STATUSES = frozenset({"可用", "有效", "正常", "active", "available", "valid"})
 
 _UTC9 = timezone(timedelta(hours=9))
 
@@ -121,7 +128,12 @@ class NikkeAdapter(BaseGameAdapter):
     aliases = ("妮姬", "nikke", "胜利女神")
     supported_servers = ("cn", "global")
     icon_filename = "nikke.png"
-    authoritative_code_sources = (NIKKE_GG_CODES_URL, POCKETTACTICS_CODES_URL)
+    authoritative_code_sources = (
+        NIKKE_HAYASA_WEB_URL,
+        NIKKE_HAYASA_CODES_URL,
+        NIKKE_GG_CODES_URL,
+        POCKETTACTICS_CODES_URL,
+    )
 
     def __init__(
         self,
@@ -167,6 +179,100 @@ class NikkeAdapter(BaseGameAdapter):
         articles = [art for art in loaded if art is not None]
         self._news_cache = articles
         return articles
+
+    async def _fetch_hayasa_codes(
+        self,
+    ) -> tuple[list[RedeemCode], set[tuple[str, ServerRegion]]]:
+        """Fetch dual-server (CN + Global) structured CDK list from nikke.hayasa.link."""
+        payload = await request_json(self.client, "GET", NIKKE_HAYASA_CODES_URL)
+        if not isinstance(payload, dict):
+            return [], set()
+        raw_entries = payload.get("cdks")
+        if not isinstance(raw_entries, list):
+            return [], set()
+
+        flat_items: list[tuple[str, dict[str, Any]]] = []
+        for entry in raw_entries:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("type") == "group" and isinstance(entry.get("cdks"), list):
+                gname = str(entry.get("groupName") or "").strip()
+                for sub in entry["cdks"]:
+                    if isinstance(sub, dict):
+                        flat_items.append((gname, sub))
+            else:
+                flat_items.append(("", entry))
+
+        results: list[RedeemCode] = []
+        expired_by_server: set[tuple[str, ServerRegion]] = set()
+        seen: set[tuple[str, ServerRegion]] = set()
+
+        for group_name, item in flat_items:
+            raw_code = str(item.get("code") or "").strip()
+            if not is_valid_promo_code(raw_code):
+                continue
+            code = raw_code.upper()
+
+            raw_servers = item.get("servers")
+            mapped_servers: list[ServerRegion] = []
+            if isinstance(raw_servers, list):
+                for raw_srv in raw_servers:
+                    s_low = str(raw_srv or "").strip().lower()
+                    if s_low == "cn":
+                        if "cn" not in mapped_servers:
+                            mapped_servers.append("cn")
+                    elif s_low:
+                        if "global" not in mapped_servers:
+                            mapped_servers.append("global")
+            if not mapped_servers:
+                mapped_servers = ["global"]
+
+            status_raw = str(item.get("status") or "").strip().lower()
+            if status_raw in _HAYASA_EXPIRED_STATUSES or any(
+                bad in status_raw for bad in ("过期", "失效", "expired", "invalid")
+            ):
+                for srv in mapped_servers:
+                    expired_by_server.add((code, srv))
+                continue
+            if status_raw and status_raw not in _HAYASA_ACTIVE_STATUSES:
+                continue
+
+            name = str(item.get("name") or "").strip()
+            note = str(item.get("note") or "").strip()
+            reward = str(item.get("reward") or "").strip()
+            created = str(item.get("created") or "").strip()
+            context = f"{group_name} {name} {note}".strip()
+            if is_single_use_code_line(context):
+                continue
+
+            channel = infer_channel(context, default="")
+            tags = ["限额"] if _LIMITED_RE.search(context) else []
+            if "常驻" in context or any(p in context.lower() for p in _PERMANENT_STATUS_WORDS):
+                tags.append("常驻")
+            else:
+                created_dt = _parse_release_date(created)
+                if created_dt is not None and (self.now - created_dt).days > 180:
+                    tags.append("往期")
+
+            label = group_name or name
+            source_title = f"NIKKE CDK Tools · {label}" if label else "NIKKE CDK Tools"
+            for srv in mapped_servers:
+                key = (code, srv)
+                if key in seen:
+                    continue
+                seen.add(key)
+                built = await self.build_codes_from_text(
+                    title=source_title,
+                    text=context,
+                    source_url=NIKKE_HAYASA_WEB_URL,
+                    server=srv,
+                    channel=channel,
+                    tags=tags,
+                    structured_codes=[(code, reward, None)],
+                )
+                results.extend(built)
+
+        return results, expired_by_server
 
     async def _fetch_nikke_gg_codes(self) -> tuple[list[RedeemCode], set[str]]:
         page_html = await request_text(self.client, "GET", NIKKE_GG_CODES_URL)
@@ -285,26 +391,49 @@ class NikkeAdapter(BaseGameAdapter):
 
     async def fetch_codes(self) -> list[RedeemCode]:
         all_codes: list[RedeemCode] = []
-        expired_codes: set[str] = set()
+        expired_global: set[str] = set()
         succeeded = 0
-        gg_succeeded = False
+        hayasa_has_fresh_global = False
+        gg_has_fresh_global = False
         last_exc: Exception | None = None
 
+        # 1. Primary authoritative source: nikke.hayasa.link/cdk-list.json (CN + Global)
         try:
-            gg_codes, expired_codes = await self._fetch_nikke_gg_codes()
-            all_codes = _merge_codes(all_codes, gg_codes)
+            hayasa_codes, hayasa_expired = await self._fetch_hayasa_codes()
+            expired_global.update(code for code, srv in hayasa_expired if srv == "global")
+            all_codes = _merge_codes(all_codes, hayasa_codes)
             succeeded += 1
-            gg_succeeded = True
+            hayasa_has_fresh_global = any(
+                c.server == "global" and "往期" not in c.tags for c in hayasa_codes
+            )
         except Exception as exc:
             last_exc = exc
             logger.warning(
                 "NIKKE code source %s failed: %s",
-                self._fetch_nikke_gg_codes.__name__,
+                self._fetch_hayasa_codes.__name__,
                 format_http_error(exc),
             )
 
+        # 2. Secondary global source: nikke.gg (fallback if hayasa failed or lacks fresh global)
+        if not hayasa_has_fresh_global:
+            try:
+                gg_codes, gg_expired = await self._fetch_nikke_gg_codes()
+                expired_global.update(gg_expired)
+                filtered_gg = [c for c in gg_codes if c.code not in expired_global]
+                all_codes = _merge_codes(all_codes, filtered_gg)
+                succeeded += 1
+                gg_has_fresh_global = any("往期" not in c.tags for c in filtered_gg)
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "NIKKE code source %s failed: %s",
+                    self._fetch_nikke_gg_codes.__name__,
+                    format_http_error(exc),
+                )
+
+        # 3. Supplementary global news codes (filtered against known expired codes)
         try:
-            news_codes = [c for c in await self._fetch_news_codes() if c.code not in expired_codes]
+            news_codes = [c for c in await self._fetch_news_codes() if c.code not in expired_global]
             all_codes = _merge_codes(all_codes, news_codes)
             succeeded += 1
         except Exception as exc:
@@ -315,12 +444,13 @@ class NikkeAdapter(BaseGameAdapter):
                 format_http_error(exc),
             )
 
-        if not gg_succeeded or not all_codes:
+        # 4. Tertiary global fallback: PocketTactics (when primary/secondary lack fresh global)
+        if not hayasa_has_fresh_global and not gg_has_fresh_global:
             try:
                 pt_codes = [
                     c
                     for c in await self._fetch_pockettactics_codes()
-                    if c.code not in expired_codes
+                    if c.code not in expired_global
                 ]
                 all_codes = _merge_codes(all_codes, pt_codes)
                 succeeded += 1
