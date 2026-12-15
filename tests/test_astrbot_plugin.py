@@ -1108,3 +1108,46 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
     assert any(isinstance(seg, Image) for seg in priv_chains[0].chain)
     assert any(isinstance(seg, Image) for seg in priv_chains[1].chain)
     assert "".join(priv_chains[2].parts) == "TOPCODE9\nLOWCODE1"
+
+
+def test_astrbot_plugin_llm_vision_model_config_wiring(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install_astrbot_stubs(monkeypatch, tmp_path / "plugin_data_vision")
+    plugin_mod = _load_plugin_as_package(monkeypatch)
+
+    from astrbot.api import AstrBotConfig
+    from astrbot.api.star import Context
+
+    plugin_text = plugin_mod.GameRadarPlugin(
+        Context(),
+        AstrBotConfig(
+            {
+                "fetch_mode": "remote",
+                "enable_llm_fallback": True,
+                "llm_api_key": "k",
+                "llm_base_url": "https://llm.local/v1",
+                "llm_model": "gpt-4o-mini",
+            }
+        ),
+    )
+    assert plugin_text.service.llm_parser is not None
+    assert plugin_text.service.llm_parser.has_text_model is True
+    assert plugin_text.service.llm_parser.has_vision_model is False
+
+    plugin_vision = plugin_mod.GameRadarPlugin(
+        Context(),
+        AstrBotConfig(
+            {
+                "fetch_mode": "remote",
+                "enable_llm_fallback": True,
+                "llm_api_key": "k",
+                "llm_base_url": "https://llm.local/v1",
+                "llm_model": "gpt-4o-mini",
+                "llm_vision_model": "qwen-vl-max",
+            }
+        ),
+    )
+    assert plugin_vision.service.llm_parser is not None
+    assert plugin_vision.service.llm_parser.has_vision_model is True
+    assert plugin_vision.service.llm_parser.vision_model == "qwen-vl-max"

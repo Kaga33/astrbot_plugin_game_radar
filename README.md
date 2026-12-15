@@ -131,7 +131,8 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 | `enable_llm_fallback` | `false` | 直连抓取时是否使用 OpenAI 兼容模型补全非标准公告（关闭时严格使用纯正则模式） |
 | `llm_api_key` | `""` | 可选：大模型 API Key（仅 `enable_llm_fallback` 为 `true` 时生效） |
 | `llm_base_url` | `https://api.openai.com/v1` | 可选：OpenAI 兼容接口 Base URL |
-| `llm_model` | `gpt-4o-mini` | 可选：模型名称 |
+| `llm_model` | `gpt-4o-mini` | 可选：文本模型名称 |
+| `llm_vision_model` | `""` | 可选：多模态视觉模型名称（留空则不触发官网长图识别，绝不复用纯文本 `llm_model` 发图） |
 
 ---
 
@@ -231,11 +232,12 @@ uv run pytest -q
 
 默认情况下使用**纯正则 + 结构化接口**解析，零外部 API 依赖即可正常运行。
 
-如果你希望在遇到自然语言维护公告或非标准兑换码文案时由大模型辅助补全缺失字段，可复制 `.env.example` 为 `.env`（本地）或在 GitHub Actions Secrets 中配置以下 3 个变量（任一未配置则自动降级为纯正则模式）：
+如果你希望在遇到自然语言维护公告或非标准兑换码文案时由大模型辅助补全缺失字段，可复制 `.env.example` 为 `.env`（本地）或在 GitHub Actions Secrets 中配置以下变量（未配置则自动降级为纯正则模式）：
 
 - `LLM_API_KEY`
 - `LLM_BASE_URL`（如 `https://api.openai.com/v1` 或任意 OpenAI 兼容接口地址）
-- `LLM_MODEL`（如 `gpt-4o-mini`）
+- `LLM_MODEL`（如 `gpt-4o-mini`，用于纯文本公告补全）
+- `LLM_VISION_MODEL`（可选，如 `gpt-4o-mini` / `qwen-vl-max`；仅显式配置非空时才对官方长图兑换码发起多模态识别，未配置时 0 报错、0 延迟并自动降级为纯文本备源）
 
 ---
 

@@ -483,3 +483,159 @@ def test_merge_retires_missing_authoritative_codes_and_preserves_idempotency() -
         now=t1 + timedelta(days=35),
     )
     assert "PTOLD01" not in {c.code for c in out3.games["nikke"].codes}
+
+
+def test_merge_manual_override_expires_scraped_nte_16_codes_and_dual_server_compat(
+    tmp_path: Path,
+) -> None:
+    from src.code_ranking import filter_and_sort_codes
+    from src.config import MANUAL_PATH
+    from src.merger import load_manual
+    from src.service import SubscriptionStore
+
+    class _DummyNTE(BaseGameAdapter):
+        game_id = "nte"
+        display_name = "异环"
+        authoritative_code_sources = ("https://www.prydwen.gg/neverness-to-everness/codes",)
+
+        async def fetch_codes(self) -> list[RedeemCode]:
+            return []
+
+        async def fetch_maintenance(self) -> list[MaintenanceInfo]:
+            return []
+
+    now = datetime(2026, 12, 15, 9, 0, tzinfo=CN_TZ)
+    manual = load_manual(MANUAL_PATH)
+
+    scraped = {
+        "nte": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="CRAZYPUKALAND",
+                    game_id="nte",
+                    server="global",
+                    rewards=(
+                        "Annulith ×100, Rising Hunter Guide ×5, "
+                        "Light Dye ×5, Beetle Coin ×4,000"
+                    ),
+                    source_title="Prydwen NTE Codes",
+                    source_url="https://www.prydwen.gg/neverness-to-everness/codes",
+                    expire_at=None,
+                    status="active",
+                    first_seen_at=datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ),
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="RVROMANCE",
+                    game_id="nte",
+                    server="global",
+                    rewards=(
+                        "Annulith ×100, Senior Hunter Guide ×5, "
+                        "Colorless Dye ×5, Beetle Coin ×6,000"
+                    ),
+                    source_title="Prydwen NTE Codes",
+                    source_url="https://www.prydwen.gg/neverness-to-everness/codes",
+                    expire_at=None,
+                    status="active",
+                    first_seen_at=datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ),
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="FINALE1223",
+                    game_id="nte",
+                    server="global",
+                    rewards=(
+                        "Annulith ×100, Elite Hunter Guide ×2, "
+                        "Chaotic Dye ×2, Beetle Coin ×12,000"
+                    ),
+                    source_title="Prydwen NTE Codes",
+                    source_url="https://www.prydwen.gg/neverness-to-everness/codes",
+                    expire_at=None,
+                    status="active",
+                    first_seen_at=datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ),
+                    updated_at=now,
+                ),
+                RedeemCode(
+                    code="COMEBACK",
+                    game_id="nte",
+                    server="global",
+                    rewards="Fabricated Dice ×1",
+                    source_title="Prydwen NTE Codes",
+                    source_url="https://www.prydwen.gg/neverness-to-everness/codes",
+                    expire_at=None,
+                    status="active",
+                    first_seen_at=datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ),
+                    updated_at=now,
+                ),
+            ],
+            maintenance=[],
+        )
+    }
+
+    out = merge(history=None, scraped=scraped, manual=manual, adapters=[_DummyNTE], now=now)
+    by_key = {(c.code, c.server): c for c in out.games["nte"].codes}
+
+    # Global 1.6 codes get exact manual expiry and immediately turn expired
+    for gl_code in ("CRAZYPUKALAND", "RVROMANCE", "FINALE1223"):
+        rec = by_key[(gl_code, "global")]
+        assert rec.expire_at == datetime(2026, 12, 14, 15, 59, 0, tzinfo=CN_TZ)
+        assert rec.status == "expired"
+
+    # CN 1.6 codes preserve official Chinese rewards, URL, and expiry -> expired
+    for cn_code in ("CRAZYPUKALAND", "RVROMANCE", "FINALE1217"):
+        rec = by_key[(cn_code, "cn")]
+        assert rec.expire_at == datetime(2026, 12, 13, 23, 59, 59, tzinfo=CN_TZ)
+        assert rec.source_url == "https://yh.wanmei.com/news/gamebroad/20261209/265463.html"
+        assert "环石×100" in rec.rewards
+        assert rec.status == "expired"
+    assert ("FINALE1223", "cn") not in by_key
+    assert ("FINALE1217", "global") not in by_key
+
+    # Active global codes remain unaffected
+    assert by_key[("COMEBACK", "global")].status == "active"
+
+    # Query ranking & subscription push filter out all expired 1.6 codes cleanly
+    active_all = filter_and_sort_codes(out.games["nte"].codes)
+    assert [(c.code, c.server) for c in active_all] == [("COMEBACK", "global")]
+
+    store = SubscriptionStore(tmp_path)
+    store.subscribe("qq:group:1", "nte")
+    # First run establishes baseline; second run with unchanged expired codes pushes nothing
+    assert store.compute_push_notifications(out) == {}
+    assert store.compute_push_notifications(out) == {}
+
+
+def test_merge_manual_override_omitting_source_title_preserves_scraped_title() -> None:
+    now = datetime(2026, 12, 15, 9, 0, tzinfo=CN_TZ)
+    scraped = {
+        "zzz": ScrapeResult(
+            codes=[
+                RedeemCode(
+                    code="KEEPME99",
+                    game_id="zzz",
+                    server="global",
+                    source_title="Prydwen Codes",
+                    source_url="https://example.com/codes",
+                    expire_at=None,
+                    status="active",
+                    first_seen_at=now - timedelta(days=2),
+                    updated_at=now,
+                )
+            ],
+            maintenance=[],
+        )
+    }
+    manual = ManualOverride(
+        codes=[
+            ManualCode(
+                code="KEEPME99",
+                game_id="zzz",
+                server="global",
+                expire_at=datetime(2026, 12, 14, 15, 59, tzinfo=CN_TZ),
+            )
+        ]
+    )
+    out = merge(history=None, scraped=scraped, manual=manual, adapters=[_DummyZZZ], now=now)
+    rec = out.games["zzz"].codes[0]
+    assert rec.source_title == "Prydwen Codes"
+    assert rec.status == "expired"

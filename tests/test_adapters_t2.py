@@ -710,6 +710,9 @@ async def test_nte_adapter_fallbacks_and_html_listing(
         mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
             return_value=httpx.Response(500, text="down")
         )
+        mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = NTEAdapter(client=client, llm=None, now=now)
@@ -752,6 +755,9 @@ async def test_nte_adapter_fallbacks_and_html_listing(
         mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
             return_value=httpx.Response(200, text="<html></html>")
         )
+        mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = NTEAdapter(client=client, llm=None, now=now)
@@ -790,6 +796,9 @@ async def test_nte_adapter_all_sources_fail() -> None:
         mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
             return_value=httpx.Response(500, text="down")
         )
+        mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(500, text="down")
+        )
 
         async with httpx.AsyncClient() as client:
             adapter = NTEAdapter(client=client, llm=None, now=now)
@@ -797,3 +806,418 @@ async def test_nte_adapter_all_sources_fail() -> None:
                 await adapter.fetch_codes()
             with pytest.raises(RuntimeError):
                 await adapter.fetch_maintenance()
+
+
+def test_nte_html_list_filters_index_and_root_links() -> None:
+    page_html = (
+        '<div class="listNews">'
+        '<a href="https://yh.wanmei.com/index.html">官网首页</a>'
+        '<a href="/"><div class="listItem"><h2 class="title">首页入口</h2></div></a>'
+        '<a href="/news/gamebroad/index.html">'
+        '<div class="listItem"><h2 class="title">公告列表首页</h2></div></a>'
+        '<a href="/news/gamebroad/20261209/265463.html">'
+        '<div class="listItem">'
+        '<h2 class="title">《异环》1.6版本前瞻特别节目 | 情报回顾</h2></div></a>'
+        '</div><div class="abs auto listPage"></div>'
+    )
+    items = nte_mod._parse_list_html(page_html)
+    assert len(items) == 1
+    assert items[0][0] == "《异环》1.6版本前瞻特别节目 | 情报回顾"
+    assert items[0][1] == "/news/gamebroad/20261209/265463.html"
+    assert items[0][2] == datetime(2026, 12, 9, 0, 0, tzinfo=CN_TZ)
+
+
+async def test_nte_official_cn_vision_long_image_extraction() -> None:
+    import json
+
+    from src.llm_parser import LLMParser
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ)
+    cn_js = (
+        'var newsdataObj = {"pc": {"news": ['
+        '{"title":"《异环》1.6版本前瞻特别节目 | 情报回顾",'
+        '"url":"/news/gamebroad/20261209/265463.html","time":"2026-12-09"},'
+        '{"title":"《异环》1.3版本前瞻特别节目 | 情报回顾",'
+        '"url":"/news/gamenews/20260808/263494.html","time":"2026-08-08"}'
+        '], "gamebroad": [], "gamenews": [], "gameevent": []}};'
+    )
+    recap_16_html = (
+        '<html><body><div class="articleContent">'
+        "<p>1.6版本前瞻特别节目现已结束，感谢各位鉴定师的收看！</p>"
+        '<img src="https://yh.wanmei.com/resources/png/logo.png" width="800"/>'
+        '<img src="https://yh.wanmei.com/resources/png/qrcode.png" width="800"/>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261209/small_icon.jpg" width="64"/>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261209/p1.jpg" width="800"/>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261209/p2.jpg" width="800"/>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261209/p3.jpg" width="800"/>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261209/p4.jpg" width="800"/>'
+        '<img src="https://yh.wanmei.com/resources/jpg/20261209/p5.jpg" width="800"/>'
+        '</div><div class="rel articleBottom"></div></body></html>'
+    )
+    old_recap_html = (
+        '<html><body><div class="articleContent">'
+        '<img src="https://yh.wanmei.com/resources/jpg/20260808/old.jpg" width="800"/>'
+        '</div><div class="rel articleBottom"></div></body></html>'
+    )
+
+    llm = LLMParser(
+        api_key="test-key",
+        base_url="https://llm.local/v1",
+        model="text-model",
+        vision_model="vision-model",
+    )
+    fetched_imgs: list[str] = []
+
+    def img_handler(request: httpx.Request) -> httpx.Response:
+        fetched_imgs.append(str(request.url))
+        return httpx.Response(
+            200, content=b"\xff\xd8\xffdata", headers={"content-type": "image/jpeg"}
+        )
+
+    vlm_resp = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "codes": [
+                                {
+                                    "code": "CRAZYPUKALAND",
+                                    "rewards": "环石×100、新锐猎人攻略×5、浅色染剂×5、甲硬币×4000",
+                                    "expire_at": "12/13 23:59",
+                                },
+                                {
+                                    "code": "RVRomance",
+                                    "rewards": "环石×100、资深猎人攻略×5、无彩染剂×5、甲硬币×6000",
+                                    "expire_at": "12/13 23:59",
+                                },
+                                {
+                                    "code": "FINALE1217",
+                                    "rewards": "环石×100、特级猎人攻略×2、混沌染剂×2、甲硬币×12000",
+                                    "expire_at": "12/13 23:59",
+                                },
+                            ]
+                        }
+                    )
+                }
+            }
+        ]
+    }
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text=cn_js)
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261209/265463.html").mock(
+            return_value=httpx.Response(200, text=recap_16_html)
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/20260808/263494.html").mock(
+            return_value=httpx.Response(200, text=old_recap_html)
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        for img_name in ("p3.jpg", "p4.jpg", "p5.jpg"):
+            mock.get(f"https://yh.wanmei.com/resources/jpg/20261209/{img_name}").mock(
+                side_effect=img_handler
+            )
+        old_img_route = mock.get("https://yh.wanmei.com/resources/jpg/20260808/old.jpg").mock(
+            side_effect=img_handler
+        )
+        vlm_route = mock.post("https://llm.local/v1/chat/completions").mock(
+            return_value=httpx.Response(200, json=vlm_resp)
+        )
+        ali213_route = mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=llm, now=now)
+            codes = await adapter.fetch_codes()
+
+    # Only last 3 non-decorative content images of recent (<30d) article are sent to VLM
+    assert fetched_imgs == [
+        "https://yh.wanmei.com/resources/jpg/20261209/p3.jpg",
+        "https://yh.wanmei.com/resources/jpg/20261209/p4.jpg",
+        "https://yh.wanmei.com/resources/jpg/20261209/p5.jpg",
+    ]
+    assert old_img_route.call_count == 0
+    assert vlm_route.call_count == 1
+    # Official VLM produced recent CN codes -> Ali213 backup must NOT be called
+    assert ali213_route.call_count == 0
+
+    by_code = {c.code: c for c in codes}
+    assert set(by_code) == {"CRAZYPUKALAND", "RVROMANCE", "FINALE1217"}
+    for item in codes:
+        assert item.server == "cn"
+        assert item.channel == "前瞻直播"
+        assert item.source_url == "https://yh.wanmei.com/news/gamebroad/20261209/265463.html"
+        assert "异环官网" in item.source_title
+        assert item.expire_at == datetime(2026, 12, 13, 23, 59, 59, tzinfo=CN_TZ)
+        assert item.status == "active"
+
+
+async def test_nte_ali213_cn_backup_when_no_vision_and_reward_supplement() -> None:
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=CN_TZ)
+    prydwen_html = (
+        '<div id="active-code-list">'
+        '<article class="code-card" data-code="CRAZYPUKALAND" data-code-group="livestream" '
+        'data-expires-at="" data-manually-expired="false" data-state="active">'
+        '<p class="code-rewards"><span class="code-reward">'
+        "<span>Annulith ×100</span></span></p>"
+        "</article>"
+        '<article class="code-card" data-code="RVROMANCE" data-code-group="livestream" '
+        'data-expires-at="" data-manually-expired="false" data-state="active">'
+        '<p class="code-rewards"><span class="code-reward">'
+        "<span>Annulith ×100, Senior Guide ×5</span></span></p>"
+        "</article>"
+        '<article class="code-card" data-code="FINALE1223" data-code-group="livestream" '
+        'data-expires-at="" data-manually-expired="false" data-state="active">'
+        '<p class="code-rewards"><span class="code-reward">'
+        "<span>Annulith ×100, Elite Guide ×2</span></span></p>"
+        "</article>"
+        '<article class="code-card" data-code="COMEBACK" data-code-group="general" '
+        'data-expires-at="" data-manually-expired="false" data-state="active">'
+        '<p class="code-rewards"><span class="code-reward">'
+        "<span>Fabricated Dice ×1</span></span></p>"
+        "</article>"
+        "</div>"
+    )
+    ali213_search_html = (
+        '<ul class="glList">'
+        "<li>"
+        '<a href="http://m.ali213.net/news/gl2612/1837053.html" class="glTitle">'
+        '<span class="titleFront sy">手游</span>'
+        '<font class="highlight">异环</font>1.6前瞻兑换码大全</a>'
+        '<span class="glLinkTime"><a href="http://m.ali213.net/news/gl2612/1837053.html">'
+        "http://m.ali213.net/news/gl2612/1837053.html</a>2026-12-10</span>"
+        "</li>"
+        "<li>"
+        '<a href="http://m.ali213.net/news/gl2609/1809841.html" class="glTitle">'
+        '<span class="titleFront sy">手游</span>异环1.4前瞻兑换码大全</a>'
+        '<span class="glLinkTime">2026-09-01</span>'
+        "</li>"
+        "</ul>"
+    )
+    ali213_detail_html = (
+        '<html><body><div class="contentbox">'
+        "<p>异环1.6版本绯愿的终幕曲前瞻直播放出三组国服限时兑换码，"
+        "全部兑换合计可领取环石、养成素材、经验道具、货币等奖励，"
+        "兑换有效期至2026年12月13日23:59，过期失效。</p>"
+        "<h3><strong>异环1.6前瞻兑换码大全</strong></h3>"
+        "<p><strong>一、兑换码</strong></p>"
+        "<p><strong>1、兑换码1</strong>：CRAZYPUKALAND</p>"
+        "<p><strong>2、兑换码2</strong>：RVRomance</p>"
+        "<p><strong>3、兑换码3</strong>：FINALE1217</p>"
+        "<p><strong>二、使用方法</strong></p>"
+        "<p>1、主界面按下ESC调出菜单。</p>"
+        '<table class="hidden-table"><tr><td>热门攻略</td></tr></table>'
+        "</div></body></html>"
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text=prydwen_html)
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(
+                200,
+                text=(
+                    'var newsdataObj = {"pc": {"news": ['
+                    '{"title":"《异环》1.6版本前瞻特别节目 | 情报回顾",'
+                    '"url":"/news/gamebroad/20261209/265463.html","time":"2026-12-09"}'
+                    '], "gamebroad": [], "gamenews": [], "gameevent": []}};'
+                ),
+            )
+        )
+        mock.get("https://yh.wanmei.com/news/gamebroad/20261209/265463.html").mock(
+            return_value=httpx.Response(
+                200,
+                text=(
+                    '<div class="articleContent"><p>前瞻回顾见长图</p>'
+                    '<img src="https://yh.wanmei.com/a.jpg"/></div>'
+                    '<div class="rel articleBottom"></div>'
+                ),
+            )
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text=ali213_search_html)
+        )
+        mock.get("https://m.ali213.net/news/gl2612/1837053.html").mock(
+            return_value=httpx.Response(200, text=ali213_detail_html)
+        )
+        old_ali_route = mock.get("https://m.ali213.net/news/gl2609/1809841.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    # Old (>45d) Ali213 article must not be fetched
+    assert old_ali_route.call_count == 0
+
+    by_key = {(c.code, c.server): c for c in codes}
+    # Global codes stay strictly global
+    assert {c.code for c in codes if c.server == "global"} == {
+        "CRAZYPUKALAND",
+        "RVROMANCE",
+        "FINALE1223",
+        "COMEBACK",
+    }
+    # CN codes come from Ali213 without copying COMEBACK or FINALE1223
+    assert {c.code for c in codes if c.server == "cn"} == {
+        "CRAZYPUKALAND",
+        "RVROMANCE",
+        "FINALE1217",
+    }
+    # Exact matched codes reuse Prydwen per-code reward; CN-only FINALE1217 keeps CN summary reward
+    assert by_key[("CRAZYPUKALAND", "cn")].rewards == "Annulith ×100"
+    assert by_key[("RVROMANCE", "cn")].rewards == "Annulith ×100, Senior Guide ×5"
+    assert "环石" in by_key[("FINALE1217", "cn")].rewards
+    assert by_key[("FINALE1217", "cn")].expire_at == datetime(2026, 12, 13, 23, 59, tzinfo=CN_TZ)
+
+
+def test_nte_ali213_strict_cn_section_isolation() -> None:
+    # 1. Dual-server article with separate CN & Global sections
+    dual_text = (
+        "异环1.6前瞻兑换码汇总（含国服与国际服）\n"
+        "一、国服兑换码（有效期至2026年12月13日23:59）\n"
+        "1、兑换码1：CRAZYPUKALAND\n"
+        "2、兑换码2：RVRomance\n"
+        "3、兑换码3：FINALE1217\n"
+        "二、国际服兑换码（有效期至2026年12月14日15:59）\n"
+        "1、兑换码1：CRAZYPUKALAND\n"
+        "2、兑换码2：FINALE1223\n"
+        "3、兑换码3：GLOBALONLY99\n"
+        "三、使用方法\n"
+        "主界面输入兑换码即可。\n"
+    )
+    scoped = nte_mod._extract_ali213_cn_scoped_text("异环1.6前瞻兑换码汇总", dual_text)
+    extracted = [code for code, _ in nte_mod.extract_codes(scoped)]
+    assert extracted == ["CRAZYPUKALAND", "RVROMANCE", "FINALE1217"]
+    assert "FINALE1223" not in scoped
+    assert "GLOBALONLY99" not in scoped
+    assert "12月14日" not in scoped
+
+    # 2. Inline server markers
+    inline_text = (
+        "异环1.6前瞻兑换码一览：\n"
+        "兑换码1：CRAZYPUKALAND（国服/国际服通用）\n"
+        "兑换码2：FINALE1217（仅国服）\n"
+        "兑换码3：FINALE1223（仅国际服）\n"
+        "兑换码4：GLOBALCODE88（国服不可用）\n"
+    )
+    scoped_inline = nte_mod._extract_ali213_cn_scoped_text("异环1.6兑换码", inline_text)
+    extracted_inline = [code for code, _ in nte_mod.extract_codes(scoped_inline)]
+    assert extracted_inline == ["CRAZYPUKALAND", "FINALE1217"]
+
+    # 3. Global-only article -> empty
+    global_only = "异环1.6国际服前瞻兑换码：\n兑换码1：FINALE1223"
+    assert nte_mod._extract_ali213_cn_scoped_text("异环1.6国际服兑换码", global_only) == ""
+
+    # 4. Ambiguous article without explicit 国服 mention -> empty
+    ambiguous = "异环1.6前瞻兑换码：\n兑换码1：CRAZYPUKALAND\n兑换码2：FINALE1223"
+    assert nte_mod._extract_ali213_cn_scoped_text("异环1.6前瞻兑换码", ambiguous) == ""
+
+
+async def test_nte_official_cn_takes_priority_over_ali213() -> None:
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=CN_TZ)
+    # Official CN has an expired (>30d) article containing CRAZYPUKALAND with official reward,
+    # so Ali213 still triggers for recent codes, yet official (CRAZYPUKALAND, "cn") wins!
+    cn_js = (
+        'var newsdataObj = {"pc": {"news": ['
+        '{"title":"《异环》官方前瞻兑换码公告",'
+        '"url":"/news/gamenews/20261101/264800.html","time":"2026-11-01"}'
+        '], "gamebroad": [], "gamenews": [], "gameevent": []}};'
+    )
+    official_html = (
+        '<div class="articleContent">'
+        "<p>兑换码1：CRAZYPUKALAND（官方一手环石×100）</p>"
+        "<p>有效期至2026年11月5日 23:59</p>"
+        '</div><div class="rel articleBottom"></div>'
+    )
+    ali213_search = (
+        '<ul class="glList"><li>'
+        '<a href="https://m.ali213.net/news/gl2612/1837053.html" class="glTitle">'
+        "异环1.6前瞻兑换码大全</a>"
+        '<span class="glLinkTime">2026-12-10</span>'
+        "</li></ul>"
+    )
+    ali213_detail = (
+        '<div class="contentbox">'
+        "<p>异环1.6国服前瞻兑换码，有效期至2026年12月13日23:59</p>"
+        "<p>兑换码1：CRAZYPUKALAND（游侠网描述）</p>"
+        "<p>兑换码2：FINALE1217</p>"
+        "</div>"
+    )
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://www.prydwen.gg/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.ntebuild.com/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://www.pockettactics.com/neverness-to-everness/codes").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://yh.wanmei.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text=cn_js)
+        )
+        mock.get("https://yh.wanmei.com/news/gamenews/20261101/264800.html").mock(
+            return_value=httpx.Response(200, text=official_html)
+        )
+        mock.get("https://nte.perfectworld.com/include/newsData20260112.js").mock(
+            return_value=httpx.Response(200, text="var newsdataObj = {};")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamebroad/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get("https://nte.perfectworld.com/cn/article/news/gamenews/index.html").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        mock.get(nte_mod.NTE_ALI213_SEARCH_URL).mock(
+            return_value=httpx.Response(200, text=ali213_search)
+        )
+        mock.get("https://m.ali213.net/news/gl2612/1837053.html").mock(
+            return_value=httpx.Response(200, text=ali213_detail)
+        )
+
+        async with httpx.AsyncClient() as client:
+            adapter = NTEAdapter(client=client, llm=None, now=now)
+            codes = await adapter.fetch_codes()
+
+    by_key = {(c.code, c.server): c for c in codes}
+    assert by_key[("CRAZYPUKALAND", "cn")].rewards == "官方一手环石×100"
+    assert by_key[("CRAZYPUKALAND", "cn")].source_url == (
+        "https://yh.wanmei.com/news/gamenews/20261101/264800.html"
+    )
+    assert ("FINALE1217", "cn") in by_key
+    assert by_key[("FINALE1217", "cn")].source_url == (
+        "https://m.ali213.net/news/gl2612/1837053.html"
+    )

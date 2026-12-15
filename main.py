@@ -384,8 +384,14 @@ class GameRadarPlugin(Star):
         api_key = str(self.config.get("llm_api_key", "")).strip()
         base_url = str(self.config.get("llm_base_url", "")).strip()
         model = str(self.config.get("llm_model", "")).strip()
-        if api_key and base_url and model:
-            return LLMParser(api_key=api_key, base_url=base_url, model=model)
+        vision_model = str(self.config.get("llm_vision_model", "")).strip()
+        if api_key and base_url and (model or vision_model):
+            return LLMParser(
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                vision_model=vision_model,
+            )
         logger.warning("已开启 enable_llm_fallback 但 LLM 配置不完整，将回退到纯正则模式")
         return None
 

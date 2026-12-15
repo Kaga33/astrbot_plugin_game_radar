@@ -88,6 +88,66 @@
       "source_url": "",
       "expire_at": null,
       "status": "active"
+    },
+    {
+      "code": "CRAZYPUKALAND",
+      "game_id": "nte",
+      "server": "global",
+      "channel": "前瞻直播",
+      "rewards": "Annulith ×100, Rising Hunter Guide ×5, Light Dye ×5, Beetle Coin ×4,000",
+      "source_title": "1.6 版本前瞻特别节目兑换码（国际服，补充过期时间）",
+      "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+      "expire_at": "2026-12-14T15:59:00+08:00"
+    },
+    {
+      "code": "RVROMANCE",
+      "game_id": "nte",
+      "server": "global",
+      "channel": "前瞻直播",
+      "rewards": "Annulith ×100, Senior Hunter Guide ×5, Colorless Dye ×5, Beetle Coin ×6,000",
+      "source_title": "1.6 版本前瞻特别节目兑换码（国际服，补充过期时间）",
+      "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+      "expire_at": "2026-12-14T15:59:00+08:00"
+    },
+    {
+      "code": "FINALE1223",
+      "game_id": "nte",
+      "server": "global",
+      "channel": "前瞻直播",
+      "rewards": "Annulith ×100, Elite Hunter Guide ×2, Chaotic Dye ×2, Beetle Coin ×12,000",
+      "source_title": "1.6 版本前瞻特别节目兑换码（国际服，补充过期时间）",
+      "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+      "expire_at": "2026-12-14T15:59:00+08:00"
+    },
+    {
+      "code": "CRAZYPUKALAND",
+      "game_id": "nte",
+      "server": "cn",
+      "channel": "前瞻直播",
+      "rewards": "环石×100、新锐猎人攻略×5、浅色染剂×5、甲硬币×4000",
+      "source_title": "《异环》1.6版本前瞻特别节目 | 情报回顾（官网长图）",
+      "source_url": "https://yh.wanmei.com/news/gamebroad/20261209/265463.html",
+      "expire_at": "2026-12-13T23:59:59+08:00"
+    },
+    {
+      "code": "RVROMANCE",
+      "game_id": "nte",
+      "server": "cn",
+      "channel": "前瞻直播",
+      "rewards": "环石×100、资深猎人攻略×5、无彩染剂×5、甲硬币×6000",
+      "source_title": "《异环》1.6版本前瞻特别节目 | 情报回顾（官网长图）",
+      "source_url": "https://yh.wanmei.com/news/gamebroad/20261209/265463.html",
+      "expire_at": "2026-12-13T23:59:59+08:00"
+    },
+    {
+      "code": "FINALE1217",
+      "game_id": "nte",
+      "server": "cn",
+      "channel": "前瞻直播",
+      "rewards": "环石×100、特级猎人攻略×2、混沌染剂×2、甲硬币×12000",
+      "source_title": "《异环》1.6版本前瞻特别节目 | 情报回顾（官网长图）",
+      "source_url": "https://yh.wanmei.com/news/gamebroad/20261209/265463.html",
+      "expire_at": "2026-12-13T23:59:59+08:00"
     }
   ],
   "maintenance": [],

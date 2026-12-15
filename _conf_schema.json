@@ -55,8 +55,13 @@
     "default": "https://api.openai.com/v1"
   },
   "llm_model": {
-    "description": "可选：模型名称",
+    "description": "可选：文本模型名称",
     "type": "string",
     "default": "gpt-4o-mini"
+  },
+  "llm_vision_model": {
+    "description": "可选：多模态视觉模型名称（留空则不启用官网长图识别，绝不会复用纯文本 llm_model 发送图片）",
+    "type": "string",
+    "default": ""
   }
 }

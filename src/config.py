@@ -39,6 +39,10 @@ def get_log_level() -> str:
     return os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
 
+def get_llm_vision_model() -> str:
+    return os.getenv("LLM_VISION_MODEL", "").strip()
+
+
 def atomic_write_text(path: Path, content: str) -> None:
     """Atomically write UTF-8/LF text to path via a same-directory temp file."""
     path.parent.mkdir(parents=True, exist_ok=True)

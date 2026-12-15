@@ -71,10 +71,28 @@ _COMPENSATION_STOP_RE = re.compile(
 
 # Redeem code extraction
 _CODE_KEYWORD_RE = re.compile(
-    r"(?:兑换码|礼包码|激活码|福利码|兑奖码|前瞻码|直播码|redeem\s*codes?|gift\s*codes?)",
+    r"(?:兑换码|礼包码|激活码|福利码|兑奖码|前瞻码|直播码|口令码|"
+    r"(?<![A-Za-z0-9])CDK(?![A-Za-z0-9])|redeem\s*codes?|gift\s*codes?)",
+    re.IGNORECASE,
+)
+_STRONG_CODE_ANCHOR_RE = re.compile(
+    r"(?:"
+    r"(?:兑换码|礼包码|激活码|福利码|兑奖码|前瞻码|直播码|口令码)\s*\d*"
+    r"|(?<![A-Za-z0-9])CDK\s*\d*"
+    r"|(?<![A-Za-z0-9])(?:redeem|gift|promo|bonus|live(?:stream)?)\s*codes?\s*\d*"
+    r"|(?:^\s*(?:(?:\d+\s*[.、)）]\s*|[-*•·]\s*))?|(?<=[\u4e00-\u9fff|;,，、])\s*)code\s*\d*"
+    r")\s*:",
     re.IGNORECASE,
 )
 _CODE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z0-9]{6,20}(?![A-Za-z0-9])")
+_ANCHORED_FIRST_TOKEN_RE = re.compile(
+    r"^\s*[\[\]【】「」『』\"'`]?\s*([A-Za-z0-9]{6,20})(?![A-Za-z0-9])"
+)
+_ANCHORED_NEXT_TOKEN_RE = re.compile(
+    r"^\s*[\[\]【】「」『』\"'`]?\s*[,，、/|]\s*[\[\]【】「」『』\"'`]?\s*"
+    r"([A-Za-z0-9]{6,20})(?![A-Za-z0-9])"
+)
+_TITLECASE_ALPHA_RE = re.compile(r"^[A-Z][a-z]+$")
 _CODE_REWARD_AFTER_RE = re.compile(r"^\s*[：:—\-|]?\s*(.+)$")
 _CODE_BLACKLIST = {
     "HTTP",
@@ -145,6 +163,17 @@ _CODE_BLACKLIST = {
     "PREVIEW",
     "LIVESTREAM",
     "STREAM",
+    "GITHUB",
+    "JAVASCRIPT",
+    "TYPESCRIPT",
+    "APPSTORE",
+    "GOOGLEPLAY",
+    "GAMECENTER",
+    "LOCALHOST",
+    "CLASSNAME",
+    "INNERHTML",
+    "OUTERHTML",
+    "CONTENTTYPE",
 }
 
 # Expiry extraction patterns
@@ -380,17 +409,65 @@ def extract_compensation(text: str) -> str:
     return ""
 
 
-def _is_valid_code_token(token: str, line: str, start: int, end: int) -> bool:
-    if token in _CODE_BLACKLIST:
+def _is_valid_code_token(
+    token: str,
+    line: str,
+    start: int,
+    end: int,
+    *,
+    allow_mixed_case: bool = False,
+) -> bool:
+    upper = token.upper()
+    if upper in _CODE_BLACKLIST:
         return False
-    # Must contain at least one uppercase ASCII letter (exclude pure digits)
-    if not any("A" <= ch <= "Z" for ch in token):
+    # Must contain at least one ASCII letter (exclude pure digits)
+    if not any("A" <= ch <= "Z" for ch in upper):
         return False
-    # Exclude tokens that are part of URLs or version strings
-    prefix = line[max(0, start - 8) : start].lower()
+    if allow_mixed_case:
+        # Exclude plain all-lowercase words (e.g. "available", "lowercasecode") and
+        # standard TitleCase English words (e.g. "Welcome", "Please", "Example")
+        if token.isalpha() and (token.islower() or _TITLECASE_ALPHA_RE.fullmatch(token)):
+            return False
+    elif token != upper:
+        return False
+    # Exclude tokens that are part of URLs, file names, version strings, or HTML attributes/tags
+    prefix = line[max(0, start - 10) : start].lower()
     suffix = line[end : end + 4].lower()
-    # Exclude tokens that are part of URLs or version strings
-    return not ("://" in prefix or prefix.endswith("/") or suffix.startswith("."))
+    prefix_r = prefix.rstrip()
+    if "://" in prefix or prefix.endswith(("/", "<", "</")) or suffix.startswith((".", "/")):
+        return False
+    if prefix_r.endswith(("=", '="', "='")) or suffix.lstrip().startswith("="):
+        return False
+    return True
+
+
+def _extract_anchored_tokens(line: str) -> list[tuple[int, int, str]]:
+    """Extract mixed-case code tokens immediately following explicit code anchors."""
+    matches: list[tuple[int, int, str]] = []
+    for anchor in _STRONG_CODE_ANCHOR_RE.finditer(line):
+        cursor = anchor.end()
+        first = _ANCHORED_FIRST_TOKEN_RE.match(line[cursor:])
+        if not first:
+            continue
+        tok = first.group(1)
+        tok_start = cursor + first.start(1)
+        tok_end = cursor + first.end(1)
+        if not _is_valid_code_token(tok, line, tok_start, tok_end, allow_mixed_case=True):
+            continue
+        matches.append((tok_start, tok_end, tok))
+        cursor = tok_end
+        while True:
+            nxt = _ANCHORED_NEXT_TOKEN_RE.match(line[cursor:])
+            if not nxt:
+                break
+            ntok = nxt.group(1)
+            nstart = cursor + nxt.start(1)
+            nend = cursor + nxt.end(1)
+            if not _is_valid_code_token(ntok, line, nstart, nend, allow_mixed_case=True):
+                break
+            matches.append((nstart, nend, ntok))
+            cursor = nend
+    return matches
 
 
 def extract_codes(text: str) -> list[tuple[str, str | None]]:
@@ -406,7 +483,8 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
         if not stripped:
             active_window = 0
             continue
-        if _CODE_KEYWORD_RE.search(stripped):
+        has_strong_anchor = bool(_STRONG_CODE_ANCHOR_RE.search(stripped))
+        if _CODE_KEYWORD_RE.search(stripped) or has_strong_anchor:
             active_window = 3
         elif stripped.startswith("【"):
             active_window = 0
@@ -415,12 +493,25 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
             continue
         active_window -= 1
 
-        tokens = list(_CODE_TOKEN_RE.finditer(line))
-        found_valid = False
-        for idx, m in enumerate(tokens):
-            token = m.group(0)
-            if not _is_valid_code_token(token, line, m.start(), m.end()):
+        anchored_spans: list[tuple[int, int, str]] = (
+            _extract_anchored_tokens(line) if has_strong_anchor else []
+        )
+        token_spans: list[tuple[int, int, str]] = list(anchored_spans)
+        for m in _CODE_TOKEN_RE.finditer(line):
+            m_start, m_end = m.start(), m.end()
+            if any(
+                not (m_end <= a_start or m_start >= a_end)
+                for a_start, a_end, _ in anchored_spans
+            ):
                 continue
+            token = m.group(0)
+            if _is_valid_code_token(token, line, m_start, m_end, allow_mixed_case=False):
+                token_spans.append((m_start, m_end, token))
+        token_spans.sort(key=lambda item: item[0])
+
+        found_valid = False
+        for idx, (_start, end, raw_token) in enumerate(token_spans):
+            token = raw_token.upper()
             found_valid = True
             if token in seen:
                 continue
@@ -428,8 +519,8 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
 
             reward: str | None = None
             # Only grab trailing text as reward if there are no more code tokens on the same line
-            if idx == len(tokens) - 1:
-                tail = line[m.end() :].strip()
+            if idx == len(token_spans) - 1:
+                tail = line[end:].strip()
                 if rm := _CODE_REWARD_AFTER_RE.match(tail):
                     candidate = rm.group(1).strip(" ：:—-|()（）")
                     if candidate and not _CODE_TOKEN_RE.search(candidate):

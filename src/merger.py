@@ -212,6 +212,9 @@ def merge(
             prev = code_map.get(code_key)
             if mc.status is not None:
                 manual_forced_status[code_key] = mc.status
+            has_custom_source_title = bool(mc.source_title) and (
+                "source_title" in mc.model_fields_set or mc.source_title != "人工录入"
+            )
             merged = RedeemCode(
                 code=mc.code,
                 game_id=gid,
@@ -219,7 +222,15 @@ def merge(
                 channel=mc.channel or (prev.channel if prev else ""),
                 tags=list(mc.tags) if mc.tags else (list(prev.tags) if prev else []),
                 rewards=mc.rewards or (prev.rewards if prev else ""),
-                source_title=mc.source_title or (prev.source_title if prev else "人工录入"),
+                source_title=(
+                    mc.source_title
+                    if has_custom_source_title
+                    else (
+                        prev.source_title
+                        if prev and prev.source_title
+                        else (mc.source_title or "人工录入")
+                    )
+                ),
                 source_url=mc.source_url or (prev.source_url if prev else ""),
                 expire_at=(
                     mc.expire_at

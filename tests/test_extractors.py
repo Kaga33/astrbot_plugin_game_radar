@@ -166,3 +166,47 @@ def test_extract_code_expire_at_per_code_and_context_filter() -> None:
         )
         is None
     )
+
+
+def test_extract_codes_mixed_case_with_strong_anchors() -> None:
+    text = """
+    一、兑换码
+    1、兑换码1：CRAZYPUKALAND
+    2、兑换码2：RVRomance（环石×100、甲硬币×6000）
+    3、兑换码3：FINALE1217
+    礼包码4: lNVALlDNUMBER
+    CDK1: NteGift2026 - 环石×50
+    口令码1：MyCode99
+    Code 2: AbCdEf12
+    兑换码：CRAZYPUKALAND、RVRomance、FINALE1217
+    """
+    codes = extract_codes(text)
+    assert codes == [
+        ("CRAZYPUKALAND", None),
+        ("RVROMANCE", "环石×100、甲硬币×6000"),
+        ("FINALE1217", None),
+        ("LNVALLDNUMBER", None),
+        ("NTEGIFT2026", "环石×50"),
+        ("MYCODE99", None),
+        ("ABCDEF12", None),
+    ]
+
+
+def test_extract_codes_mixed_case_strict_negative_guards() -> None:
+    text = """
+    本次前瞻直播活动说明：
+    RVRomance 没有强锚点时不应匹配混合大小写
+    HelloWorld 普通混合大小写干扰词不应匹配
+    Please visit GameCenter or AppStore for the official livestream.
+    QR code: SCANMEPLS
+    Error code: TimeoutError
+    Status code: BadGateway
+    兑换码：Welcome to Neverness to Everness!
+    兑换码：available soon
+    兑换码：12345678
+    Code: Please check GitHub and JavaScript docs.
+    兑换码：https://yh.wanmei.com/RVRomance/index.html
+    兑换码：<div class="PromoBanner" data-code="AbCdEf12">暂未公布</div>
+    兑换码：dataCode="AbCdEf12"
+    """
+    assert extract_codes(text) == []

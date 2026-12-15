@@ -106,3 +106,230 @@ async def test_llm_parser_graceful_fallback_on_500_or_bad_json() -> None:
         )
         async with httpx.AsyncClient() as client:
             assert await parser.parse(client, "维护公告", ref) is None
+
+
+async def test_from_env_vision_model_switch_guards(monkeypatch) -> None:
+    ref = datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ)
+
+    # 1. Text-only config: vision_model empty -> parse_images must make ZERO HTTP calls
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://llm.local/v1")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    monkeypatch.delenv("LLM_VISION_MODEL", raising=False)
+    parser_text_only = LLMParser.from_env()
+    assert parser_text_only is not None
+    assert parser_text_only.has_text_model is True
+    assert parser_text_only.has_vision_model is False
+
+    with respx.mock(assert_all_called=True) as mock:
+        async with httpx.AsyncClient() as client:
+            assert (
+                await parser_text_only.parse_images(
+                    client, ["https://yh.wanmei.com/resources/jpg/20261209/a.jpg"], ref
+                )
+                == []
+            )
+        assert len(mock.calls) == 0
+
+    # 2. Vision-only config (LLM_MODEL unset): has_vision_model=True, parse() returns None
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("LLM_VISION_MODEL", "qwen-vl-max")
+    parser_vision_only = LLMParser.from_env()
+    assert parser_vision_only is not None
+    assert parser_vision_only.has_text_model is False
+    assert parser_vision_only.has_vision_model is True
+    with respx.mock(assert_all_called=True) as mock:
+        async with httpx.AsyncClient() as client:
+            assert await parser_vision_only.parse(client, "维护公告", ref) is None
+        assert len(mock.calls) == 0
+
+
+async def test_parse_images_success_cross_year_and_validation() -> None:
+    parser = LLMParser(
+        api_key="test-key",
+        base_url="https://llm.local/v1",
+        model="text-only-model",
+        vision_model="vision-model-v1",
+    )
+    ref = datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ)
+    publish_date = datetime(2026, 12, 9, 0, 0, tzinfo=CN_TZ)
+    img1 = "https://yh.wanmei.com/resources/jpg/20261209/img1.jpg"
+    img2 = "https://yh.wanmei.com/resources/jpg/20261209/img2.png"
+
+    captured_payloads: list[dict] = []
+
+    def vlm_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        captured_payloads.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "codes": [
+                                        {
+                                            "code": "CRAZYPUKALAND",
+                                            "rewards": "环石×100、新锐猎人攻略×5",
+                                            "expire_at": "12/13 23:59",
+                                        },
+                                        {
+                                            "code": "RVRomance",
+                                            "rewards": "环石×100、资深猎人攻略×5",
+                                            "expire_at": "2026-12-13T23:59:59+08:00",
+                                        },
+                                        {
+                                            "code": "FINALE1217",
+                                            "rewards": "环石×100、特级猎人攻略×2",
+                                            "expire_at": "not-a-valid-date",
+                                        },
+                                        # Invalid codes that must be rejected
+                                        {"code": "BAD-CODE!", "rewards": "bad", "expire_at": None},
+                                        {"code": "12345678", "rewards": "num", "expire_at": None},
+                                        {"code": "ABC", "rewards": "short", "expire_at": None},
+                                    ]
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get(img1).mock(
+            return_value=httpx.Response(
+                200, content=b"\xff\xd8\xffjpegdata", headers={"content-type": "image/jpeg"}
+            )
+        )
+        mock.get(img2).mock(
+            return_value=httpx.Response(
+                200,
+                content=b"\x89PNGpngdata",
+                headers={"content-type": "image/png; charset=binary"},
+            )
+        )
+        mock.post("https://llm.local/v1/chat/completions").mock(side_effect=vlm_handler)
+
+        async with httpx.AsyncClient() as client:
+            items = await parser.parse_images(
+                client,
+                [img1, img2],
+                ref,
+                article_title="《异环》1.6版本前瞻特别节目 | 情报回顾",
+                publish_date=publish_date,
+            )
+
+    assert len(captured_payloads) == 1
+    assert captured_payloads[0]["model"] == "vision-model-v1"
+    user_parts = captured_payloads[0]["messages"][1]["content"]
+    img_data_uris = [p["image_url"]["url"] for p in user_parts if p["type"] == "image_url"]
+    assert img_data_uris[0].startswith("data:image/jpeg;base64,")
+    assert img_data_uris[1].startswith("data:image/png;base64,")
+
+    by_code = {item.code: item for item in items}
+    assert set(by_code) == {"CRAZYPUKALAND", "RVROMANCE", "FINALE1217"}
+    assert by_code["CRAZYPUKALAND"].expire_at == datetime(2026, 12, 13, 23, 59, 59, tzinfo=CN_TZ)
+    assert by_code["RVROMANCE"].expire_at == datetime(2026, 12, 13, 23, 59, 59, tzinfo=CN_TZ)
+    assert by_code["FINALE1217"].expire_at is None
+
+    # Cross-year resolution: Dec 28 publish + Jan 3 expiry (both yearless & mis-yeared ISO)
+    dec_pub = datetime(2026, 12, 28, 0, 0, tzinfo=CN_TZ)
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get(img1).mock(
+            return_value=httpx.Response(
+                200, content=b"webpdata", headers={"content-type": "image/webp"}
+            )
+        )
+        mock.post("https://llm.local/v1/chat/completions").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "codes": [
+                                            {
+                                                "code": "NEWYEAR01",
+                                                "rewards": "环石×100",
+                                                "expire_at": "01/03 23:59",
+                                            },
+                                            {
+                                                "code": "NEWYEAR02",
+                                                "rewards": "环石×100",
+                                                "expire_at": "2026-01-03T23:59:59+08:00",
+                                            },
+                                        ]
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+        )
+        async with httpx.AsyncClient() as client:
+            cross_items = await parser.parse_images(
+                client, [img1], dec_pub, publish_date=dec_pub
+            )
+
+    cross_by_code = {item.code: item for item in cross_items}
+    assert cross_by_code["NEWYEAR01"].expire_at == datetime(2027, 1, 3, 23, 59, 59, tzinfo=CN_TZ)
+    assert cross_by_code["NEWYEAR02"].expire_at == datetime(2027, 1, 3, 23, 59, 59, tzinfo=CN_TZ)
+
+
+async def test_parse_images_security_guards_and_error_fallback() -> None:
+    parser = LLMParser(
+        api_key="test-key",
+        base_url="https://llm.local/v1",
+        vision_model="vision-model-v1",
+    )
+    ref = datetime(2026, 12, 10, 12, 0, tzinfo=CN_TZ)
+    bad_scheme = "http://yh.wanmei.com/insecure.jpg"
+    bad_mime = "https://yh.wanmei.com/not_image.html"
+    too_big = "https://yh.wanmei.com/huge.jpg"
+    valid_img = "https://yh.wanmei.com/ok.jpg"
+
+    # All candidate images fail guards -> LLM endpoint must NOT be called
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(bad_mime).mock(
+            return_value=httpx.Response(
+                200, text="<html></html>", headers={"content-type": "text/html"}
+            )
+        )
+        mock.get(too_big).mock(
+            return_value=httpx.Response(
+                200, content=b"x" * 2048, headers={"content-type": "image/jpeg"}
+            )
+        )
+        llm_route = mock.post("https://llm.local/v1/chat/completions").mock(
+            return_value=httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+        )
+        async with httpx.AsyncClient() as client:
+            res = await parser.parse_images(
+                client, [bad_scheme, bad_mime, too_big], ref, max_image_bytes=1024
+            )
+    assert res == []
+    assert llm_route.call_count == 0
+
+    # Network error / HTTP 500 / bad JSON -> gracefully returns [] without raising
+    with respx.mock() as mock:
+        mock.get(valid_img).mock(
+            return_value=httpx.Response(
+                200, content=b"imgbytes", headers={"content-type": "image/jpeg"}
+            )
+        )
+        mock.post("https://llm.local/v1/chat/completions").mock(
+            return_value=httpx.Response(500, text="upstream error")
+        )
+        async with httpx.AsyncClient() as client:
+            assert await parser.parse_images(client, [valid_img], ref) == []
+
+    with respx.mock() as mock:
+        mock.get(valid_img).mock(side_effect=httpx.ConnectTimeout("timeout"))
+        async with httpx.AsyncClient() as client:
+            assert await parser.parse_images(client, [valid_img], ref) == []
