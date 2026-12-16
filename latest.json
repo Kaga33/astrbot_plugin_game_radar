@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T01:36:17+08:00",
+  "generated_at": "2026-12-16T16:16:03+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -30,19 +30,6 @@
           "compensation": "至纯源石*5 补偿范围:2026年12月02日06:00更新前所有注册并创建角色的玩家",
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/6239",
-          "updated_at": "2026-12-02T17:45:00+08:00"
-        },
-        {
-          "game_id": "arknights",
-          "server": "cn",
-          "version": null,
-          "title": "[明日方舟]11月16日16:00闪断更新公告",
-          "start_time": "2026-11-16T16:00:00+08:00",
-          "end_time": "2026-11-16T16:10:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "合成玉*200 补偿范围:2026年11月16日16:00更新前所有注册并创建角色的玩家",
-          "status": "completed",
-          "source_url": "https://ak.hypergryph.com/news/6230",
           "updated_at": "2026-12-02T17:45:00+08:00"
         }
       ]
@@ -166,14 +153,14 @@
           "game_id": "blue_archive",
           "server": "global",
           "version": null,
-          "title": "[日服] メンテナンス",
+          "title": "[日服] 定期メンテナンス中",
           "start_time": "2026-12-09T10:00:00+08:00",
           "end_time": "2026-12-09T16:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
           "status": "completed",
-          "source_url": "https://prod-notice.bluearchiveyostar.com/prod/1089/3754/index986764537.html",
-          "updated_at": "2026-12-10T03:40:07+08:00"
+          "source_url": "https://prod-noticeindex.bluearchiveyostar.com/prod/index.json",
+          "updated_at": "2026-12-16T16:16:03+08:00"
         },
         {
           "game_id": "blue_archive",
@@ -523,14 +510,14 @@
           "game_id": "genshin",
           "server": "cn",
           "version": "7.3",
-          "title": "7.3版本更新维护预告",
+          "title": "「她所眷爱的世界」7.3版本更新说明",
           "start_time": "2026-12-16T06:00:00+08:00",
           "end_time": "2026-12-16T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "原石*300(停服维护每小时补偿60原石)",
-          "status": "upcoming",
-          "source_url": "https://www.miyoushe.com/ys/article/80246600",
-          "updated_at": "2026-12-15T07:52:42+08:00"
+          "compensation": "原石*300(停服维护每小时补偿60原石) 问题修复补偿:原石*300(补偿条目请参考对应补偿邮件)",
+          "status": "completed",
+          "source_url": "https://www.miyoushe.com/ys/article/80289972",
+          "updated_at": "2026-12-16T16:16:03+08:00"
         }
       ]
     },
@@ -781,14 +768,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-16T16:16:03+08:00"
         }
       ]
     },
@@ -2328,6 +2315,19 @@
       "maintenance": [
         {
           "game_id": "nte",
+          "server": "cn",
+          "version": "1.6",
+          "title": "《异环》1.6版本「绯愿的终幕曲」更新公告",
+          "start_time": "2026-12-17T06:00:00+08:00",
+          "end_time": "2026-12-17T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "环石*300",
+          "status": "upcoming",
+          "source_url": "https://yh.wanmei.com/news/gamebroad/20261216/265608.html",
+          "updated_at": "2026-12-16T16:16:03+08:00"
+        },
+        {
+          "game_id": "nte",
           "server": "global",
           "version": null,
           "title": "12月2日停服维护公告",
@@ -2599,8 +2599,8 @@
           "end_time_estimated": false,
           "compensation": "星声*300、结晶溶剂*2",
           "status": "upcoming",
-          "source_url": "https://www.kurobbs.com/mc/post/1582047982328057856",
-          "updated_at": "2026-12-16T01:36:17+08:00"
+          "source_url": "https://mc.kurogame.com/m/main/news/detail/5929",
+          "updated_at": "2026-12-16T16:16:03+08:00"
         },
         {
           "game_id": "wuthering_waves",
