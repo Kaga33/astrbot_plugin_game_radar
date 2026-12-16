@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-16 16:16:03 +0800`（东八区）
+> 最后更新：`2026-12-17 04:34:37 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -27,6 +27,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟡 即将开始 | ■ 维护补偿 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:30 | 🟢 已完成 | 240 Pyroxene |
 | - | [国际服] [[日服] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
@@ -59,10 +60,7 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `ENDFIELDGIFT` | 国际服 (global) | Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
-| `ENDFIELD4PC` | 国际服 (global) | T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 | `AKEGACHAGAMING` | 国际服 (global) | Emergency Sanity Booster ×1, T-Credits ×5,000, Intermediate Combat Record ×10 | 2027-12-31 23:59 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
-| `ZAU2SYXHWX5L4ZH` | 国际服 (global) | T-Credits ×5,000, Arms INSP Kit ×10 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 
 ### 原神 (`genshin`)
 
@@ -80,9 +78,12 @@
 | `KHTQ9H12ZRJO` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `PJ2KEBRAYSRM` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `QYJWFB784MFL` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `TSARITSASCALLTOARMS` | 国际服 (global) | Primogem ×40, Mora ×20,000, Hero’s Wit ×3 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `POYMANSXF877` | 国际服 (global) | Primogem ×20, Geode of Replication ×160 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `GS73XDGELU` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XANLRT` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 2026-12-24 12:00 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `AMONGSNEZHNAYA` | 国际服 (global) | Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ANASTASYA` | 国际服 (global) | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AZHGG7H2ZQZS` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `CDOF4X83H7X2` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
@@ -126,7 +127,6 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `WAVETOYOU2026` | 国际服 (global) | 高级招募券×10,成长套件：24H×1,指挥官自由使用卷×3,模组高级增强器×50 | 未公布 | [NIKKE CDK Tools · 2026夏活奖励](https://nikke.hayasa.link/#/announcement) |
 | `NIKKENOWAND4EVER` | 国际服 (global) · 前瞻直播 | 招募券×10,成长套组：1H×6,模组高级增强器×10,技能手册宝箱×5,简介个性化礼包×50 | 未公布 | [NIKKE CDK Tools · 4周年直播](https://nikke.hayasa.link/#/announcement) |
 | `FORGETMENOT` | 国际服 (global) · 前瞻直播 | 招募券×10 | 未公布 | [NIKKE CDK Tools · 4周年直播](https://nikke.hayasa.link/#/announcement) |
 | `GODDESSMARCHON` | 国际服 (global) · 前瞻直播 | 招募券×5,同步扩充×2,代码手册选择宝箱×60 | 未公布 | [NIKKE CDK Tools · 4周年直播](https://nikke.hayasa.link/#/announcement) |
@@ -138,7 +138,6 @@
 | `MEMORIESWITHYOU` | 国际服 (global) · 前瞻直播 | 模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1 | 未公布 | [NIKKE CDK Tools · 4周年直播](https://nikke.hayasa.link/#/announcement) |
 | `NIKKE4THYONGSAN` | 国际服 (global) · 前瞻直播 | 模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1 | 未公布 | [NIKKE CDK Tools · 4周年直播](https://nikke.hayasa.link/#/announcement) |
 | `TOMONICHIJOUE` | 国际服 (global) · 前瞻直播 | 模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1 | 未公布 | [NIKKE CDK Tools · 4周年直播](https://nikke.hayasa.link/#/announcement) |
-| `NIKKE1104` | 国际服 (global) [常驻] | Credit 2H x1 | 未公布 | [NIKKE CD Keys Guide](https://nikke.gg/cd-keys-guide/) |
 
 ### 异环 (`nte`)
 
@@ -164,7 +163,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [《愿你生于明日》版本更新公告](https://pns.kurogames.com/news/5939) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟡 即将开始 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 |
+| - | [《愿你生于明日》版本更新公告](https://www.kurobbs.com/pns/post/1582465924660690944) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟡 即将开始 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色\|武器\|辅助机\|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。 |
 
 #### 有效兑换码
 

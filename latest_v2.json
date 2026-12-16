@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T16:16:03+08:00",
+  "generated_at": "2026-12-17T04:34:37+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -125,6 +125,19 @@
       "maintenance": [
         {
           "game_id": "blue_archive",
+          "server": "cn",
+          "version": null,
+          "title": "12月17日维护更新说明",
+          "start_time": "2026-12-17T14:00:00+08:00",
+          "end_time": "2026-12-17T18:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "■ 维护补偿",
+          "status": "upcoming",
+          "source_url": "https://bluearchive-cn.com/news/2048",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "game_id": "blue_archive",
           "server": "global",
           "version": null,
           "title": "12/15(Tue) Temporary Maintenance",
@@ -234,48 +247,6 @@
           "updated_at": "2026-12-15T10:25:25+08:00"
         },
         {
-          "code": "ENDFIELD4PC",
-          "game_id": "endfield",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2",
-          "source_title": "Prydwen Arknights: Endfield Codes",
-          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "ENDFIELDGIFT",
-          "game_id": "endfield",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20",
-          "source_title": "Prydwen Arknights: Endfield Codes",
-          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "ZAU2SYXHWX5L4ZH",
-          "game_id": "endfield",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "T-Credits ×5,000, Arms INSP Kit ×10",
-          "source_title": "Prydwen Arknights: Endfield Codes",
-          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
           "code": "AKENDFIELDSUB",
           "game_id": "endfield",
           "server": "global",
@@ -290,6 +261,34 @@
           "updated_at": "2026-12-15T10:25:25+08:00"
         },
         {
+          "code": "ENDFIELD4PC",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "ENDFIELDGIFT",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
           "code": "ENDFIELDRENEW",
           "game_id": "endfield",
           "server": "global",
@@ -302,6 +301,20 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-15T10:25:25+08:00"
+        },
+        {
+          "code": "ZAU2SYXHWX5L4ZH",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "T-Credits ×5,000, Arms INSP Kit ×10",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         }
       ],
       "maintenance": [
@@ -336,6 +349,48 @@
     "genshin": {
       "name": "原神",
       "codes": [
+        {
+          "code": "AMONGSNEZHNAYA",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-17T04:34:37+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "GS73XDGELU",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-17T04:34:37+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "TSARITSASCALLTOARMS",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Primogem ×40, Mora ×20,000, Hero’s Wit ×3",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-17T04:34:37+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
         {
           "code": "GS73XANLRT",
           "game_id": "genshin",
@@ -1216,9 +1271,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "2026HAPPYNEWYEAR",
@@ -1232,9 +1287,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "2026KEEPTACTICAL",
@@ -1248,9 +1303,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "2026LETSDANCE",
@@ -1264,9 +1319,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "2026WORKHARDER",
@@ -1280,7 +1335,21 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "2YEARSANDCOUNTING",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "ten recruit vouchers",
+          "source_title": "PocketTactics NIKKE Codes",
+          "source_url": "https://www.pockettactics.com/nikke/codes",
+          "expire_at": null,
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-05T03:31:33+08:00"
         },
@@ -1296,9 +1365,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "3ANDHALFWITHCOMMANDER",
@@ -1312,9 +1381,9 @@
           "source_title": "NIKKE CDK Tools · 3.5周年直播",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "3YEARSWITHCOMMANDER",
@@ -1328,9 +1397,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "3YEARSWITHNIKKE",
@@ -1344,197 +1413,9 @@
           "source_title": "NIKKE CD Keys Guide",
           "source_url": "https://nikke.gg/cd-keys-guide/",
           "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "CHEERFORANIS",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "珠宝×200,同步扩充×2,代码手册选择宝箱×50",
-          "source_title": "NIKKE CDK Tools · 3.5周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "COMMANDERLOVETRIAL",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "指挥官自由使用卷×1,技能手册自选宝箱×1,爆裂手册自选宝箱×1,模组高级增强器×20,代码手册选择宝箱×20",
-          "source_title": "NIKKE CDK Tools · 3.5周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "ENCOUNTERONCEMORE",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "招募券×5,3.5周年纪念蛋糕×1",
-          "source_title": "NIKKE CDK Tools · 3.5周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "NIKKE1104",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "常驻"
-          ],
-          "rewards": "Credit 2H x1",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "NIKKECHRISTMASPARTY",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "NIKKECONCERT2025",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "Gems x300 Special title",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "NIKKESTELLARBLADE",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "PROTECTARKSTAR",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "珠宝×600,成长套组：12H×1,模组高级增强器×50,指挥官自由使用卷×5",
-          "source_title": "NIKKE CDK Tools · 3.5周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PUNYQUEEN",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "Advanced Recruit Voucher x10",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "THXFOR990000",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "Growth Box: 1H x1",
-          "source_title": "NIKKE CD Keys Guide",
-          "source_url": "https://nikke.gg/cd-keys-guide/",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
-        },
-        {
-          "code": "WAVETOYOU2026",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "高级招募券×10,成长套件：24H×1,指挥官自由使用卷×3,模组高级增强器×50",
-          "source_title": "NIKKE CDK Tools · 2026夏活奖励",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "2YEARSANDCOUNTING",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "ten recruit vouchers",
-          "source_title": "PocketTactics NIKKE Codes",
-          "source_url": "https://www.pockettactics.com/nikke/codes",
-          "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "BECOMMANDERNOW",
@@ -1577,6 +1458,38 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "CHEERFORANIS",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "珠宝×200,同步扩充×2,代码手册选择宝箱×50",
+          "source_title": "NIKKE CDK Tools · 3.5周年直播",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "COMMANDERLOVETRIAL",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "指挥官自由使用卷×1,技能手册自选宝箱×1,爆裂手册自选宝箱×1,模组高级增强器×20,代码手册选择宝箱×20",
+          "source_title": "NIKKE CDK Tools · 3.5周年直播",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "COMMANDERS",
@@ -1647,6 +1560,22 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "ENCOUNTERONCEMORE",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "招募券×5,3.5周年纪念蛋糕×1",
+          "source_title": "NIKKE CDK Tools · 3.5周年直播",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "EVATADAN",
@@ -1747,6 +1676,22 @@
           "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
+          "code": "NIKKE1104",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "常驻"
+          ],
+          "rewards": "Credit 2H x1",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
           "code": "NIKKE2023",
           "game_id": "nikke",
           "server": "global",
@@ -1787,6 +1732,38 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "NIKKECHRISTMASPARTY",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Advanced Recruit Voucher x10 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "NIKKECONCERT2025",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Gems x300 Special title",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "NIKKEFOR2023",
@@ -1887,6 +1864,22 @@
           "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
+          "code": "NIKKESTELLARBLADE",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
           "code": "NIKKEUNDERSEA",
           "game_id": "nikke",
           "server": "global",
@@ -1913,6 +1906,38 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "PROTECTARKSTAR",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "珠宝×600,成长套组：12H×1,模组高级增强器×50,指挥官自由使用卷×5",
+          "source_title": "NIKKE CDK Tools · 3.5周年直播",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
+          "code": "PUNYQUEEN",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Advanced Recruit Voucher x10",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "RAPIKANHATI1446H",
@@ -2069,6 +2094,22 @@
           "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
+          "code": "THXFOR990000",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "Growth Box: 1H x1",
+          "source_title": "NIKKE CD Keys Guide",
+          "source_url": "https://nikke.gg/cd-keys-guide/",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
+        },
+        {
           "code": "THXMISSILIS",
           "game_id": "nikke",
           "server": "global",
@@ -2151,6 +2192,20 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-05T03:31:33+08:00"
+        },
+        {
+          "code": "WAVETOYOU2026",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "高级招募券×10,成长套件：24H×1,指挥官自由使用卷×3,模组高级增强器×50",
+          "source_title": "NIKKE CDK Tools · 2026夏活奖励",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         },
         {
           "code": "WECAUGHTTHEGHOST",
@@ -2507,10 +2562,10 @@
           "start_time": "2026-12-17T05:00:00+08:00",
           "end_time": "2026-12-17T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2",
+          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色|武器|辅助机|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。",
           "status": "upcoming",
-          "source_url": "https://pns.kurogames.com/news/5939",
-          "updated_at": "2026-12-16T01:36:17+08:00"
+          "source_url": "https://www.kurobbs.com/pns/post/1582465924660690944",
+          "updated_at": "2026-12-17T04:34:37+08:00"
         }
       ]
     },
