@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-17 04:34:37 +0800`（东八区）
+> 最后更新：`2026-12-17 11:52:45 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -80,11 +80,13 @@
 | `QYJWFB784MFL` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `TSARITSASCALLTOARMS` | 国际服 (global) | Primogem ×40, Mora ×20,000, Hero’s Wit ×3 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `POYMANSXF877` | 国际服 (global) | Primogem ×20, Geode of Replication ×160 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `GS73XIABBB` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XDGELU` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XANLRT` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 2026-12-24 12:00 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AMONGSNEZHNAYA` | 国际服 (global) | Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ANASTASYA` | 国际服 (global) | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `ULBBS93Q1I7R` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AZHGG7H2ZQZS` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `CDOF4X83H7X2` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `DATG5HG1PL89` | 国际服 (global) | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
@@ -96,7 +98,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.7 | [4.7版本「此刻,将群星付之一笑」版本更新说明](https://www.miyoushe.com/sr/article/79482327) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 星琼*300 |
+| 4.7 | [4.7版本「此刻，将群星付之一笑」版本更新说明](https://www.miyoushe.com/sr/article/79482327) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 星琼*300 |
 
 #### 有效兑换码
 
@@ -145,7 +147,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 1.6 | [国服] [《异环》1.6版本「绯愿的终幕曲」更新公告](https://yh.wanmei.com/news/gamebroad/20261216/265608.html) | 2026-12-17 06:00 | 2026-12-17 11:00 | 🟡 即将开始 | 环石*300 |
+| 1.6 | [国服] [《异环》1.6版本「绯愿的终幕曲」更新公告](https://yh.wanmei.com/news/gamebroad/20261216/265608.html) | 2026-12-17 06:00 | 2026-12-17 11:00 | 🟢 已完成 | 环石*300 |
 | - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石*300 |
 | - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石*300 |
 
@@ -163,7 +165,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [《愿你生于明日》版本更新公告](https://www.kurobbs.com/pns/post/1582465924660690944) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟡 即将开始 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色\|武器\|辅助机\|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。 |
+| - | [《愿你生于明日》版本更新公告](https://pns.kurogames.com/news/5939) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟢 已完成 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 |
 
 #### 有效兑换码
 

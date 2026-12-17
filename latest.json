@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-17T04:34:37+08:00",
+  "generated_at": "2026-12-17T11:52:45+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -349,6 +349,34 @@
     "genshin": {
       "name": "原神",
       "codes": [
+        {
+          "code": "GS73XIABBB",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-17T11:52:45+08:00",
+          "updated_at": "2026-12-17T11:52:45+08:00"
+        },
+        {
+          "code": "ULBBS93Q1I7R",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-17T11:52:45+08:00",
+          "updated_at": "2026-12-17T11:52:45+08:00"
+        },
         {
           "code": "AMONGSNEZHNAYA",
           "game_id": "genshin",
@@ -823,14 +851,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-16T16:16:03+08:00"
+          "updated_at": "2026-12-17T11:52:45+08:00"
         }
       ]
     },
@@ -2377,9 +2405,9 @@
           "end_time": "2026-12-17T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "环石*300",
-          "status": "upcoming",
+          "status": "completed",
           "source_url": "https://yh.wanmei.com/news/gamebroad/20261216/265608.html",
-          "updated_at": "2026-12-16T16:16:03+08:00"
+          "updated_at": "2026-12-17T11:52:45+08:00"
         },
         {
           "game_id": "nte",
@@ -2520,10 +2548,10 @@
           "start_time": "2026-12-17T05:00:00+08:00",
           "end_time": "2026-12-17T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色|武器|辅助机|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。",
-          "status": "upcoming",
-          "source_url": "https://www.kurobbs.com/pns/post/1582465924660690944",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2",
+          "status": "completed",
+          "source_url": "https://pns.kurogames.com/news/5939",
+          "updated_at": "2026-12-17T11:52:45+08:00"
         }
       ]
     },
