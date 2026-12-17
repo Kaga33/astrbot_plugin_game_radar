@@ -1,11 +1,24 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-17T11:52:45+08:00",
+  "generated_at": "2026-12-17T20:04:03+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
       "codes": [],
       "maintenance": [
+        {
+          "game_id": "arknights",
+          "server": "cn",
+          "version": null,
+          "title": "[明日方舟]12月17日18:00闪断更新公告",
+          "start_time": "2026-12-17T18:00:00+08:00",
+          "end_time": "2026-12-17T18:10:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "合成玉*200 补偿范围:2026年12月17日18:00更新前所有注册并创建角色的玩家",
+          "status": "completed",
+          "source_url": "https://ak.hypergryph.com/news/6238",
+          "updated_at": "2026-12-17T20:04:03+08:00"
+        },
         {
           "game_id": "arknights",
           "server": "cn",
@@ -132,9 +145,9 @@
           "end_time": "2026-12-17T18:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "■ 维护补偿",
-          "status": "upcoming",
+          "status": "completed",
           "source_url": "https://bluearchive-cn.com/news/2048",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-17T20:04:03+08:00"
         },
         {
           "game_id": "blue_archive",
@@ -893,14 +906,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-17T11:52:45+08:00"
+          "updated_at": "2026-12-17T20:04:03+08:00"
         }
       ]
     },
@@ -2745,6 +2758,20 @@
     "zzz": {
       "name": "绝区零",
       "codes": [
+        {
+          "code": "RETURN2ZZZ",
+          "game_id": "zzz",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Polychrome ×60, Denny ×6,666",
+          "source_title": "Prydwen 绝区零 Codes",
+          "source_url": "https://www.prydwen.gg/zenless/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-17T20:04:03+08:00",
+          "updated_at": "2026-12-17T20:04:03+08:00"
+        },
         {
           "code": "HOLLOWRUN33",
           "game_id": "zzz",

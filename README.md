@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-17 11:52:45 +0800`（东八区）
+> 最后更新：`2026-12-17 20:04:03 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -14,6 +14,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [[明日方舟]12月17日18:00闪断更新公告](https://ak.hypergryph.com/news/6238) | 2026-12-17 18:00 | 2026-12-17 18:10 | 🟢 已完成 | 合成玉*200 补偿范围:2026年12月17日18:00更新前所有注册并创建角色的玩家 |
 | - | [[明日方舟]12月09日16:00闪断更新公告](https://ak.hypergryph.com/news/5194) | 2026-12-09 16:00 | 2026-12-09 16:10 | 🟢 已完成 | 合成玉*200 补偿范围:2026年12月09日16:00更新前所有注册并创建角色的玩家 |
 | - | [[明日方舟]12月02日06:00版本更新停机维护公告](https://ak.hypergryph.com/news/6239) | 2026-12-02 06:00 | 2026-12-02 12:00 | 🟢 已完成 | 至纯源石*5 补偿范围:2026年12月02日06:00更新前所有注册并创建角色的玩家 |
 
@@ -27,7 +28,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟡 即将开始 | ■ 维护补偿 |
+| - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | ■ 维护补偿 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:30 | 🟢 已完成 | 240 Pyroxene |
 | - | [国际服] [[日服] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
@@ -98,7 +99,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.7 | [4.7版本「此刻，将群星付之一笑」版本更新说明](https://www.miyoushe.com/sr/article/79482327) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 星琼*300 |
+| 4.7 | [4.7版本「此刻,将群星付之一笑」版本更新说明](https://www.miyoushe.com/sr/article/79482327) | 2026-11-11 06:00 | 2026-11-11 11:00 | 🟢 已完成 | 星琼*300 |
 
 #### 有效兑换码
 
@@ -207,6 +208,7 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
+| `RETURN2ZZZ` | 国际服 (global) | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZZZ34SUNBRINGER` | 国际服 (global) | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZENLESSGIFT` | 国际服 (global) | Polychrome ×50, Official Investigator Log ×2, W-Engine Power Supply ×3, Bangboo Algorithm Module ×1 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZZZHSRCOLLAB` | 国际服 (global) | Polychrome ×50 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
