@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-18 11:09:48 +0800`（东八区）
+> 最后更新：`2026-12-18 19:45:33 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -28,6 +28,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国际服] [12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 14:00 | 🟡 即将开始 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | ■ 维护补偿 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:30 | 🟢 已完成 | 240 Pyroxene |
@@ -167,7 +168,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [《愿你生于明日》版本更新公告](https://pns.kurogames.com/news/5939) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟢 已完成 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 |
+| - | [《愿你生于明日》版本更新公告](https://www.kurobbs.com/pns/post/1582465924660690944) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟢 已完成 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色\|武器\|辅助机\|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。 |
 
 #### 有效兑换码
 
