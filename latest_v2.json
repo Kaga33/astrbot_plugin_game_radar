@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-18T23:58:15+08:00",
+  "generated_at": "2026-12-19T01:05:06+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -933,14 +933,14 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.7",
-          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
+          "title": "4.7版本「此刻,将群星付之一笑」版本更新说明",
           "start_time": "2026-11-11T06:00:00+08:00",
           "end_time": "2026-11-11T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
-          "updated_at": "2026-12-18T23:58:15+08:00"
+          "updated_at": "2026-12-19T01:05:06+08:00"
         }
       ]
     },
@@ -2630,10 +2630,10 @@
           "start_time": "2026-12-17T05:00:00+08:00",
           "end_time": "2026-12-17T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色|武器|辅助机|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。",
+          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2",
           "status": "completed",
-          "source_url": "https://www.kurobbs.com/pns/post/1582465924660690944",
-          "updated_at": "2026-12-18T19:45:33+08:00"
+          "source_url": "https://pns.kurogames.com/news/5939",
+          "updated_at": "2026-12-19T01:05:06+08:00"
         }
       ]
     },
