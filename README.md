@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-20 03:07:15 +0800`（东八区）
+> 最后更新：`2026-12-20 04:42:08 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
