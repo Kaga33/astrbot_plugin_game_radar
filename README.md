@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-19 11:03:08 +0800`（东八区）
+> 最后更新：`2026-12-19 19:13:16 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -126,7 +126,6 @@
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [December 3 Patch Notes](https://nikke.gg/december-3-patch-notes/) | 2026-12-03 10:00 | 2026-12-03 17:00 | 🟢 已完成 | - |
-| - | [国际服] [November 19 Patch Notes](https://nikke.gg/november-19-patch-notes/) | 2026-11-19 10:00 | 2026-11-19 14:00 | 🟢 已完成 | - |
 
 #### 有效兑换码
 
