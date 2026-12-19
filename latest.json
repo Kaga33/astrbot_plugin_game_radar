@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-19T19:13:16+08:00",
+  "generated_at": "2026-12-20T00:14:42+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -375,6 +375,20 @@
     "genshin": {
       "name": "原神",
       "codes": [
+        {
+          "code": "QIZSPTZEZGVG",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Primogem ×60, Adventurer’s Experience ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-20T00:14:42+08:00",
+          "updated_at": "2026-12-20T00:14:42+08:00"
+        },
         {
           "code": "YSUQJBOHAYII",
           "game_id": "genshin",

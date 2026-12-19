@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-19 19:13:16 +0800`（东八区）
+> 最后更新：`2026-12-20 00:14:42 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -76,6 +76,7 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
+| `QIZSPTZEZGVG` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `YSUQJBOHAYII` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `BDDXLL2RKD9S` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `KHTQ9H12ZRJO` | 国际服 (global) | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
