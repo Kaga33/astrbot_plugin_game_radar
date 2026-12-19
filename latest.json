@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-19T05:25:23+08:00",
+  "generated_at": "2026-12-19T11:03:08+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -850,12 +850,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "星琼×100,漫游指南×5",
-          "source_title": "《崩坏：星穹铁道》4.8版本前瞻",
-          "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321",
+          "source_title": "4.8版本前瞻节目速览",
+          "source_url": "https://www.miyoushe.com/sr/article/80183593",
           "expire_at": "2026-12-14T00:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-11T21:12:12+08:00",
-          "updated_at": "2026-12-18T11:09:48+08:00"
+          "updated_at": "2026-12-19T11:03:08+08:00"
         },
         {
           "code": "7EBJM6NXLB28",
@@ -864,12 +864,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "星琼×100,信用点×50000",
-          "source_title": "《崩坏：星穹铁道》4.8版本前瞻",
-          "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321",
+          "source_title": "4.8版本前瞻节目速览",
+          "source_url": "https://www.miyoushe.com/sr/article/80183593",
           "expire_at": "2026-12-14T00:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-11T21:12:12+08:00",
-          "updated_at": "2026-12-18T11:09:48+08:00"
+          "updated_at": "2026-12-19T11:03:08+08:00"
         },
         {
           "code": "UWTJ4N7W5SLG",
@@ -878,12 +878,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "星琼×100,提纯以太×4",
-          "source_title": "《崩坏：星穹铁道》4.8版本前瞻",
-          "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612081549489321",
+          "source_title": "4.8版本前瞻节目速览",
+          "source_url": "https://www.miyoushe.com/sr/article/80183593",
           "expire_at": "2026-12-14T00:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-11T21:12:12+08:00",
-          "updated_at": "2026-12-18T11:09:48+08:00"
+          "updated_at": "2026-12-19T11:03:08+08:00"
         }
       ],
       "maintenance": [
@@ -2588,10 +2588,10 @@
           "start_time": "2026-12-17T05:00:00+08:00",
           "end_time": "2026-12-17T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 一、愿你生于明日——新增角色|武器|辅助机|涂装 1)新增S级泛用角色:「卡俄斯」 S级泛用角色「卡俄斯」,在2026年12月17日版本更新后 - 2027年1月28日05:00时间段内,通过“源树脉络”研发获得,占S级泛用角色获得概率100%。",
+          "compensation": "黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2",
           "status": "completed",
-          "source_url": "https://www.kurobbs.com/pns/post/1582465924660690944",
-          "updated_at": "2026-12-19T05:25:23+08:00"
+          "source_url": "https://pns.kurogames.com/news/5939",
+          "updated_at": "2026-12-19T11:03:08+08:00"
         }
       ]
     },
