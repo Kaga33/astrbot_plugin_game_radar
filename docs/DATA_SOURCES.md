@@ -187,6 +187,12 @@
 - **`latest.json`（旧版兼容快照）**：经 `filter_legacy_compatible_data()` 过滤，仅包含满足旧版严格 ASCII 规则（`^[A-Z0-9]{4,32}$`）的兑换码，其余字段与维护记录完全一致，确保未升级的旧版插件零校验报错。
 - **`latest_v2.json`（完整快照）**：包含全部合法兑换码（含纯中文及中英数混合码）。新版 `RadarService` 在配置的 `data_url` 以 `/latest.json` 结尾时，会自动优先尝试同目录的 `/latest_v2.json`（跨镜像），遇到 404/不可用时无缝静默回退至 `/latest.json`。
 
+### 看板和镜像复核
+
+- 看板由完整快照生成。用 `is_valid_active_code()` 计算分服可见码数，同时比对维护起止和延期状态。被标记为往期的记录可能继续保存在 JSON 中。
+- 将两份文件按 `filter_legacy_compatible_data()` 的规则对照。仅完整版的中文码变化时，兼容文件可能保留上次时间，按各自的内容与对应提交核对。
+- GitHub Raw 和 jsDelivr 的每个文件都可能单独缓存。应核对插件实际使用的地址、时间和内容，HTTP 200 也可能返回上一版快照。发布验收遇到镜像滞后时，可对受影响的公开路径使用 [jsDelivr 缓存刷新工具](https://www.jsdelivr.com/tools/purge)，再用原地址复查。避免反复刷新或给 URL 加临时参数来代替验证。
+
 ## 12. 人工证据和冲突复核
 
 [人工文件](../data/manual_override.json)中的精确截止时间随条目保留来源链接。国际服证据包括妮姬[四周年](https://game.naver.com/lounge/nikke/board/detail/8360948)和[后续活动](https://game.naver.com/lounge/nikke/board/detail/8474710)、蔚蓝档案[三月活动](https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3394597)和[四月活动](https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3403459)。国服原神以[官方前瞻](https://ys.mihoyo.com/main/news/detail/167657)为准，鸣潮按[官号内容转载](https://www.taptap.cn/moment/880884482826046911)和当期卡片核对午夜。异环按国服、国际服分别保留各自期限。

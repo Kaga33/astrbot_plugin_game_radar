@@ -2,6 +2,24 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.3.3 线上验收 · 2026-12-20 19:10（北京时间）
+
+[正式版 v0.3.3](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.3.3) 已发布。附注标签指向[版本提交 fe16cf5](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/fe16cf5ca666d1969e8a6ef5ca0812979f4a7796)。[CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/50616937623) 的 Ruff 和 263 项测试通过。本地 `uv lock --check`、标准联网复测和旧模型回读通过。GitHub 公开下载的 ZIP 为 371,266 字节，52 个文件逐一匹配源码，包含运行期资源和人工规则。更新说明在提交、标签和 Release 中一致。
+
+发布后从同一提交[手动运行 Update Radar](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/50617050642)，19:07:32 成功结束。19:06:17 生成的[数据提交 41803a1](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/41803a189b7c83f0afd42f71c9c79262b98b5d44)只更新了 `data` 分支的两份快照和看板。下面的数量对应此提交，定时抓取会继续更新。
+
+| 验收项 | 可见码（国服 / 国际服） | 维护 | 结果 |
+| --- | ---: | ---: | --- |
+| [完整快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest_v2.json) | 47（10 / 37） | 33 | 10 款游戏、20 个区服与发布前的可见码及维护窗口一致 |
+| [兼容快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) | 43（6 / 37） | 33 | 仅过滤 4 条妮姬中文码，v0.2.8、v0.3.0、v0.3.1、v0.3.2 原模型均可读取 |
+| [分支首页](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)及 [README](https://github.com/Kaga33/astrbot_plugin_game_radar/blob/data/README.md) | 47（10 / 37） | 33 | 从完整快照重建的 Markdown 完全一致。两个公开页面渲染出的兑换码、分服、期限、维护时段和状态逐条吻合 |
+
+- 与更新前的 70 条可见码、24 条维护相比，移除或暂缓 35 条，补入 12 条，维护覆盖从 14 个区服增至 20 个。完整文件中另有 7 条标记往期的记录未展示。29 条维护已结束，3 条待开始，1 条异环国服延期后实际开服时间未确认。
+- 隔离目录运行插件远程模式，首次请求即通过 GitHub Raw 获取完整文件，合并结果和缓存均与线上快照相同。逐服验证查询、卡片 HTML、工具和转发。隔离订阅从空基线产生 47 条码及 3 条维护，再次处理无重复。未发送真实消息或登录游戏兑换。
+- jsDelivr 的两份 JSON 首次回读命中旧缓存。对这两个路径执行[缓存刷新](https://www.jsdelivr.com/tools/purge)后，用原地址复测，GitHub Raw、镜像和分支内三个文件逐字节一致。验收只覆盖本次访问的节点，后续镜像和客户端仍可能延迟。
+- 云端按纯正则模式运行。妮姬、战双、蔚蓝档案有 5 份过旧清单被跳过。鸣潮国服官网和终末地国服列表或详情有局部失败，鸣潮保留已核实窗口，终末地使用运营方公告。短时活动、受限详情和长图仍有漏抓风险。
+- 仓库已启用每小时第 03、23、43 分钟的计划配置。本次验证的是手动运行，实际调度时刻需看后续日志。CI 和数据任务均提示 `actions/checkout@v4`、`astral-sh/setup-uv@v6` 目标为 Node.js 20，运行器改用 Node.js 24 后成功。后续升级工作流依赖时再验证兼容性。
+
 ## v0.3.3 发布前验证 · 2026-12-20
 
 源码基线为 [a8244e3](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/a8244e3fc2d862bbb261472dda0992b7c92efe37)。以下是本地复测与旧版数据的对照。发布验收以实际工作流和数据分支为准。
