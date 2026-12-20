@@ -105,6 +105,7 @@ class _MaintenanceBrief:
     end_time: datetime | None
     end_time_estimated: bool
     compensation: str
+    unresolved_delay: bool = False
 
 
 @dataclass(frozen=True)
@@ -270,13 +271,21 @@ def _parse_optional_dt(value: Any) -> datetime | None:
 
 
 def _to_maint_brief(raw_maint: Any) -> _MaintenanceBrief:
+    end_time = _parse_optional_dt(_get_field(raw_maint, "end_time", None))
+    estimated = bool(_get_field(raw_maint, "end_time_estimated", False))
+    status = str(_get_field(raw_maint, "status", "") or "")
+    title = str(_get_field(raw_maint, "title", "") or "")
+    delayed = estimated and end_time is None and any(k in title for k in ("延期", "延迟", "延长"))
+    if delayed and status == "completed":
+        status = "unknown"
     return _MaintenanceBrief(
-        status=str(_get_field(raw_maint, "status", "") or ""),
+        status=status,
         version=_get_field(raw_maint, "version", None),
-        title=str(_get_field(raw_maint, "title", "") or ""),
+        title=title,
+        unresolved_delay=delayed,
         start_time=_parse_optional_dt(_get_field(raw_maint, "start_time", None)),
-        end_time=_parse_optional_dt(_get_field(raw_maint, "end_time", None)),
-        end_time_estimated=bool(_get_field(raw_maint, "end_time_estimated", False)),
+        end_time=end_time,
+        end_time_estimated=estimated,
         compensation=str(_get_field(raw_maint, "compensation", "") or ""),
     )
 
@@ -334,6 +343,9 @@ def _derive_game_status(
             )
             chosen = upcoming[0]
             srv_status = "upcoming"
+        elif items and items[0].status == "unknown":
+            chosen = items[0]
+            srv_status = "unknown"
         else:
             chosen = None
             srv_status = "normal"
@@ -388,6 +400,8 @@ def _format_data_meta(
 
 
 def _format_maint_detail(info: _ServerStatusInfo) -> str:
+    if info.maint and info.maint.unresolved_delay:
+        return "维护延期，开服时间未确认"
     if info.status == "unknown":
         return "状态未知（数据暂未同步）"
     if info.status == "normal" or info.maint is None:
@@ -395,6 +409,8 @@ def _format_maint_detail(info: _ServerStatusInfo) -> str:
 
     m = info.maint
     parts: list[str] = []
+    if m.title.startswith("[日服]"):
+        parts.append("日服")
     if m.version:
         ver = m.version.strip()
         parts.append(ver if ver.lower().startswith("v") else f"v{ver}")
@@ -2253,12 +2269,15 @@ def build_maintenance_card_html(
 
     ongoing_cnt = 0
     upcoming_cnt = 0
+    delayed_cnt = 0
     for _, _, items in grouped:
         for _, m in items:
             if m.status == "ongoing":
                 ongoing_cnt += 1
             elif m.status == "upcoming":
                 upcoming_cnt += 1
+            elif m.unresolved_delay:
+                delayed_cnt += 1
 
     srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
     title_text = title_override or (
@@ -2280,6 +2299,11 @@ def build_maintenance_card_html(
             '<span class="sw-badge status-upcoming">'
             f'<span class="badge-label">{upcoming_cnt} 项即将维护</span></span>'
         )
+    elif delayed_cnt:
+        summary_pill = (
+            '<span class="sw-badge status-unknown">'
+            f'<span class="badge-label">{delayed_cnt} 项开服时间未确认</span></span>'
+        )
     else:
         summary_pill = (
             '<span class="sw-badge status-completed">'
@@ -2297,6 +2321,8 @@ def build_maintenance_card_html(
                 overall = "ongoing"
             elif "upcoming" in statuses:
                 overall = "upcoming"
+            elif any(m.unresolved_delay for _, m in items):
+                overall = "unknown"
             elif "completed" in statuses:
                 overall = "completed"
             else:
@@ -2313,6 +2339,8 @@ def build_maintenance_card_html(
                     else ""
                 )
                 countdown = _format_countdown(m.status, m.start_time, m.end_time, ref_now)
+                if m.unresolved_delay:
+                    countdown = "延期，开服时间未确认"
                 if m.start_time is not None:
                     start_s = m.start_time.strftime("%Y-%m-%d %H:%M")
                     if m.end_time is not None:

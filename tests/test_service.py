@@ -912,8 +912,8 @@ def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
     assert bundle.nodes[0][0] == "有效兑换码总览"
     assert "ZZZCN888" in bundle.nodes[0][1]
     assert "ZZZGL999" in bundle.nodes[0][1]
-    assert bundle.nodes[1] == ("#1 绝区零 · 菲林×300", "ZZZCN888")
-    assert bundle.nodes[2] == ("#2 绝区零 · Polychrome×100", "ZZZGL999")
+    assert bundle.nodes[1] == ("#1 绝区零 · 国服 · 菲林×300", "ZZZCN888")
+    assert bundle.nodes[2] == ("#2 绝区零 · 国际服 · Polychrome×100", "ZZZGL999")
     assert "ZZZOLD00" not in "\n".join(text for _, text in bundle.nodes)
 
     # Empty game, unmatched server, or unknown game -> None
@@ -921,7 +921,7 @@ def test_build_codes_forward_bundle_single_multi_and_empty() -> None:
     assert build_codes_forward_bundle(data, "wuthering_waves", server="cn") is None
     assert build_codes_forward_bundle(data, "unknown_game") is None
 
-    # Single game with > 15 codes -> all pure-code nodes (capped at max_pure_nodes=50)
+    # Single game with > 15 codes -> all pure-code nodes in the default bundle
     many_codes = [
         RedeemCode(
             code=f"LONG{idx:02d}",

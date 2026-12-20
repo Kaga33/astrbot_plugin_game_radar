@@ -36,15 +36,18 @@ class GenshinAdapter(BaseGameAdapter):
 
 ### 2. 数据源与安全规范
 
-- **只使用公开、免登录的官方/社区 JSON 接口**，禁止硬编码任何私有 Cookie、Token 或绕过验证码/风控逻辑。
+- 仅用公开免登录的官方或社区 JSON、HTML、RSS。禁止硬编码私有 Cookie、Token 或绕过验证码、风控。社区转载标明出处，不能只凭语言或时区推断区服。
 - **多个来源各自捕获异常**：单个数据源失败时记录 `logger.warning(...)`（已知受 Cloudflare/WAF 限制的海外备源返回 403 时短路并记一次 `INFO`）并继续尝试其他来源，不要让单个接口阻断整款游戏；**但若该游戏的全部数据源均失败，请抛出异常**，以便上层识别失败并触发 `stale` / `bundled` 兜底回退。
 - **时间统一东八区 (`+08:00`)**：使用相对导入（如 `from ..config import CN_TZ` 与 `from ..extractors import ...`），严禁在 `src/` 内使用 `from src.xxx`。
-- **过滤与退役规范**：维护解析须跳过「不停服更新公告」等非停服热更通告；若接入权威兑换码聚合主源并希望下架无过期时间条目自动退役，请声明 `authoritative_code_sources`。
+- 维护解析跳过不停服更新，区分预告、延期、开服时间修订和补偿领取条件。按服验证起止、时区和补偿。仅能核实延期时保留空结束时间。
+- 需要自动下架时声明 `authoritative_code_sources`，每轮先清空范围，验证响应结构后才能用 `mark_authoritative_code_scope` 登记实际读取的区服。用 `note_issue` 报告局部失败，用 `record_expired` 传递明确归档。社区说法冲突时只暂缓对应的无期限码，详见 [数据源约定](docs/DATA_SOURCES.md)。
 - **优先使用父类辅助方法**：
   - `self.build_codes_from_text(...)` 内置 4 层兑换码有效期确认链（接口结构化字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）。
   - `self.build_maintenance_from_text(...)` 内置正则 + 可选 LLM 补全 + 预计时长/默认 5 小时推算。
 
 ### 3. 添加单元测试
+
+适配器改动应覆盖错误的 200 响应、单服失败、有效空表、过期和历史码、错服、已过期记录再合并及同一输入重复运行。对照真实抓取时，将同一份历史快照复制到仓库外，使用 `--dry-run --out` 和 `--full-out` 指向副本。另在隔离的空目录走插件直连与远程路径。历史回放、模拟响应和真实在线结果应分别记录。
 
 1. 在 `tests/fixtures/` 中添加裁剪后的真实接口返回样例（不要包含敏感或个人数据）。
 2. 在对应分组测试文件（如 `tests/test_adapters_t2.py`、`tests/test_adapters_hoyoverse.py`、`tests/test_adapters_kuro.py`）中使用 `respx` 模拟 HTTP 请求并验证 `fetch_codes()`、`fetch_maintenance()`、部分来源失败容错与全源失败抛异常。
@@ -55,3 +58,9 @@ class GenshinAdapter(BaseGameAdapter):
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m pytest -q
 ```
+
+### 4. 发布和复核
+
+[项目发布规范](AGENTS.md#5-版本与线上验收)说明了版本文件、附注标签和更新说明的要求。发布时请在[更新记录](docs/CHANGELOG.md)写明用户可见的行为变化、兼容性及配置影响。
+
+代码推送到 `main` 后由 CI 运行测试。数据更新由独立的 [Update Radar](.github/workflows/update.yml) 工作流负责。手动验收时请核对运行对应的源码提交和日志，检查两份快照与看板，并在[交接文档](docs/HANDOFF.md)分别记录实际发布结果和外部限制。

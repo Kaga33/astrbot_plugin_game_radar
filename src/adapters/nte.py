@@ -13,7 +13,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from ..config import CN_TZ
-from ..extractors import extract_codes, is_code_related, is_maintenance_title
+from ..extractors import extract_codes, extract_time_range, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, ServerRegion
@@ -31,7 +31,7 @@ from ._web_utils import (
     request_text,
     strip_style_script_html,
 )
-from .base import BaseGameAdapter
+from .base import BaseGameAdapter, compute_maintenance_status
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
@@ -54,6 +54,7 @@ NTE_PRYDWEN_CODES_URL = "https://www.prydwen.gg/neverness-to-everness/codes"
 NTE_NTEBUILD_CODES_URL = "https://www.ntebuild.com/codes"
 NTE_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/neverness-to-everness/codes"
 NTE_ALI213_SEARCH_URL = build_ali213_search_url("异环+兑换码")
+NTE_CN_PREVIEW_URL = "https://sifangshangxia.cn/preview.html"
 
 _CN_RECAP_MAX_AGE_DAYS = 30
 _ALI213_MAX_AGE_DAYS = 45
@@ -110,6 +111,98 @@ class _NTEArticle:
     published_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class _CNPreview:
+    version: str
+    published: datetime
+    launch: datetime
+    official_url: str
+
+    @property
+    def section(self) -> str:
+        return "v" + self.version.replace(".", "")
+
+
+def _cn_preview_batch(articles: list[_NTEArticle], now: datetime) -> _CNPreview | None:
+    """Bind a community preview to the mainland site's version and actual launch date."""
+    for article in articles:
+        published = article.published_at
+        if (
+            not published or not timedelta(0) <= now - published <= timedelta(days=30)
+            or not article.url.startswith(NTE_CN_BASE_URL + "/news/")
+        ):
+            continue
+        version = re.search(r"(\d+\.\d+)\s*版本前瞻特别节目", article.title)
+        release = re.search(
+            r"将于\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*版本(?:停服)?更新后", article.text
+        )
+        if not version or not release:
+            continue
+        month, day = int(release[1]), int(release[2])
+        try:
+            year = published.year + int(month < published.month)
+            launch = datetime(year, month, day, tzinfo=CN_TZ)
+        except ValueError:
+            continue
+        if timedelta(0) < launch - published <= timedelta(days=30):
+            return _CNPreview(version[1], published, launch, article.url)
+    return None
+
+
+def _parse_cn_preview(page: str, batch: _CNPreview) -> list[tuple[str, str, datetime]]:
+    """Read only the matching static preview. Other sections include previous versions."""
+    if len(page) > 1_000_000 or not re.search(r"<title>[^<]*异环[^<]*</title>", page):
+        raise ValueError("四方上下异环页面标识缺失")
+    sections = dict(re.findall(
+        r'<section\b[^>]*\bid="(v\d+-(?:summary|s2))"[^>]*>(.*?)</section>', page, re.S
+    ))
+    summary = _clean_text(sections.get(f"{batch.section}-summary", ""))
+    block = sections.get(f"{batch.section}-s2", "")
+    text = _clean_text(block)
+    version = re.escape(batch.version)
+    launch = re.search(r"开服\s*(\d+)\s*月\s*(\d+)\s*日\s*版本(?:停服)?更新后", summary)
+    if (
+        not re.search(rf"版本\s*{version}(?!\d)", summary)
+        or not launch or (int(launch[1]), int(launch[2])) != (batch.launch.month, batch.launch.day)
+        or not re.search(rf"(?<![\d.]){version}\s*(?:版本)?前瞻特别节目", text)
+        or re.search(
+            r"国际服|海外服|外服|全球服|港澳台|日服|韩服|global|国服不可用|仅限|渠道专属",
+            summary + text, re.I,
+        )
+    ):
+        raise ValueError("四方上下前瞻与国服版本或开服日期不符")
+    deadline = re.search(
+        r"有效期至\s*(20\d\d-\d\d-\d\d \d\d:\d\d(?::\d\d)?)"
+        r"(?:\s*\((?:UTC\+8|北京时间)\))?\s*(?=[。；，,;]|$)", text
+    )
+    if (
+        not deadline or text.count("有效期至") != 1
+        or re.search(r"UTC\s*(?!\+8\b)[+-]\d+", text, re.I)
+    ):
+        raise ValueError("四方上下缺少国服精确截止时间")
+    expiry = datetime.fromisoformat(deadline[1]).replace(tzinfo=CN_TZ)
+    if not batch.published < expiry <= min(batch.launch, batch.published + timedelta(days=14)):
+        raise ValueError("四方上下截止时间超出对应前瞻批次")
+
+    rows: list[tuple[str, str, datetime]] = []
+    for card in re.findall(r'<div class="codecard">(.*?)</div>', block, re.S):
+        code = re.search(
+            r'<button\b[^>]*\bdata-code="([a-zA-Z0-9]+)"[^>]*>(.*?)</button>', card, re.S
+        )
+        if (
+            not code or not is_valid_promo_code(code[1])
+            or _clean_text(code[2]).removesuffix("点复制").strip() != code[1]
+            or is_single_use_code_line(_clean_text(card))
+        ):
+            continue
+        rewards = [_clean_text(line) for line in re.findall(r"<li>(.*?)</li>", card, re.S)]
+        if rewards and all(re.fullmatch(r"[\u4e00-\u9fff]{1,24}×[1-9]\d{0,8}", r) for r in rewards):
+            rows.append((code[1], "、".join(rewards), expiry))
+    if not rows:
+        raise ValueError("四方上下未返回可核对的前瞻码及奖励")
+    return rows
+
+
 def _clean_text(raw_html: str) -> str:
     return " ".join(strip_style_script_html(raw_html).split())
 
@@ -156,9 +249,79 @@ def _is_maint_news_title(title: str) -> bool:
         return False
     return (
         is_maintenance_title(normalized)
+        or _is_revision(normalized)
         or "停服维护" in normalized
         or ("版本" in normalized and "更新公告" in normalized)
     )
+
+
+def _is_revision(title: str) -> bool:
+    return any(key in title for key in (
+        "延迟开服", "延期开服", "维护延长", "维护延期", "维护结束", "维护完成", "开服时间更新",
+    ))
+
+
+def _apply_revision(
+    article: _NTEArticle, results: list[MaintenanceInfo], now: datetime, server: ServerRegion
+) -> None:
+    """Match a revision to a single same-server window, never to a reward cutoff."""
+    published = article.published_at
+    if not published:
+        return
+    text = article.text.split("补偿领取条件", 1)[0]
+    schedule = re.search(
+        r"原定于?(?:今日|今天)?\s*(\d{1,2}:\d{2})\s*[-~至—]\s*(\d{1,2}:\d{2})", text
+    )
+    if schedule:
+        start, _ = extract_time_range(f"{published:%Y-%m-%d} {schedule[1]}-{schedule[2]}", now)
+        matches = [m for m in results if m.server == server and m.start_time == start]
+        if start and not matches and "维护" in text:
+            # The first post may have fallen off the list or its detail may have failed.
+            matches = [MaintenanceInfo(
+                game_id="nte", server=server, title=article.title,
+                start_time=start, status="ongoing", updated_at=now,
+            )]
+    else:
+        matches = [
+            m for m in results if m.server == server and m.start_time.date() == published.date()
+        ]
+    if len(matches) != 1:
+        return
+    original = matches[0]
+    revised = re.search(
+        r"(?:延长至|延迟至|开服时间(?:调整)?为|(?:已于|将于)(?=[^。，]{0,18}(?:结束|开服|完成)))"
+        r"\s*(?:今日)?(\d{1,2}:\d{2})", text
+    )
+    end = None
+    if revised:
+        hour, minute = map(int, revised[1].split(":"))
+        if hour > 23 or minute > 59:
+            return
+        end = published.replace(hour=hour, minute=minute, second=0)
+        if end <= original.start_time:
+            return
+    elif not re.search("延迟|延期|延长", article.title):
+        return
+    extra = re.search(r"每延迟\s*\d+\s*小时[^，。\n]{0,40}追加[^，。\n]{1,50}", text)
+    compensation = original.compensation
+    if extra and extra[0] not in compensation:
+        compensation = "，".join(filter(None, (compensation, extra[0])))
+    # The 24h horizon retires only the notification, never invent an actual reopening time.
+    status = compute_maintenance_status(
+        now, original.start_time, end or original.start_time + timedelta(days=1)
+    )
+    revision = original.model_copy(update={
+        "title": article.title if end is None else f"{article.title}（开服时间更新）",
+        "source_url": article.url,
+        "compensation": compensation,
+        "end_time": end,
+        "end_time_estimated": end is None,
+        "status": status,
+    })
+    if original not in results:
+        results.append(revision)
+    elif not original.confirmed_revision or end is not None:
+        results[results.index(original)] = revision
 
 
 def _is_code_news_title(title: str) -> bool:
@@ -304,7 +467,7 @@ def _parse_ntebuild_codes(
     seen: set[str] = set()
     table_match = _NTEBUILD_TABLE_RE.search(page_html)
     if not table_match:
-        return active, expired_codes
+        raise ValueError("NTEBuild 兑换码表缺失")
 
     rows = _NTEBUILD_ROW_RE.findall(table_match.group(1))
     for row_html in rows[1:]:
@@ -333,6 +496,8 @@ def _parse_ntebuild_codes(
         tags = ["限额"] if _LIMITED_RE.search(row_summary) else []
         active.append((code, reward, channel, tags, row_summary))
 
+    if not active and not expired_codes:
+        raise ValueError("NTEBuild 未返回可验证的兑换码行")
     return active, expired_codes
 
 
@@ -360,6 +525,7 @@ class NTEAdapter(BaseGameAdapter):
         self._sem = asyncio.Semaphore(3)
         self._cn_articles_cache: list[_NTEArticle] | None = None
         self._global_articles_cache: list[_NTEArticle] | None = None
+        self._cn_mixed_case: set[str] = set()
 
     async def _fetch_site_articles(
         self,
@@ -378,7 +544,8 @@ class NTEAdapter(BaseGameAdapter):
             listings = _parse_newsdata_js(raw_js, section_key)
         except Exception as exc:
             last_exc = exc
-            logger.debug("NTE newsData JS %s failed, trying HTML fallback: %s", js_url, exc)
+            self.note_issue(f"{urlparse(js_url).hostname}/index")
+            logger.debug("NTE newsData JS %s failed: %s", js_url, format_http_error(exc))
 
         if not listings:
             html_succeeded = False
@@ -394,7 +561,8 @@ class NTEAdapter(BaseGameAdapter):
                             listings.append((title, href, pub_dt))
                 except Exception as exc:
                     last_exc = exc
-                    logger.debug("NTE HTML listing %s failed: %s", list_url, exc)
+                    self.note_issue(f"{urlparse(list_url).hostname}/list")
+                    logger.debug("NTE HTML listing %s failed: %s", list_url, format_http_error(exc))
             if not html_succeeded and last_exc is not None:
                 raise last_exc
 
@@ -404,6 +572,8 @@ class NTEAdapter(BaseGameAdapter):
             if not _is_relevant_news_title(title):
                 continue
             abs_url = urljoin(base_url, raw_href)
+            if urlparse(abs_url).hostname != urlparse(base_url).hostname:
+                continue
             if not _is_valid_article_url(abs_url) or abs_url in seen_urls:
                 continue
             seen_urls.add(abs_url)
@@ -416,7 +586,8 @@ class NTEAdapter(BaseGameAdapter):
                 try:
                     detail_html = await request_text(self.client, "GET", url)
                 except Exception as exc:
-                    logger.debug("NTE detail %s failed: %s", url, exc)
+                    self.note_issue(f"{urlparse(base_url).hostname}/detail")
+                    logger.debug("NTE detail %s failed: %s", url, format_http_error(exc))
                     return None
                 fragment = _extract_article_fragment(detail_html)
                 return _NTEArticle(
@@ -428,6 +599,8 @@ class NTEAdapter(BaseGameAdapter):
                 )
 
         loaded = await asyncio.gather(*(_load(t, u, d) for t, u, d in candidates[:6]))
+        if loaded and not any(loaded):
+            raise ValueError("异环候选公告详情全部读取失败")
         return [art for art in loaded if art is not None]
 
     async def _get_articles(self, server: ServerRegion) -> list[_NTEArticle]:
@@ -488,6 +661,7 @@ class NTEAdapter(BaseGameAdapter):
                         source_url=article.url,
                         server=server,
                         channel=channel,
+                        published_at=article.published_at,
                         structured_codes=candidates,
                     )
 
@@ -572,7 +746,7 @@ class NTEAdapter(BaseGameAdapter):
         results: list[RedeemCode] = []
         seen_codes: set[str] = set()
 
-        for title, url, text, _pub_dt in articles:
+        for title, url, text, pub_dt in articles:
             cn_scoped = extract_ali213_cn_scoped_text(title, text, require_explicit_cn=True)
             if not cn_scoped:
                 continue
@@ -582,7 +756,10 @@ class NTEAdapter(BaseGameAdapter):
             structured: list[tuple[str, str, datetime | None]] = []
             for raw_code, raw_reward in extracted:
                 code = raw_code.strip().upper()
-                if not is_valid_promo_code(code) or code in seen_codes:
+                if (
+                    not is_valid_promo_code(code) or code in seen_codes
+                    or code in self._cn_mixed_case or (code, "cn") in self.expired_code_keys
+                ):
                     continue
                 seen_codes.add(code)
                 reward = (raw_reward or "").strip()
@@ -608,17 +785,44 @@ class NTEAdapter(BaseGameAdapter):
                     source_url=url,
                     server="cn",
                     channel=channel,
+                    published_at=pub_dt,
                     structured_codes=structured,
                 )
             )
 
         return results
 
+    async def _fetch_cn_preview_codes(
+        self, batch: _CNPreview, official_undated: set[str]
+    ) -> list[RedeemCode]:
+        page = await request_text(
+            self.client, "GET", NTE_CN_PREVIEW_URL, max_retries=1, follow_redirects=False,
+        )
+        current: list[tuple[str, str, datetime]] = []
+        for code, reward, deadline in _parse_cn_preview(page, batch):
+            if deadline <= self.now:
+                # Expired batches can retire a known CN code, never create an entry.
+                self.record_expired([code], "cn")
+                if code in official_undated:
+                    current.append((code, reward, deadline))
+            elif code != code.upper():
+                # The guide says case matters, while the public code model uppercases.
+                self._cn_mixed_case.add(code.upper())
+            else:
+                current.append((code, reward, deadline))
+        return await self.build_codes_from_text(
+            title=f"四方上下 · 异环 {batch.version} 版本前瞻特别节目（国服）",
+            text="",
+            source_url=f"{NTE_CN_PREVIEW_URL}#{batch.section}-s2",
+            server="cn", channel="前瞻直播", structured_codes=current,
+            published_at=batch.published,
+        )
+
     async def _fetch_official_maintenance(self, server: ServerRegion) -> list[MaintenanceInfo]:
         articles = await self._get_articles(server)
         results: list[MaintenanceInfo] = []
         for article in articles:
-            if not _is_maint_news_title(article.title):
+            if not _is_maint_news_title(article.title) or _is_revision(article.title):
                 continue
             info = await self.build_maintenance_from_text(
                 title=article.title,
@@ -628,6 +832,9 @@ class NTEAdapter(BaseGameAdapter):
             )
             if info is not None:
                 results.append(info)
+        for article in reversed(articles):
+            if _is_revision(article.title):
+                _apply_revision(article, results, self.now, server)
         return results
 
     async def _fetch_prydwen_codes(self) -> tuple[list[RedeemCode], set[str]]:
@@ -669,7 +876,9 @@ class NTEAdapter(BaseGameAdapter):
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
         page_html = await request_text(self.client, "GET", NTE_POCKETTACTICS_CODES_URL)
         results: list[RedeemCode] = []
-        for code, reward, channel, tags, li_text in parse_pockettactics_codes(page_html):
+        for code, reward, channel, tags, li_text in parse_pockettactics_codes(
+            page_html, now=self.now
+        ):
             results.extend(
                 await self.build_codes_from_text(
                     title="PocketTactics NTE Codes",
@@ -683,10 +892,10 @@ class NTEAdapter(BaseGameAdapter):
             )
         return results
 
-    @staticmethod
     def _log_source_error(
-        source_name: str, exc: Exception, *, allow_403_info: bool = False
+        self, source_name: str, exc: Exception, *, allow_403_info: bool = False
     ) -> None:
+        self.note_issue(source_name.removeprefix("_fetch_"))
         summary = format_http_error(exc)
         if allow_403_info and is_http_status(exc, 403):
             logger.info(
@@ -699,6 +908,7 @@ class NTEAdapter(BaseGameAdapter):
 
     async def fetch_codes(self) -> list[RedeemCode]:
         self.reset_authoritative_code_scopes()
+        self._cn_mixed_case.clear()
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
         expired_codes: set[str] = set()
@@ -719,25 +929,34 @@ class NTEAdapter(BaseGameAdapter):
         try:
             prydwen_codes, prydwen_expired = await self._fetch_prydwen_codes()
             expired_codes.update(prydwen_expired)
+            self.record_expired(prydwen_expired, "global")
             agg_codes.extend(prydwen_codes)
             succeeded += 1
             agg_succeeded = True
             self.mark_authoritative_code_scope(NTE_PRYDWEN_CODES_URL, "global")
-            self.mark_authoritative_code_scope(NTE_NTEBUILD_CODES_URL, "global")
-            self.mark_authoritative_code_scope(NTE_POCKETTACTICS_CODES_URL, "global")
         except Exception as exc:
             last_exc = exc
             self._log_source_error(self._fetch_prydwen_codes.__name__, exc, allow_403_info=True)
 
-        if not agg_succeeded or not agg_codes:
+        if agg_codes and all(item.expire_at is None for item in agg_codes):
+            # An entirely undated list warrants an archive cross-check. Do not
+            # add backup-only codes or treat it as a full replacement listing.
+            try:
+                _, archived = await self._fetch_ntebuild_codes()
+                self.hold_undated_keys.update(
+                    (item.code, "global") for item in agg_codes if item.code in archived
+                )
+            except Exception as exc:
+                self._log_source_error("NTEBuild/check", exc, allow_403_info=True)
+        elif not agg_succeeded or not agg_codes:
             try:
                 ntebuild_codes, ntebuild_expired = await self._fetch_ntebuild_codes()
                 expired_codes.update(ntebuild_expired)
+                self.record_expired(ntebuild_expired, "global")
                 agg_codes.extend(ntebuild_codes)
                 succeeded += 1
                 agg_succeeded = True
                 self.mark_authoritative_code_scope(NTE_NTEBUILD_CODES_URL, "global")
-                self.mark_authoritative_code_scope(NTE_POCKETTACTICS_CODES_URL, "global")
             except Exception as exc:
                 last_exc = exc
                 self._log_source_error(
@@ -771,6 +990,27 @@ class NTEAdapter(BaseGameAdapter):
                 last_exc = exc
                 self._log_source_error(f"_fetch_official_codes({server})", exc)
 
+        batch = _cn_preview_batch(self._cn_articles_cache or [], self.now)
+        undated = {
+            item.code: idx for idx, item in enumerate(all_codes)
+            if batch and item.server == "cn" and item.source_url == batch.official_url
+            and item.expire_at is None
+        }
+        if batch and (needs_cn_backup or undated):
+            try:
+                preview = await self._fetch_cn_preview_codes(batch, set(undated))
+                for item in preview:
+                    if item.code in undated:
+                        idx = undated[item.code]
+                        all_codes[idx] = all_codes[idx].model_copy(
+                            update={"expire_at": item.expire_at, "status": item.status}
+                        )
+                if needs_cn_backup:
+                    _append_unique(preview)
+                succeeded += 1
+            except Exception as exc:
+                last_exc = exc
+                self._log_source_error("cn/四方上下", exc, allow_403_info=True)
         if needs_cn_backup:
             try:
                 ali213_codes = await self._fetch_ali213_cn_codes(
@@ -785,7 +1025,9 @@ class NTEAdapter(BaseGameAdapter):
                 )
 
         if succeeded == 0 and last_exc is not None:
-            raise RuntimeError(f"All NTE code sources failed: {last_exc}") from last_exc
+            raise RuntimeError(
+                f"All NTE code sources failed: {format_http_error(last_exc)}"
+            ) from last_exc
         return all_codes
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
@@ -804,6 +1046,7 @@ class NTEAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
+                self.note_issue(server)
                 logger.warning(
                     "NTE maintenance source (%s) failed: %s",
                     server,
@@ -811,5 +1054,7 @@ class NTEAdapter(BaseGameAdapter):
                 )
 
         if succeeded == 0 and last_exc is not None:
-            raise RuntimeError(f"All NTE maintenance sources failed: {last_exc}") from last_exc
+            raise RuntimeError(
+                f"All NTE maintenance sources failed: {format_http_error(last_exc)}"
+            ) from last_exc
         return all_maint

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -110,6 +111,7 @@ _CARD_DATA_TIMEOUT_SECONDS = 6.0
 _FORWARD_SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"aiocqhttp"})
 _DEFAULT_FORWARD_UIN = "10000"
 _LLM_TOOL_FORWARD_THRESHOLD = 5
+_CODES_PER_FORWARD = 50
 
 _HELP_CARD_RENDER_OPTIONS: dict[str, Any] = {
     "type": "jpeg",
@@ -284,6 +286,14 @@ def _build_image_message_chain(img_ref: str) -> MessageChain | None:
         return chain
 
 
+def _code_batches(
+    sections: list[tuple[str, str]],
+) -> Iterator[tuple[int, list[tuple[str, str]]]]:
+    """Keep the ranked order and never truncate codes to fit one OneBot message."""
+    for offset in range(0, len(sections), _CODES_PER_FORWARD):
+        yield offset, sections[offset : offset + _CODES_PER_FORWARD]
+
+
 def _build_nodes_component(sections: list[tuple[str, str]], uin: str) -> Any:
     nodes = [
         Node(uin=uin, name=sender, content=[Plain(text)])
@@ -441,6 +451,56 @@ class GameRadarPlugin(Star):
                 pass
         return False, uin
 
+    async def _send_code_batches(
+        self,
+        umo: str,
+        uin: str,
+        sections: list[tuple[str, str]],
+        image: str,
+        overview: tuple[str, str] | None,
+    ) -> tuple[int, bool]:
+        """Return the number accepted by the adapter and whether plain text was needed."""
+
+        async def send(chain: MessageChain) -> None:
+            if await self.context.send_message(umo, chain) is False:
+                raise RuntimeError("平台未接受消息")
+
+        mixed = False
+        for offset, batch in _code_batches(sections):
+            card = image if offset == 0 else ""
+            try:
+                nodes, _ = _build_codes_nodes_component(
+                    batch,
+                    uin,
+                    overview_img_ref=card,
+                    overview_text_node=overview if offset == 0 else None,
+                )
+                await send(_build_forward_message_chain(nodes))
+                continue
+            except Exception as exc:
+                logger.warning("从第 %d 条兑换码起的合并转发失败：%s", offset + 1, exc)
+
+            # Retry just this batch. The overview and earlier batches may already be visible.
+            if card:
+                try:
+                    chain = _build_image_message_chain(card)
+                    if chain is not None:
+                        await send(chain)
+                except Exception as exc:
+                    logger.warning("外发卡片失败，继续发送纯码：%s", exc)
+                try:
+                    await send(_build_forward_message_chain(_build_nodes_component(batch, uin)))
+                    continue
+                except Exception as exc:
+                    logger.warning("纯码转发失败，降级纯文本：%s", exc)
+            try:
+                await send(MessageChain().message("\n".join(code for _, code in batch)))
+                mixed = True
+            except Exception as exc:
+                logger.warning("仅发送了前 %d 个兑换码，纯文本投递失败：%s", offset, exc)
+                return offset, mixed
+        return len(sections), mixed
+
     async def _push_once(self) -> int:
         targets = self.subscriptions.list_targets()
         if not targets:
@@ -498,39 +558,12 @@ class GameRadarPlugin(Star):
                     if supports_forward and payload.codes_nodes:
                         intro_text = str(payload.codes_intro or "🎁 新增有效兑换码推送")
                         await self.context.send_message(umo, MessageChain().message(intro_text))
-                        try:
-                            nodes_comp, _ = _build_codes_nodes_component(
-                                payload.codes_nodes,
-                                uin,
-                                overview_img_ref=codes_img,
-                                overview_text_node=payload.codes_overview_node,
-                            )
-                            await self.context.send_message(
-                                umo, _build_forward_message_chain(nodes_comp)
-                            )
-                            codes_delivered = True
-                        except Exception as fwd_exc:
-                            logger.warning(
-                                "推送兑换码合并转发消息到 %s 失败，尝试退回外发卡片/纯文本：%s",
-                                umo,
-                                fwd_exc,
-                            )
-                            img_chain = _build_image_message_chain(codes_img) if codes_img else None
-                            if img_chain is not None and payload.codes_pure_text:
-                                try:
-                                    await self.context.send_message(umo, img_chain)
-                                    await self.context.send_message(
-                                        umo, MessageChain().message(payload.codes_pure_text)
-                                    )
-                                    codes_delivered = True
-                                except Exception:
-                                    pass
-                            if not codes_delivered:
-                                fallback = payload.codes_plain_fallback or payload.plain_text
-                                await self.context.send_message(
-                                    umo, MessageChain().message(fallback)
-                                )
-                                codes_delivered = True
+                        accepted, _ = await self._send_code_batches(
+                            umo, uin, payload.codes_nodes, codes_img, payload.codes_overview_node
+                        )
+                        if accepted < len(payload.codes_nodes):
+                            continue
+                        codes_delivered = True
                     else:
                         img_chain = _build_image_message_chain(codes_img) if codes_img else None
                         if img_chain is not None and payload.codes_pure_text:
@@ -604,29 +637,37 @@ class GameRadarPlugin(Star):
 
         if _supports_forward_message(event):
             uin = _resolve_forward_uin(event)
-            try:
-                nodes_comp, used_img = _build_codes_nodes_component(
-                    bundle.pure_code_nodes,
-                    uin,
-                    overview_img_ref=img_url,
-                    overview_text_node=bundle.text_overview_node,
-                )
-                forward_res = event.chain_result([nodes_comp])
-                if img_url and not used_img:
-                    return [
-                        event.plain_result(bundle.intro),
-                        event.image_result(img_url),
-                        forward_res,
-                    ]
-                return [event.plain_result(bundle.intro), forward_res]
-            except Exception as exc:
-                logger.warning("构造兑换码合并转发消息失败，尝试退回非转发模式：%s", exc)
-                if img_url:
-                    return [
-                        event.image_result(img_url),
-                        event.plain_result(bundle.pure_codes_text),
-                    ]
-                return [event.plain_result(format_codes_message(data, gid, server=srv))]
+            results = [event.plain_result(bundle.intro)]
+            for offset, batch in _code_batches(bundle.pure_code_nodes):
+                card = img_url if offset == 0 else ""
+                try:
+                    nodes, used_img = _build_codes_nodes_component(
+                        batch,
+                        uin,
+                        overview_img_ref=card,
+                        overview_text_node=(
+                            bundle.text_overview_node if offset == 0 and not card else None
+                        ),
+                    )
+                    forward = event.chain_result([nodes])
+                    if card and not used_img:
+                        results.append(event.image_result(card))
+                    results.append(forward)
+                    continue
+                except Exception as exc:
+                    logger.warning("构造第 %d 条起的兑换码合并消息失败：%s", offset + 1, exc)
+                if card:
+                    try:
+                        results.append(event.image_result(card))
+                    except Exception as exc:
+                        logger.warning("外发卡片构造失败，继续发送纯码：%s", exc)
+                    try:
+                        results.append(event.chain_result([_build_nodes_component(batch, uin)]))
+                        continue
+                    except Exception as exc:
+                        logger.warning("纯码转发构造失败：%s", exc)
+                results.append(event.plain_result("\n".join(code for _, code in batch)))
+            return results
 
         if img_url:
             return [event.image_result(img_url), event.plain_result(bundle.pure_codes_text)]
@@ -1081,6 +1122,7 @@ class GameRadarPlugin(Star):
             return format_maintenance_message(data, gid, server=srv)
 
         forwarded_codes = False
+        mixed_delivery = False
         if (
             count_active_codes(data, gid, server=srv) > _LLM_TOOL_FORWARD_THRESHOLD
             and _supports_forward_message(event)
@@ -1101,17 +1143,20 @@ class GameRadarPlugin(Star):
                             theme=self.card_theme,
                         )
                         img_url = await self._render_card_image(codes_html, "LLM 兑换码卡片")
-                    nodes_comp, _ = _build_codes_nodes_component(
-                        bundle.pure_code_nodes,
-                        uin,
-                        overview_img_ref=img_url,
-                        overview_text_node=bundle.text_overview_node,
-                    )
-                    await self.context.send_message(
+                    accepted, mixed_delivery = await self._send_code_batches(
                         event.unified_msg_origin,
-                        _build_forward_message_chain(nodes_comp),
+                        uin,
+                        bundle.pure_code_nodes,
+                        img_url,
+                        bundle.text_overview_node,
                     )
-                    forwarded_codes = True
+                    total = len(bundle.pure_code_nodes)
+                    if 0 < accepted < total:
+                        return (
+                            f"已向当前会话发送前 {accepted} 个兑换码，其余 {total - accepted} 个"
+                            "未能发送。请提醒用户按游戏或区服重新查询，切勿重复已发兑换码。"
+                        )
+                    forwarded_codes = accepted == total
                 except Exception as exc:
                     logger.warning("LLM Tool 发送兑换码合并转发失败，已降级为精简文本：%s", exc)
 
@@ -1122,4 +1167,5 @@ class GameRadarPlugin(Star):
             source_tag=source,
             server=srv,
             forwarded_codes=forwarded_codes,
+            mixed_delivery=mixed_delivery,
         )

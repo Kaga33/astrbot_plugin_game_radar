@@ -18,13 +18,19 @@
 - **明日方舟：终末地** (`endfield`) · 别名：`终末地` / `zmd` / `endfield`
 - **异环** (`nte`) · 别名：`异环` / `nte` / `yh`
 
-下游机器人插件、前端页面或脚本可以直接拉取仓库 `data` 分支内的标准化 JSON 数据文件：
+查看 [最新正式版与更新说明](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/latest)。
+
+下游机器人、前端页面或脚本可直接读取 `data` 分支的 JSON。需要中文兑换码时请使用完整快照。
 
 ```text
-# GitHub Raw
+# GitHub Raw 完整快照
+https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest_v2.json
+
+# GitHub Raw 旧版兼容快照
 https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json
 
-# jsDelivr 镜像回退
+# jsDelivr 镜像
+https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest_v2.json
 https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 ```
 
@@ -32,15 +38,15 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 
 ## 实时雷达看板
 
-> 本项目已将 GitHub Actions 定时抓取产出的实时看板与 `latest.json` 拆分托管至独立孤儿分支 [`data`](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)，以保持 `main` 分支纯净。
+> GitHub Actions 将两份快照和实时看板托管在独立的 [`data` 分支](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)。看板使用完整快照，显示筛选后的有效码和维护记录。
 
 - 📊 **在线查看实时看板（维护与兑换码表格）**：[前往 `data` 分支看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)
-- 📦 **GitHub Raw JSON**：`https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json`
-- ⚡ **jsDelivr 镜像**：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
+- 📦 [完整快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest_v2.json) · [旧版兼容快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json)
+- ⚡ [完整快照镜像](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest_v2.json) · [旧版兼容镜像](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
 
-## 数据结构 (`latest.json`)
+## 数据结构 (`latest.json` 和 `latest_v2.json`)
 
 所有时间字段均为 ISO-8601 格式且统一为东八区（`+08:00`）。
 
@@ -58,8 +64,10 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 | `source_url` | `string` | 来源链接 |
 | `expire_at` | `string \| null` | 过期时间（`+08:00`），4 层确认后仍未公布则为 `null` |
 | `status` | `"active" \| "expired"` | 有效状态（每次运行按东八区当前时间自动流转） |
-| `first_seen_at` | `string` | 首次收录时间（用于无明确过期时间码的 14 天 TTL 过期判定） |
+| `first_seen_at` | `string` | 首次收录时间，重复抓取不重置 |
 | `updated_at` | `string` | 该条目最近一次实质性更新的时间 |
+
+展示时同时检查 `status` 和“往期”标记。无期限码默认保留 14 天。实际查到对应服有效清单仍列出的条目可在期限届满后续期，标注“在架”。只读缓存不会续期。来源明确下架会提前停止展示，人工常驻码豁免这项时限。公开来源无法保证每个账号均可兑换。
 
 ### 维护信息 (`MaintenanceInfo`)
 
@@ -71,11 +79,13 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 | `title` | `string` | 维护公告标题 |
 | `start_time` | `string` | 维护开始时间（`+08:00`） |
 | `end_time` | `string \| null` | 维护结束时间（`+08:00`） |
-| `end_time_estimated` | `bool` | 若公告既未写结束时间也未写预计时长，按默认时长推算时为 `true` |
+| `end_time_estimated` | `bool` | 按默认时长推算时为 `true`。公告明确延期且开服待定时为 `true`，同时 `end_time` 留空 |
 | `compensation` | `string` | 停服维护补偿说明 |
 | `status` | `"upcoming" \| "ongoing" \| "completed"` | 维护状态（自动流转） |
 | `source_url` | `string` | 来源链接 |
 | `updated_at` | `string` | 最近一次实质性更新时间 |
+
+每服保留最近一条维护记录，历史记录默认保留 30 天。公告明确延期但未给新时间时，原结束时间作废。为兼容既有三种状态，距开始 24 小时后停止该轮维护提醒，快照状态转为 `completed`。若仍为延期且结束时间为空，看板、卡片和文字继续标注“开服时间未确认”。补偿按公告列出的基础值和追加规则显示。
 
 ---
 
@@ -119,9 +129,11 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 ### 3. WebUI 插件配置说明
 
+OneBot 群聊每批最多发送 50 条纯码，超出时继续分批，总览卡片只在首批发送。合并转发失败时仍可通过文字复制兑换码。
+
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `fetch_mode` | `auto` | `auto`（优先拉取 GitHub 仓库 `latest.json`，失败自动直连官方接口）、`direct`（始终直连官方接口）、`remote`（仅拉取远程 JSON） |
+| `fetch_mode` | `auto` | `auto` 优先读取远程完整快照，再试兼容快照，失败后直连。选 `direct` 直连公开官方与社区来源，选 `remote` 只用远程 JSON |
 | `data_url` | 仓库 raw 地址 | 远程 `latest.json` 地址（支持逗号分隔多个候选地址；使用默认地址时会自动附带 jsDelivr 镜像回退） |
 | `cache_ttl_minutes` | `15` | 本地缓存有效期（分钟），`0` 表示每次查询实时刷新 |
 | `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线；维护推卡片，新兑换码推「总览卡片 + 逐条纯码」） |
@@ -139,6 +151,8 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 ## 使用方式二：非 AstrBot 用户独立使用
 
 ### 1. 直接读取仓库 JSON
+
+工作流配置为每小时第 03、23、43 分钟检查，快照内容无变化时不发布。GitHub 可能延迟调度，缓存与订阅轮询还会增加时差，短时维护仍可能来不及预告。插件默认关闭推送，开启后默认每 30 分钟检查一次。维护者若配置了可选模型，请留意抓取频次对调用量的影响。
 
 仓库内置的 GitHub Actions 工作流会定时运行并将双文件快照（`latest.json` 与 `latest_v2.json`）及 [data 分支实时看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data) 推送到独立 `data` 分支，其他机器人（NoneBot、Koishi 等）或前端网页可直接读取：
 
@@ -200,7 +214,7 @@ uv run pytest -q
 - **独立运行 / GitHub Actions 模式**：编辑仓库内的 [data/manual_override.json](data/manual_override.json)。
 - **AstrBot 插件模式**：在插件数据目录（`StarTools.get_data_dir()`，通常位于 `data/plugin_data/astrbot_plugin_game_radar/`）下放置 `manual_override.json`。
 
-人工录入的数据优先级最高，**不会被自动爬虫覆盖**。
+插件直连时读取随包发布的规则。读取本项目远程快照时只校正已存在的活跃条目，避免把已删除的码重新加回去。独立 Fork 的远程数据只使用本机规则。插件数据目录中的同游戏、同服、同码记录优先。
 
 ```json
 {
@@ -225,11 +239,15 @@ uv run pytest -q
       "compensation": "星声×300"
     }
   ],
-  "suppress_codes": ["FALSECODE123"]
+  "suppress_codes": ["pgr:global:FALSECODE123"],
+  "hold_undated": ["hsr:global:UNCERTAINCODE"]
 }
 ```
 
-- `suppress_codes`：用于屏蔽自动抓取中可能出现的误识别词条。
+- 对已确认误收或串服的码，用 `suppress_codes` 指定 `游戏ID:区服:码`。也兼容旧的 `区服:码` 和全局码。
+- 对来源冲突的码，用 `hold_undated` 指定 `游戏ID:区服:码`。只在缺少截止时间时暂缓展示，得到明确有效期后再按期判断。
+- 手工确认的常驻码使用 `status="active"` 和 `expire_at=null`。已有明确截止时间的码仍会按期下架。
+- 给已有条目补充平台限制等信息时，可在该条人工记录设置 `only_if_present: true`。它不会凭空新增兑换码，也不会阻止正常的清单下架。
 
 ---
 

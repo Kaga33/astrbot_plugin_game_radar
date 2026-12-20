@@ -15,7 +15,7 @@ import httpx
 
 from ..config import CN_TZ
 from ..extractors import extract_codes, html_to_text
-from ..http_client import is_http_status
+from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 
 _SCRIPT_STYLE_RE = re.compile(
@@ -242,7 +242,7 @@ _EN_WORD_BLACKLIST = {
 
 _EN_MAINT_CONTEXT_RE = re.compile(
     r"(?:expected\s+maintenance\s+(?:duration|time|period)|"
-    r"scheduled\s+maintenance|"
+    r"(?:scheduled|server)\s+maintenance|"
     r"maintenance\s+(?:time|period|schedule|duration|hours)|"
     r"update\s*(?:&|and)?\s*maintenance\s*time|"
     r"\bdate\s*[:：])",
@@ -297,7 +297,7 @@ async def request_text(
                     "HTTP %s %s failed (%s), retrying in %.1fs...",
                     method,
                     url,
-                    exc,
+                    format_http_error(exc),
                     delay,
                 )
                 await asyncio.sleep(delay)
@@ -378,6 +378,10 @@ def extract_en_compensation(text: str) -> str:
     if m := _EN_COMP_RE.search(normalized):
         comp = m.group(1).strip(" .;-")
         return comp[:200]
+    if match := re.search(
+        r"compensation will be sent[^\n:]{0,160}:\s*([^\n]{2,180})", normalized, re.I
+    ):
+        return match[1].strip()
     return ""
 
 
@@ -563,8 +567,29 @@ def parse_english_maintenance_range(
     return start_cn, end_cn
 
 
+_REGION_ONLY_RE = re.compile(
+    r"\b(?:taiwan(?:ese)?|tw|china|cn|japan(?:ese)?|jp|korea(?:n)?|kr|sea|hk)"
+    r"[\s-]*(?:server|region|only|exclusive)\b|"
+    r"\b(?:only|exclusive(?:ly)?)\s+(?:on|in|for|to)\s+(?:the\s+)?"
+    r"(?:taiwan|tw|china|cn|japan|jp|korea|kr|sea|hk)\b|"
+    r"\b(?:not (?:available )?(?:on |in |for )?global|global excluded)\b|"
+    r"\b(?:america|europe|asia|eu|na|us|latam)[\s-]+(?:only|exclusive)\b|"
+    r"(?:台服|港澳台|日服|韩服|国服|美服|欧服|亚服)(?:限定|专属|可用)|"
+    r"仅限?(?:台服|港澳台|日服|韩服|国服|美服|欧服|亚服)",
+    re.IGNORECASE,
+)
+_NON_GLOBAL_CARD = re.compile(
+    r"(?:cn|china|taiwan|tw|hongkong|hk|jp|japan|kr|korea|asia|na|eu|america|europe)"
+    r"(?:[-_ ]only)?", re.I,
+)
+_PT_MODIFIED = re.compile(
+    r"""(?:article:modified_time["']\s+content\s*=\s*|dateModified["']\s*:\s*)"""
+    r"""["']([^"']+)["']""", re.IGNORECASE,
+)
+
+
 def parse_pockettactics_codes(
-    page_html: str,
+    page_html: str, *, now: datetime | None = None,
 ) -> list[tuple[str, str, str, list[str], str]]:
     """Parse active code entries from PocketTactics code guide HTML.
 
@@ -574,6 +599,11 @@ def parse_pockettactics_codes(
     seen: set[str] = set()
     in_expired = False
     entered_expired_section = False
+    in_other_region = False
+    if now is not None and (stamp := _PT_MODIFIED.search(page_html)):
+        modified = parse_iso_to_cn(stamp.group(1))
+        if modified is None or now - modified > timedelta(days=30):
+            raise ValueError(f"PocketTactics 列表长期未更新 ({stamp.group(1)[:10]})")
 
     for m in _PT_BLOCK_RE.finditer(page_html):
         tag = m.group(1).lower()
@@ -581,6 +611,11 @@ def parse_pockettactics_codes(
         if tag != "ul":
             heading = " ".join(strip_style_script_html(inner).split()).lower()
             is_heading_tag = tag.startswith("h")
+            if _REGION_ONLY_RE.search(heading):
+                in_other_region = True
+                continue
+            if "global" in heading and len(heading) < 80:
+                in_other_region = False
             is_short_label = len(heading) <= 60 and (
                 heading.endswith(":")
                 or "<strong" in inner.lower()
@@ -617,12 +652,12 @@ def parse_pockettactics_codes(
                 in_expired = False
             continue
 
-        if in_expired:
+        if in_expired or in_other_region:
             continue
 
         for li_raw in _PT_LI_RE.findall(inner):
             li_text = " ".join(strip_style_script_html(li_raw).split())
-            if not li_text or is_single_use_code_line(li_text):
+            if not li_text or is_single_use_code_line(li_text) or _REGION_ONLY_RE.search(li_text):
                 continue
 
             code = ""
@@ -647,6 +682,8 @@ def parse_pockettactics_codes(
             tags = ["限额"] if _LIMITED_RE.search(li_text) else []
             results.append((code, reward, channel, tags, li_text))
 
+    if now is not None and not results and not entered_expired_section:
+        raise ValueError("PocketTactics 未找到有效兑换码列表结构")
     return results
 
 
@@ -655,7 +692,7 @@ def parse_pockettactics_codes(
 # ---------------------------------------------------------------------------
 
 _PRYDWEN_CARD_RE = re.compile(
-    r'<article\s+class="code-card"([^>]*)>(.*?)</article>',
+    r'<article\b(?=[^>]*\bclass="[^"]*\bcode-card\b)([^>]*)>(.*?)</article>',
     re.IGNORECASE | re.DOTALL,
 )
 _PRYDWEN_ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
@@ -688,18 +725,33 @@ def parse_prydwen_codes(
             k.lower(): html.unescape(v).strip()
             for k, v in _PRYDWEN_ATTR_RE.findall(attrs_raw)
         }
+        classes = attrs.get("class", "").lower().split()
+        if "code-card" not in classes:
+            continue
         raw_code = attrs.get("data-code", "")
         if not is_valid_promo_code(raw_code):
             continue
         code = raw_code.upper()
         state = attrs.get("data-state", "").lower()
         manually_expired = attrs.get("data-manually-expired", "").lower() == "true"
-        if manually_expired or state != "active":
+        if manually_expired or state in {"expired", "inactive"} or "is-expired" in classes:
             expired_codes.add(code)
             continue
+        if state != "active":
+            raise ValueError("Prydwen 兑换码缺少可识别的状态")
 
         card_text = _clean_html_line(body)
-        if is_single_use_code_line(card_text):
+        region = attrs.get("data-region") or attrs.get("data-server", "")
+        # "Not available on CN server" is positive international evidence.
+        restriction = re.sub(
+            r"\b(?:not (?:available|valid|redeemable)|except|excludes?)\s+"
+            r"(?:(?:on|in|for)\s+)?(?:the\s+)?(?:cn|china)\b", "", card_text, flags=re.I
+        )
+        if (
+            is_single_use_code_line(card_text)
+            or _NON_GLOBAL_CARD.fullmatch(region)
+            or _REGION_ONLY_RE.search(restriction)
+        ):
             continue
 
         reward_parts: list[str] = []
@@ -712,6 +764,8 @@ def parse_prydwen_codes(
         rewards = ", ".join(reward_parts)
 
         expire_at = parse_iso_to_cn(attrs.get("data-expires-at", ""))
+        if attrs.get("data-expires-at") and expire_at is None:
+            raise ValueError("Prydwen 截止时间格式无效")
         code_group = attrs.get("data-code-group", "").lower()
         if any(kw in code_group for kw in ("live", "stream")):
             channel = "前瞻直播"
@@ -723,7 +777,9 @@ def parse_prydwen_codes(
             seen.add(code)
             active.append((code, rewards, channel, tags, expire_at, card_text))
 
-    return active, expired_codes
+    if not active and not expired_codes:
+        raise ValueError("Prydwen 未返回可识别的活跃或归档列表")
+    return [row for row in active if row[0] not in expired_codes], expired_codes
 
 
 async def fetch_prydwen_codes(
@@ -1276,7 +1332,7 @@ async def fetch_ali213_cn_articles(
     """Fetch recent Ali213 guide details with global rate limiting & 429 graceful downgrade."""
     search_html = await ali213_request_text(client, search_url)
     if not search_html:
-        return []
+        raise ValueError("Ali213 搜索未返回正文或触发限速")
     listings = parse_ali213_search_html(
         search_html,
         now,
@@ -1287,19 +1343,29 @@ async def fetch_ali213_cn_articles(
         return []
 
     articles: list[tuple[str, str, str, datetime | None]] = []
+    loaded = 0
+    last_error: Exception | None = None
     for title, url, pub_dt in listings[:max_articles]:
         try:
             detail_html = await ali213_request_text(client, url)
         except Exception as exc:
-            logger.debug("Ali213 detail %s failed: %s", url, exc)
+            last_error = exc
+            logger.debug("Ali213 detail %s failed: %s", url, format_http_error(exc))
+            if is_http_status(exc, 403):
+                break
             continue
         if not detail_html:
             continue
         text, parsed_pub = extract_ali213_article_text(detail_html)
+        if not text:
+            continue
+        loaded += 1
         final_pub = pub_dt or parsed_pub
         if final_pub is not None:
             age = now - final_pub
             if age > timedelta(days=max_age_days) or age < -timedelta(days=2):
                 continue
         articles.append((title, url, text, final_pub))
+    if not loaded:
+        raise last_error or ValueError("Ali213 详情全部不可用")
     return articles

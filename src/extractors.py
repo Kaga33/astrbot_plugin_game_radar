@@ -67,7 +67,7 @@ _COMPENSATION_RE = re.compile(
     r"(?:停服|更新)?(?:维护|維護)?(?:补偿|補償)(?:内容|內容|说明|說明)?\s*[：:]\s*([^\n]+(?:\n(?![\n【■◆●✦])[^\n]+){0,3})"
 )
 _COMPENSATION_STOP_RE = re.compile(
-    r"(?:补偿对象|领取时间|领取方式|领取条件|发放时间|发放范围|"
+    r"(?:补偿对象|补偿范围|问题修复补偿|领取时间|领取方式|领取条件|发放时间|发放范围|"
     r"補償對象|領取時間|領取方式|領取條件|發放時間|發放範圍|※)"
 )
 
@@ -425,11 +425,15 @@ def _truncate_compensation(raw: str) -> str:
         prefix = joined[: stop_m.start()].strip(" \t：:，,;；")
         if prefix:
             joined = prefix
-    return joined[:300]
+    return joined.rstrip(" ·•")[:300]
 
 
 def extract_compensation(text: str) -> str:
     normalized = unicodedata.normalize("NFKC", text)
+    if reward := re.search(
+        r"(?:维护补偿|維護補償)[】\s:]*\s*(?:以邮件的形式)?发放【([^】\n]+)】作为补偿", normalized
+    ):
+        return reward[1]
     if m := _COMPENSATION_RE.search(normalized):
         return _truncate_compensation(m.group(1))
     for line in normalized.splitlines():
@@ -706,6 +710,8 @@ def extract_code_expire_at(
 
 def is_maintenance_title(title: str) -> bool:
     t = unicodedata.normalize("NFKC", title)
+    if re.search(r"(?:不|无须|无需|無須|無需)\s*停(?:服|机|機)|(?:热|熱)更新", t):
+        return False
     return ("维护" in t or "維護" in t) and any(
         kw in t for kw in ("更新", "版本", "停服", "预告", "預告", "说明", "說明")
     )

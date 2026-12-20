@@ -29,5 +29,6 @@ class HSRAdapter(BaseHoyoverseAdapter):
     miyoushe_board_slug = "sr"
     hoyolab_gids = "6"
     prydwen_codes_url = "https://www.prydwen.gg/star-rail/codes"
-    authoritative_code_sources = (prydwen_codes_url,)
+    cn_codes_url = "https://gachage.win/zh/hsr/codes/"
+    authoritative_code_sources = (prydwen_codes_url, cn_codes_url)
     livestream_default_title = "星穹铁道前瞻特别节目"

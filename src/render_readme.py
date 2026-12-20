@@ -61,6 +61,8 @@ def _render_maintenance_table(items: list[MaintenanceInfo]) -> list[str]:
         if m.end_time is not None and m.end_time_estimated:
             end_str = f"约 {end_str}"
         status_str = _STATUS_LABEL.get(m.status, m.status)
+        if m.unresolved_delay:
+            status_str = "🟠 延期，开服时间未确认"
         comp = _esc(m.compensation or "-")
         lines.append(f"| {ver} | {title} | {start_str} | {end_str} | {status_str} | {comp} |")
     lines.append("")

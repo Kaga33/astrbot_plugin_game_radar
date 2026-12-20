@@ -1,6 +1,33 @@
 {
-  "_comment": "人工兜底文件：在此添加的兑换码、维护信息优先级高于自动抓取，且不会被爬虫覆盖。suppress_codes 中填入需要屏蔽的误抓兑换码（自动转大写匹配）。",
+  "_comment": "人工补录按游戏、区服、兑换码精确覆盖。suppress_codes 支持 CODE、SERVER:CODE、GAME:SERVER:CODE。hold_undated 只隔离仍无截止时间的争议码，详见 docs/DATA_SOURCES.md。",
   "codes": [
+    {
+      "game_id": "endfield",
+      "server": "global",
+      "code": "ENDFIELD4PC",
+      "channel": "仅限 PC（社区标注）",
+      "only_if_present": true
+    },
+    {
+      "game_id": "pgr",
+      "server": "cn",
+      "code": "HAPPY7BIRTHDAY",
+      "channel": "前瞻直播",
+      "source_title": "战双七周年特别节目（社区资料补录，仅作历史记录）",
+      "source_url": "https://www.gamege.com/gonglue/202612/301920.html",
+      "expire_at": "2026-12-16T23:59:00+08:00",
+      "status": "expired"
+    },
+    {
+      "game_id": "pgr",
+      "server": "cn",
+      "code": "GRAYRAVEN1205",
+      "channel": "前瞻直播",
+      "source_title": "战双七周年特别节目（社区资料补录，仅作历史记录）",
+      "source_url": "https://www.gamege.com/gonglue/202612/301920.html",
+      "expire_at": "2026-12-16T23:59:00+08:00",
+      "status": "expired"
+    },
     {
       "code": "MINGCHAO666",
       "game_id": "wuthering_waves",
@@ -82,8 +109,187 @@
       "source_title": "《异环》1.6版本前瞻特别节目 | 情报回顾（官网长图）",
       "source_url": "https://yh.wanmei.com/news/gamebroad/20261209/265463.html",
       "expire_at": "2026-12-13T23:59:59+08:00"
+    },
+    {
+      "code": "TOTHEFRONTLINE",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+      "expire_at": "2026-11-24T22:59:00+08:00"
+    },
+    {
+      "code": "RECLAIMTHESURFACE",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+      "expire_at": "2026-11-24T22:59:00+08:00"
+    },
+    {
+      "code": "GODDESSMARCHON",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+      "expire_at": "2026-11-24T22:59:00+08:00"
+    },
+    {
+      "code": "FORGETMENOT",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+      "expire_at": "2026-11-24T22:59:00+08:00"
+    },
+    {
+      "code": "NIKKE4EVER",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+      "expire_at": "2026-11-24T22:59:00+08:00"
+    },
+    {
+      "code": "NIKKE4THYONGSAN",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 龙山活动（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8397665",
+      "expire_at": "2026-11-18T22:59:00+08:00"
+    },
+    {
+      "code": "NIKKENOWAND4EVER",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 四周年纪念册（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8474710",
+      "expire_at": "2026-11-30T22:59:00+08:00"
+    },
+    {
+      "code": "WAVETOYOU2026",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 夏日直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/7853897",
+      "expire_at": "2026-07-22T22:59:00+08:00"
+    },
+    {
+      "code": "HEAVYCALIBER310",
+      "game_id": "blue_archive",
+      "server": "global",
+      "source_title": "Nexon 活动公告（官方兑换期限）",
+      "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3394597",
+      "expire_at": "2026-03-24T09:59:00+08:00"
+    },
+    {
+      "code": "BOLTCATCH831",
+      "game_id": "blue_archive",
+      "server": "global",
+      "source_title": "Nexon 活动公告（官方兑换期限）",
+      "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3394597",
+      "expire_at": "2026-03-24T09:59:00+08:00"
+    },
+    {
+      "code": "MAGICALVIGILANTE",
+      "game_id": "blue_archive",
+      "server": "global",
+      "source_title": "Nexon 活动公告（官方兑换期限）",
+      "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3394597",
+      "expire_at": "2026-03-24T09:59:00+08:00"
+    },
+    {
+      "code": "DOKIDOKIRAID",
+      "game_id": "blue_archive",
+      "server": "global",
+      "source_title": "Nexon 活动公告（官方兑换期限）",
+      "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3403459",
+      "expire_at": "2026-04-08T22:59:00+08:00"
+    },
+    {
+      "code": "5YEARSWITHSENSEI",
+      "game_id": "blue_archive",
+      "server": "global",
+      "source_title": "Nexon 活动公告（官方兑换期限）",
+      "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3572533",
+      "expire_at": "2026-11-24T22:59:00+08:00"
+    },
+    {
+      "code": "NEWFEDERATION",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "source_title": "鸣潮 4.0 前瞻直播（截止时间核对）",
+      "source_url": "https://www.taptap.cn/moment/880884482826046911",
+      "expire_at": "2026-12-14T00:00:00+08:00"
+    },
+    {
+      "code": "CHAPTEROFTHEYEAR",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "source_title": "鸣潮 4.0 前瞻直播（截止时间核对）",
+      "source_url": "https://www.taptap.cn/moment/880884482826046911",
+      "expire_at": "2026-12-14T00:00:00+08:00"
+    },
+    {
+      "code": "MECHREADY",
+      "game_id": "wuthering_waves",
+      "server": "cn",
+      "source_title": "鸣潮 4.0 前瞻直播（截止时间核对）",
+      "source_url": "https://www.taptap.cn/moment/880884482826046911",
+      "expire_at": "2026-12-14T00:00:00+08:00"
+    },
+    {
+      "code": "她所眷爱的世界",
+      "game_id": "genshin",
+      "server": "cn",
+      "source_title": "原神 7.3 前瞻特别节目（官方兑换期限）",
+      "source_url": "https://ys.mihoyo.com/main/news/detail/167657",
+      "expire_at": "2026-12-07T12:00:00+08:00"
+    },
+    {
+      "code": "冰之女皇安娜丝塔夏",
+      "game_id": "genshin",
+      "server": "cn",
+      "source_title": "原神 7.3 前瞻特别节目（官方兑换期限）",
+      "source_url": "https://ys.mihoyo.com/main/news/detail/167657",
+      "expire_at": "2026-12-07T12:00:00+08:00"
+    },
+    {
+      "code": "冬宫侍影达妮卡",
+      "game_id": "genshin",
+      "server": "cn",
+      "source_title": "原神 7.3 前瞻特别节目（官方兑换期限）",
+      "source_url": "https://ys.mihoyo.com/main/news/detail/167657",
+      "expire_at": "2026-12-07T12:00:00+08:00"
     }
   ],
   "maintenance": [],
-  "suppress_codes": []
+  "suppress_codes": [
+    "pgr:global:AITECTEB",
+    "pgr:global:GR777"
+  ],
+  "hold_undated": [
+    "pgr:global:PB26JI40G",
+    "pgr:global:PB5DJ6S0G",
+    "pgr:global:PBMW3Z30G",
+    "pgr:global:PBNIA6P0G",
+    "pgr:global:PBSZ5DD0G",
+    "nikke:global:UNBREAKABLEMEMORIES",
+    "nikke:global:TOMONICHIJOUE",
+    "nikke:global:4ANNIVVICTORY",
+    "nikke:global:MEMORIESWITHYOU",
+    "blue_archive:global:RUNEREADER",
+    "blue_archive:global:RABBITHOLE",
+    "zzz:global:HOLLOWRUN33",
+    "zzz:global:INKSHIFT33",
+    "zzz:global:LEVELUP33",
+    "genshin:global:POYMANSXF877",
+    "hsr:global:NS4DU8AAGXBP",
+    "hsr:global:DSLSPNBREASP",
+    "hsr:global:PEARLAPPRAISE",
+    "hsr:global:2026HYFXOXO",
+    "hsr:global:REDVELVETFR1",
+    "nte:global:BLACKBIRDHERE",
+    "nte:global:NTEGIFT"
+  ]
 }

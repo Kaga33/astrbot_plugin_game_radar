@@ -100,7 +100,7 @@ async def request_json(
                     "HTTP %s %s failed (%s), retrying in %.1fs...",
                     method,
                     url,
-                    exc,
+                    format_http_error(exc),
                     delay,
                 )
                 await asyncio.sleep(delay)

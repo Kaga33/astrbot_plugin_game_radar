@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from ..config import CN_TZ
 from ..extractors import extract_codes, is_code_related, is_maintenance_title
-from ..http_client import request_json
+from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from ._web_utils import (
@@ -34,6 +38,21 @@ AK_ANNOUNCE_META_URL = (
 )
 AK_GLOBAL_NEWS_URL = "https://www.arknights.global/api/resource/news/list"
 AK_GLOBAL_WEB_URL = "https://www.arknights.global/news/{nid}"
+AK_GLOBAL_REPOST_RSS = "https://arknights-global-news.tumblr.com/rss"
+AK_GLOBAL_REPOST_JSON = "https://arknights-global-news.tumblr.com/api/read/json"
+_REPOST_ACCOUNT = "arknights-global-news"
+_REPOST_URL = re.compile(r"https://arknights-global-news\.tumblr\.com/post/(\d+)(?:/[\w-]+)?/?")
+_OFFICIAL_POST = re.compile(
+    r"""<a\b[^>]*\shref=["']https://(?:twitter|x)\.com/ArknightsEN/status/\d{16,20}["']""", re.I
+)
+_REPOST_WINDOW = re.compile(
+    r"(?:\b(?:perform|conduct)(?: the following)? server maintenance on\s+"
+    r"|\bmaintenance period:\s*)"
+    r"([A-Za-z]+ \d{1,2}(?:, 20\d\d)?)(?:\s+from\s+|,\s*)"
+    r"(\d{1,2}:\d{2})\s*(?:to|[–-])\s*(\d{1,2}:\d{2})\s*\(UTC\s*-\s*7\)", re.I,
+)
+_REPOST_LIMIT = 50
+_REPOST_LOOKBACK = timedelta(days=30)
 
 _UTC_MINUS_7 = timezone(timedelta(hours=-7))
 _EN_CODE_HINT_RE = re.compile(
@@ -43,7 +62,7 @@ _EN_CODE_HINT_RE = re.compile(
 
 
 def _is_ak_cn_maint_title(title: str) -> bool:
-    if "维护结束" in title:
+    if "维护结束" in title or "不停服" in title:
         return False
     return is_maintenance_title(title) or "闪断更新" in title or "停机维护" in title
 
@@ -93,8 +112,10 @@ class ArknightsAdapter(BaseGameAdapter):
                     AK_CN_NEWS_URL,
                     params={"category": cat, "page": 1},
                 )
+                items = (data.get("data") or {}).get("list")
+                if not isinstance(items, list):
+                    raise ValueError("国服公告清单结构缺失")
                 ok_cats += 1
-                items = (data.get("data") or {}).get("list") or []
                 for item in items:
                     if not isinstance(item, dict):
                         continue
@@ -107,7 +128,8 @@ class ArknightsAdapter(BaseGameAdapter):
                         candidates.append((cid, title))
             except Exception as exc:
                 last_exc = exc
-                logger.warning("AK CN news (%s) failed: %s", cat, exc)
+                self.note_issue(f"cn/{cat}")
+                logger.warning("AK CN news (%s) failed: %s", cat, format_http_error(exc))
 
         if ok_cats == 0 and last_exc is not None:
             raise last_exc
@@ -118,7 +140,8 @@ class ArknightsAdapter(BaseGameAdapter):
                 try:
                     raw_html = await request_text(self.client, "GET", url)
                 except Exception as exc:
-                    logger.debug("AK CN detail %s failed: %s", cid, exc)
+                    self.note_issue("cn/detail")
+                    logger.debug("AK CN detail %s failed: %s", cid, format_http_error(exc))
                     return None
                 article_html = extract_nextjs_article_html(raw_html) or raw_html
                 text = strip_style_script_html(article_html)
@@ -126,6 +149,8 @@ class ArknightsAdapter(BaseGameAdapter):
 
         loaded = await asyncio.gather(*(_load(cid, title) for cid, title in candidates[:8]))
         articles = [art for art in loaded if art is not None]
+        if candidates and not articles:
+            raise ValueError("国服公告详情全部不可用")
         self._cn_articles_cache = articles
         return articles
 
@@ -135,7 +160,9 @@ class ArknightsAdapter(BaseGameAdapter):
             return self._meta_articles_cache
 
         data = await request_json(self.client, "GET", AK_ANNOUNCE_META_URL)
-        announce_list = data.get("announceList") or []
+        announce_list = data.get("announceList")
+        if not isinstance(announce_list, list):
+            raise ValueError("游戏内公告清单结构缺失")
         candidates: list[tuple[str, str]] = []
         for item in announce_list:
             if not isinstance(item, dict) or not item.get("isWebUrl"):
@@ -152,12 +179,15 @@ class ArknightsAdapter(BaseGameAdapter):
                 try:
                     raw_html = await request_text(self.client, "GET", url)
                 except Exception as exc:
-                    logger.debug("AK meta detail %s failed: %s", url, exc)
+                    self.note_issue("cn/meta-detail")
+                    logger.debug("AK meta detail %s failed: %s", url, format_http_error(exc))
                     return None
                 return (title, url, strip_style_script_html(raw_html))
 
         loaded = await asyncio.gather(*(_load(t, u) for t, u in candidates[:5]))
         articles = [art for art in loaded if art is not None]
+        if candidates and not articles:
+            raise ValueError("游戏内公告详情全部不可用")
         self._meta_articles_cache = articles
         return articles
 
@@ -170,7 +200,9 @@ class ArknightsAdapter(BaseGameAdapter):
             AK_GLOBAL_NEWS_URL,
             params={"index": 1, "size": 10},
         )
-        rows = (data.get("data") or {}).get("rows") or []
+        rows = (data.get("data") or {}).get("rows")
+        if not isinstance(rows, list):
+            raise ValueError("国际服公告清单结构缺失")
         clean_rows = [r for r in rows if isinstance(r, dict)]
         self._global_rows_cache = clean_rows
         return clean_rows
@@ -324,6 +356,139 @@ class ArknightsAdapter(BaseGameAdapter):
             )
         return results
 
+    def _parse_global_repost(
+        self, link: str, published: datetime, body: str
+    ) -> MaintenanceInfo | None:
+        """Only accept dated ArknightsEN notices, never event/banners or other regions."""
+        if (
+            published.tzinfo is None or published > self.now
+            or not _REPOST_URL.fullmatch(link) or not _OFFICIAL_POST.search(body)
+        ):
+            return None
+        text = " ".join(strip_style_script_html(body).split())
+        if re.search(
+            r"\b(?:not|never)\s+(?:perform|conduct)|cancel(?:led|ed)|"
+            r"postponed|maintenance has ended|no (?:server )?maintenance",
+            text, re.I,
+        ):
+            return None
+        window = _REPOST_WINDOW.search(text)
+        if not window:
+            return None
+        start, end = parse_english_maintenance_range(
+            f"{window[1]} {window[2]} - {window[3]} (UTC-7)", published,
+            default_tz=_UTC_MINUS_7,
+        )
+        if (
+            not start or not end or not timedelta(0) < end - start < timedelta(hours=24)
+            or start < self.now - _REPOST_LOOKBACK
+            or not -timedelta(days=1) <= start - published <= timedelta(days=14)
+        ):
+            return None
+        return MaintenanceInfo(
+            game_id=self.game_id, server="global", title="国际服停服维护（官号公告转载）",
+            source_url=link, start_time=start, end_time=end, updated_at=self.now,
+            status=compute_maintenance_status(self.now, start, end),
+        )
+
+    async def _fetch_repost_page(self, offset: int) -> tuple[list[MaintenanceInfo], bool]:
+        params = {"start": offset} if offset else {}
+        params["num"] = _REPOST_LIMIT
+        page = await request_text(
+            self.client, "GET", AK_GLOBAL_REPOST_JSON, params=params, max_retries=1,
+            follow_redirects=False,
+        )
+        if len(page) > 2_000_000:
+            raise ValueError("国际服公告转载响应过大")
+        payload = re.fullmatch(r"\s*var\s+tumblr_api_read\s*=\s*(\{.*\})\s*;?\s*", page, re.S)
+        if not payload:
+            raise ValueError("国际服公告转载数据格式异常")
+        data = json.loads(payload[1])
+        posts = data.get("posts")
+        if (
+            (data.get("tumblelog") or {}).get("name") != _REPOST_ACCOUNT
+            or data.get("posts-start") != offset
+            or not isinstance(posts, list) or not posts or len(posts) > _REPOST_LIMIT
+        ):
+            raise ValueError("国际服转载账号或分页结构异常")
+
+        results: list[MaintenanceInfo] = []
+        dates: list[datetime] = []
+        for row in posts:
+            if not isinstance(row, dict) or not isinstance(row.get("unix-timestamp"), int):
+                continue
+            try:
+                published = datetime.fromtimestamp(row["unix-timestamp"], CN_TZ)
+            except (OverflowError, OSError, ValueError):
+                continue
+            if published > self.now:
+                continue
+            owner = row.get("tumblelog")
+            link = str(row.get("url") or "")
+            post = _REPOST_URL.fullmatch(link)
+            if (
+                not post or post[1] != str(row.get("id"))
+                or not isinstance(owner, dict) or owner.get("name") != _REPOST_ACCOUNT
+            ):
+                continue
+            dates.append(published)
+            if row.get("type") != "regular" or row.get("is-submission") is not False:
+                continue
+            body = str(row.get("regular-body") or "")
+            if info := self._parse_global_repost(link, published, body):
+                results.append(info)
+        if not dates or (offset == 0 and max(dates) < self.now - _REPOST_LOOKBACK):
+            raise ValueError("国际服转载无近期时间记录")
+        total = data.get("posts-total")
+        needs_more = (
+            len(posts) == _REPOST_LIMIT
+            and min(dates) > self.now - _REPOST_LOOKBACK - timedelta(days=1)
+            and (not isinstance(total, int) or total > offset + len(posts))
+        )
+        return results, needs_more
+
+    async def _fetch_repost_rss(self) -> list[MaintenanceInfo]:
+        feed = await request_text(
+            self.client, "GET", AK_GLOBAL_REPOST_RSS, max_retries=1, follow_redirects=False,
+        )
+        if len(feed) > 2_000_000 or "<!DOCTYPE" in feed.upper():
+            raise ValueError("异常的维护公告 RSS")
+        channel = ET.fromstring(feed).find("channel")
+        if channel is None or channel.find("item") is None:
+            raise ValueError("维护公告 RSS 缺少条目")
+        results: list[MaintenanceInfo] = []
+        for row in channel.findall("item"):
+            try:
+                published = parsedate_to_datetime(row.findtext("pubDate") or "")
+            except (TypeError, ValueError, OverflowError):
+                continue
+            info = self._parse_global_repost(
+                row.findtext("link") or "", published, row.findtext("description") or ""
+            )
+            if info:
+                results.append(info)
+        return results
+
+    async def _fetch_global_reposts(self) -> list[MaintenanceInfo]:
+        """At most two archive pages for the recent window. RSS is a shorter fallback."""
+        try:
+            results, needs_more = await self._fetch_repost_page(0)
+        except Exception as exc:
+            self.note_issue("global/Tumblr JSON")
+            if is_http_status(exc, 403):
+                raise
+            logger.debug("AK 国际服转载转用 RSS：%s", format_http_error(exc))
+            return await self._fetch_repost_rss()
+        if needs_more:
+            try:
+                extra, _ = await self._fetch_repost_page(_REPOST_LIMIT)
+                results.extend(extra)
+            except Exception as exc:
+                self.note_issue("global/Tumblr 分页")
+                logger.info("AK 国际服转载分页跳过：%s", format_http_error(exc))
+        # The initial mandatory-update notice and the reminder share a start time.
+        return list({item.start_time: item for item in reversed(results)}.values())
+
     async def fetch_codes(self) -> list[RedeemCode]:
         all_codes: list[RedeemCode] = []
         seen: set[tuple[str, str]] = set()
@@ -340,10 +505,15 @@ class ArknightsAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Arknights code source %s failed: %s", fetcher.__name__, exc)
+                self.note_issue(fetcher.__name__.removeprefix("_fetch_"))
+                logger.warning(
+                    "Arknights code source %s failed: %s", fetcher.__name__, format_http_error(exc)
+                )
 
         if succeeded == 0 and last_exc is not None:
-            raise RuntimeError(f"All Arknights code sources failed: {last_exc}") from last_exc
+            raise RuntimeError(
+                f"All Arknights code sources failed: {format_http_error(last_exc)}"
+            ) from last_exc
         return all_codes
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
@@ -356,6 +526,7 @@ class ArknightsAdapter(BaseGameAdapter):
             self._fetch_cn_maintenance,
             self._fetch_meta_maintenance,
             self._fetch_global_maintenance,
+            self._fetch_global_reposts,
         ):
             try:
                 for item in await fetcher():
@@ -366,10 +537,12 @@ class ArknightsAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Arknights maintenance source %s failed: %s", fetcher.__name__, exc)
+                self.note_issue(fetcher.__name__.removeprefix("_fetch_"))
+                log = logger.info if is_http_status(exc, 403) else logger.warning
+                log("Arknights maintenance %s failed: %s", fetcher.__name__, format_http_error(exc))
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(
-                f"All Arknights maintenance sources failed: {last_exc}"
+                f"All Arknights maintenance sources failed: {format_http_error(last_exc)}"
             ) from last_exc
         return all_maint

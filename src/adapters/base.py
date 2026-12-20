@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import ClassVar, Literal
 
 import httpx
 
-from ..config import get_default_maintenance_hours
+from ..config import get_code_ttl_days, get_default_maintenance_hours
 from ..extractors import (
     extract_code_expire_at,
     extract_codes,
@@ -54,10 +54,23 @@ class BaseGameAdapter(ABC):
         self.now = now
         self._llm_cache: dict[str, LLMAnnouncement | None] = {}
         self._succeeded_authoritative_code_scopes: set[tuple[str, ServerRegion]] = set()
+        self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
+        self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
+        self.source_issues: set[str] = set()
+
+    def note_issue(self, scope: str) -> None:
+        """Report partial failures without treating an empty valid result as an error."""
+        self.source_issues.add(scope)
 
     def reset_authoritative_code_scopes(self) -> None:
         """Clear runtime tracking of authoritative (source_prefix, server) scopes."""
         self._succeeded_authoritative_code_scopes.clear()
+        self.expired_code_keys.clear()
+        self.hold_undated_keys.clear()
+
+    def record_expired(self, codes: Iterable[str], server: ServerRegion) -> None:
+        """Keep explicit archive evidence separate from absence in a listing."""
+        self.expired_code_keys.update((code.strip().upper(), server) for code in codes)
 
     def mark_authoritative_code_scope(
         self, source_prefix: str, *servers: ServerRegion
@@ -162,6 +175,7 @@ class BaseGameAdapter(ABC):
         tags: Sequence[str] = (),
         extra_expiry_texts: Sequence[str] = (),
         structured_codes: Sequence[tuple[str, str, datetime | None]] | None = None,
+        published_at: datetime | None = None,
     ) -> list[RedeemCode]:
         """Extract RedeemCode entries and run the 4-layer expiry confirmation chain."""
         items: list[tuple[str, str, datetime | None]] = []
@@ -237,7 +251,11 @@ class BaseGameAdapter(ABC):
                                 final_reward = llm_item.rewards
                             break
 
+            code_tags = list(tags)
             if expire_at is None:
+                if published_at and self.now - published_at > timedelta(days=get_code_ttl_days()):
+                    # An old announcement is not fresh evidence on a cold start.
+                    code_tags.append("往期")
                 logger.debug(
                     "%s (%s): no expiry found (checked: api, regex, related posts, llm=%s)",
                     code,
@@ -254,7 +272,7 @@ class BaseGameAdapter(ABC):
                     game_id=self.game_id,
                     server=server,
                     channel=channel,
-                    tags=list(tags),
+                    tags=code_tags,
                     rewards=final_reward,
                     source_title=title,
                     source_url=source_url,

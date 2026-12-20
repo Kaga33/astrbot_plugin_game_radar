@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-import asyncio
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ..config import CN_TZ
+from ..config import CN_TZ, get_code_ttl_days
 from ..extractors import extract_codes, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
 from ._web_utils import (
+    _REGION_ONLY_RE,
+    _parse_en_dt,
+    _parse_tz_token,
     extract_en_compensation,
     infer_channel,
     is_en_maintenance_title,
@@ -34,21 +37,44 @@ BA_CN_NEWS_WEB_URL = "https://bluearchive-cn.com/news/{nid}"
 
 NEXON_BOARD_URL = "https://forum.nexon.com/api/v1/board/{board_id}/threads"
 NEXON_THREAD_URL = "https://forum.nexon.com/api/v1/thread/{thread_id}"
-NEXON_WEB_URL = "https://forum.nexon.com/bluearchive-en/board_view?board={board_id}&thread={thread_id}"
+NEXON_WEB_URL = (
+    "https://forum.nexon.com/bluearchive-en/board_view?board={board_id}&thread={thread_id}"
+)
 NEXON_HEADERS = {
     "Referer": "https://forum.nexon.com/bluearchive-en/main",
     "Origin": "https://forum.nexon.com",
     "Accept": "application/json, text/plain, */*",
 }
-NEXON_BOARDS = (3217, 3218, 3219)
+_NEXON_EN_COMMUNITY = "314"
+_NEXON_SPECIAL_BOARD = 3028
+NEXON_BOARDS = (3217, 3218, 3219, _NEXON_SPECIAL_BOARD)
 
 BA_JP_NOTICE_INDEX_URL = "https://prod-noticeindex.bluearchiveyostar.com/prod/index.json"
+BA_JP_WEB_NEWS_URL = "https://api-web.bluearchive.jp/api/news/list"
 BA_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/blue-archive/codes"
 
 _UTC9 = timezone(timedelta(hours=9))
 _EN_CODE_HINT_RE = re.compile(
-    r"(?:coupon|redeem\s*code|gift\s*code|promo\s*code|livestream|special\s*program)",
+    r"(?:coupon|redeem\s*code|gift\s*code|promo\s*code|livestream|special\s*program|"
+    r"celebration gift|consolation gift|special (?:on-time )?gift)",
     re.IGNORECASE,
+)
+_EN_SPECIAL_NOTICE = re.compile(
+    r"\bcoupon\b|\b(?:redeem|promo|gift)\s*code\b|\bsurprise[!.]?$", re.I
+)
+_EN_COUPON_END = re.compile(
+    r"(?:coupon|redeem(?:able)?|valid)[^\n]{0,115}?"
+    r"(?:until|expires?(?: on)?|valid through)\s+([^\n]{5,55}?)\s*"
+    r"\((UTC(?:[+-]\d+)?)\)",
+    re.IGNORECASE,
+)
+_EN_CODE_LABEL = re.compile(r"\bcoupon(?:\s+(?:code|number))?(?:\s*#\d+)?\s*:?\s*$", re.I)
+_TABLE = re.compile(r"<table\b[^>]*>(.*?)</table>", re.I | re.S)
+_REMOVED = re.compile(r"<(s|strike|del)\b[^>]*>.*?</\1\s*>", re.I | re.S)
+_FOREIGN_ONLY = re.compile(
+    r"\b(?:TW|Taiwan|JP|Japan|KR|Korea|CN|China)(?:\s+server)?[\s-]+only\b|"
+    r"\bonly (?:in|for|on) (?:the )?(?:TW|Taiwan|JP|Japan|KR|Korea|CN|China)\b",
+    re.I,
 )
 _JP_CODE_HINT_RE = re.compile(
     r"(?:シリアルコード|プレゼントコード|ギフトコード|特典コード|引き換えコード)",
@@ -59,6 +85,76 @@ _JP_DT_RANGE_RE = re.compile(
     r"(?:(?P<y2>20\d{2})年(?P<m2>\d{1,2})月(?P<d2>\d{1,2})日(?:\([^)]*\))?\s*)?"
     r"(?P<h2>\d{1,2}):(?P<min2>\d{2})"
 )
+
+
+@dataclass(frozen=True)
+class _Thread:
+    title: str
+    url: str
+    published: datetime
+    html: str
+    board_id: int | None = None
+
+
+def _published_at(value: Any, default: datetime) -> datetime:
+    """CN entries use milliseconds, while Nexon entries use seconds."""
+    if not value:
+        return default
+    timestamp = int(value)
+    return datetime.fromtimestamp(timestamp / 1000 if timestamp >= 10**12 else timestamp, tz=CN_TZ)
+
+
+def _nexon_expiry(text: str, published: datetime) -> datetime | None:
+    # Dates without a year are relative to the article, not today's scrape.
+    for match in _EN_COUPON_END.finditer(text):
+        end = _parse_en_dt(match[1], _parse_tz_token(match[2], UTC), published)
+        if end:
+            return end.astimezone(CN_TZ)
+    if event := re.search(r"(?:Coupon|Event)\s+(?:Period|Schedule)\s*:?\s*([^\n]+)", text, re.I):
+        _, end = parse_english_maintenance_range(event[1], published, default_tz=UTC)
+        return end
+    return None
+
+
+def _nexon_table_codes(html: str) -> dict[str, str]:
+    """Read only an explicitly labelled coupon column, never a random all-caps cell."""
+    result: dict[str, str] = {}
+    for table in _TABLE.findall(html):
+        code_col = reward_col = None
+        for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.I | re.S):
+            cells = [
+                " ".join(strip_style_script_html(cell).split())
+                for cell in re.findall(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", row, re.I | re.S)
+            ]
+            if not cells:
+                continue
+            if code_col is None:
+                code_col = next((i for i, c in enumerate(cells) if _EN_CODE_LABEL.search(c)), None)
+                reward_col = next(
+                    (i for i, c in enumerate(cells) if re.fullmatch("rewards?", c, re.I)), None
+                )
+                continue
+            if code_col >= len(cells) or _FOREIGN_ONLY.search(" ".join(cells)):
+                continue
+            code = cells[code_col]
+            if not code.isupper() or not is_valid_promo_code(code):
+                continue
+            if is_single_use_code_line(" ".join(cells)):
+                continue
+            reward = cells[reward_col] if reward_col is not None and reward_col < len(cells) else ""
+            result[code] = reward[:240]
+    return result
+
+
+def _nexon_gift(text: str) -> str:
+    """One-column coupon announcements list the gift under a separate heading."""
+    match = re.search(
+        r"Event (?:Rewards?|Gifts?)\s*\n(.*?)(?:Coupon Instructions|Notes|\Z)", text, re.I | re.S
+    )
+    if not match:
+        return ""
+    rewards = [line.strip() for line in match[1].splitlines() if re.search(r"\s[x×]\s*\d", line)]
+    return ", ".join(rewards)[:240]
 
 
 def _parse_jp_maintenance_range(text: str) -> tuple[datetime | None, datetime | None]:
@@ -102,15 +198,20 @@ class BlueArchiveAdapter(BaseGameAdapter):
         now: datetime,
     ) -> None:
         super().__init__(client, llm, now)
-        self._sem = asyncio.Semaphore(3)
         self._cn_cache: list[dict[str, Any]] | None = None
-        self._en_cache: list[tuple[int, int, str, str]] | None = None
+        self._cn_issue = False
+        self._en_cache: dict[int, list[tuple[int, int, str, datetime]]] = {}
+        self._en_board_errors: dict[int, Exception] = {}
         self._en_error: Exception | None = None
-        self._en_error_logged: bool = False
-        self._jp_cache: tuple[dict[str, Any], list[tuple[str, str, str]]] | None = None
+        self._logged_errors: list[Exception] = []
+        self._jp_cache: tuple[dict[str, Any], list[_Thread]] | None = None
+        self._jp_error: Exception | None = None
+        self._jp_detail_error: Exception | None = None
 
     async def _get_cn_news(self) -> list[dict[str, Any]]:
         if self._cn_cache is not None:
+            if self._cn_issue:
+                self.note_issue("cn/公告列表")
             return self._cn_cache
         seen_ids: set[int] = set()
         rows: list[dict[str, Any]] = []
@@ -124,8 +225,10 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     BA_CN_NEWS_LIST_URL,
                     params={"pageIndex": 1, "pageNum": 15, "type": news_type},
                 )
+                items = (data.get("data") or {}).get("rows")
+                if not isinstance(items, list):
+                    raise ValueError("蔚蓝档案国服公告列表结构缺失")
                 ok += 1
-                items = (data.get("data") or {}).get("rows") or []
                 for item in items:
                     if not isinstance(item, dict):
                         continue
@@ -135,25 +238,35 @@ class BlueArchiveAdapter(BaseGameAdapter):
                         rows.append(item)
             except Exception as exc:
                 last_exc = exc
-                logger.warning("BA CN news list (type=%r) failed: %s", news_type, exc)
+                self._cn_issue = True
+                self.note_issue("cn/公告列表")
+                logger.warning(
+                    "BA CN news list (type=%r) failed: %s", news_type, format_http_error(exc)
+                )
         if ok == 0 and last_exc is not None:
             raise last_exc
         self._cn_cache = rows
         return rows
 
-    async def _get_en_threads(self) -> list[tuple[int, int, str, str]]:
-        """Fetch relevant EN Nexon Forum threads as (board_id, thread_id, title, text)."""
-        if self._en_cache is not None:
-            return self._en_cache
-        if self._en_error is not None:
+    async def _get_en_index(self, *, maintenance: bool) -> list[tuple[int, int, str, datetime]]:
+        if self._en_error:
             raise self._en_error
 
-        candidates: list[tuple[int, int, str]] = []
-        seen_tids: set[int] = set()
+        rows: dict[int, tuple[int, int, str, datetime]] = {}
         ok_boards = 0
         last_exc: Exception | None = None
-
         for board_id in NEXON_BOARDS:
+            if maintenance and board_id == _NEXON_SPECIAL_BOARD:
+                continue
+            if board_id in self._en_board_errors:
+                last_exc = self._en_board_errors[board_id]
+                self.note_issue(f"global/Nexon-{board_id}")
+                continue
+            if board_id in self._en_cache:
+                for row in self._en_cache[board_id]:
+                    rows.setdefault(row[1], row)
+                ok_boards += 1
+                continue
             try:
                 data = await request_json(
                     self.client,
@@ -163,91 +276,155 @@ class BlueArchiveAdapter(BaseGameAdapter):
                         "alias": "bluearchive-en",
                         "pageNo": 1,
                         "paginationType": "PAGING",
-                        "pageSize": 15,
+                        "pageSize": 50 if board_id in (3218, _NEXON_SPECIAL_BOARD) else 15,
                         "blockSize": 5,
                     },
                     headers=NEXON_HEADERS,
                 )
-                ok_boards += 1
-                for th in data.get("threads") or []:
-                    if not isinstance(th, dict):
+                threads = data.get("threads")
+                if not isinstance(threads, list):
+                    raise ValueError("Nexon 公告列表结构缺失")
+                board_rows = []
+                for th in threads:
+                    if not isinstance(th, dict) or th.get("isDelete"):
                         continue
-                    tid = th.get("threadId")
+                    if str(th.get("communityId", _NEXON_EN_COMMUNITY)) != _NEXON_EN_COMMUNITY:
+                        continue
+                    if str(th.get("boardId", board_id)) != str(board_id):
+                        continue
+                    if not str(th.get("threadId", "")).isdigit():
+                        continue
+                    tid = int(th["threadId"])
                     title = str(th.get("title") or "").strip()
-                    if not tid or tid in seen_tids:
+                    if board_id == _NEXON_SPECIAL_BOARD and not th.get("createDate"):
                         continue
-                    if is_en_maintenance_title(title) or _EN_CODE_HINT_RE.search(title):
-                        seen_tids.add(int(tid))
-                        candidates.append((board_id, int(tid), title))
+                    try:
+                        published = _published_at(th.get("createDate"), self.now)
+                    except (TypeError, ValueError, OverflowError, OSError):
+                        self.note_issue(f"global/Nexon-{board_id}")
+                        continue
+                    if board_id == _NEXON_SPECIAL_BOARD and published > self.now:
+                        continue
+                    if self.now - published <= timedelta(days=60):
+                        row = (board_id, tid, title, published)
+                        board_rows.append(row)
+                        rows.setdefault(tid, row)
+                self._en_cache[board_id] = board_rows
+                ok_boards += 1
             except Exception as exc:
                 last_exc = exc
+                issue = f"global/Nexon-{board_id}"
+                self.note_issue(issue)
+                self._en_board_errors[board_id] = exc
                 if is_http_status(exc, 403):
-                    logger.debug(
-                        "BA EN board %s returned 403, skipping remaining boards: %s",
-                        board_id,
-                        format_http_error(exc),
-                    )
-                    break
+                    self._en_error = exc
+                    raise
                 logger.warning("BA EN board %s failed: %s", board_id, format_http_error(exc))
 
-        if ok_boards == 0 and last_exc is not None:
-            self._en_error = last_exc
+        if not ok_boards and last_exc:
             raise last_exc
+        return list(rows.values())
 
-        async def _load_thread(
-            board_id: int, tid: int, title: str
-        ) -> tuple[int, int, str, str] | None:
-            async with self._sem:
-                try:
-                    detail = await request_json(
-                        self.client,
-                        "GET",
-                        NEXON_THREAD_URL.format(thread_id=tid),
-                        params={"alias": "bluearchive-en"},
-                        headers=NEXON_HEADERS,
-                    )
-                except Exception as exc:
-                    logger.debug("BA EN thread %s failed: %s", tid, exc)
-                    return None
-                text = strip_style_script_html(str(detail.get("content") or ""))
-                return (board_id, tid, title, text)
-
-        loaded = await asyncio.gather(
-            *(_load_thread(b, t, ti) for b, t, ti in candidates[:8])
-        )
-        results = [item for item in loaded if item is not None]
-        self._en_cache = results
+    async def _get_en_threads(self, *, maintenance: bool) -> list[_Thread]:
+        """Budget coupons and maintenance separately, so patch notes cannot crowd out codes."""
+        rows = await self._get_en_index(maintenance=maintenance)
+        if maintenance:
+            chosen = [row for row in rows if is_en_maintenance_title(row[2])]
+            chosen.sort(key=lambda row: "maintenance" not in row[2].lower())
+        else:
+            chosen = [
+                row
+                for row in rows
+                if (
+                    _EN_SPECIAL_NOTICE if row[0] == _NEXON_SPECIAL_BOARD else _EN_CODE_HINT_RE
+                ).search(row[2])
+            ]
+            chosen.sort(key=lambda row: not _EN_SPECIAL_NOTICE.search(row[2]))
+        results: list[_Thread] = []
+        last_exc: Exception | None = None
+        for board_id, tid, title, published in chosen[:6]:
+            try:
+                detail = await request_json(
+                    self.client,
+                    "GET",
+                    NEXON_THREAD_URL.format(thread_id=tid),
+                    params={"alias": "bluearchive-en"},
+                    headers=NEXON_HEADERS,
+                )
+                if (
+                    str(detail.get("threadId", tid)) != str(tid)
+                    or str(detail.get("boardId", board_id)) != str(board_id)
+                    or str(detail.get("communityId", _NEXON_EN_COMMUNITY)) != _NEXON_EN_COMMUNITY
+                    or detail.get("isDelete")
+                    or not isinstance(detail.get("content"), str)
+                    or not detail["content"].strip()
+                ):
+                    raise ValueError("Nexon 帖子不匹配或正文缺失")
+                url = NEXON_WEB_URL.format(board_id=board_id, thread_id=tid)
+                # Updated notices often retain obsolete times inside <s>...</s>.
+                html = _REMOVED.sub("", detail["content"])
+                results.append(_Thread(title, url, published, html, board_id))
+            except Exception as exc:
+                last_exc = exc
+                self.note_issue("global/Nexon-detail")
+                if is_http_status(exc, 403):
+                    self._en_error = exc
+                    if results:
+                        self._log_source_failure("detail", "global/Nexon-detail", exc=exc)
+                    break
+                logger.debug("BA EN thread %s failed: %s", tid, format_http_error(exc))
+        if chosen and not results and last_exc:
+            raise last_exc
         return results
 
-    async def _get_jp_notices(self) -> tuple[dict[str, Any], list[tuple[str, str, str]]]:
-        """Fetch BA JP notice index and relevant notice HTML texts."""
+    async def _get_jp_notices(self) -> tuple[dict[str, Any], list[_Thread]]:
+        """Share the notice index, including any usable maintenance block after detail failures."""
+        if self._jp_error:
+            raise self._jp_error
         if self._jp_cache is not None:
+            if self._jp_detail_error:
+                self.note_issue("global/日服详情")
             return self._jp_cache
 
-        index_data = await request_json(self.client, "GET", BA_JP_NOTICE_INDEX_URL)
-        notice_items: list[dict[str, Any]] = []
+        try:
+            index_data = await request_json(self.client, "GET", BA_JP_NOTICE_INDEX_URL)
+        except Exception as exc:
+            if is_http_status(exc, 403):
+                self._jp_error = exc
+            raise
+        if not isinstance(index_data, dict) or not (
+            isinstance(index_data.get("Notices"), list)
+            or isinstance(index_data.get("Events"), list)
+            or isinstance(index_data.get("Maintenance"), dict)
+        ):
+            raise ValueError("蔚蓝档案日服公告列表结构缺失")
+
+        candidates: dict[str, tuple[str, datetime]] = {}
         for key in ("Notices", "Events"):
             for item in index_data.get(key) or []:
-                if isinstance(item, dict):
-                    notice_items.append(item)
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("Title") or "").strip()
+                url = str(item.get("Url") or "").strip()
+                if not url or not (
+                    is_en_maintenance_title(title) or "イベント" in title or "コード" in title
+                ):
+                    continue
+                published = parse_iso_to_cn(item.get("StartDate"), default_tz=_UTC9)
+                candidates[url] = (title, published or self.now)
 
-        async def _load_notice(item: dict[str, Any]) -> tuple[str, str, str] | None:
-            title = str(item.get("Title") or "").strip()
-            url = str(item.get("Url") or "").strip()
-            if not url:
-                return None
-            if not (is_en_maintenance_title(title) or "イベント" in title or "コード" in title):
-                return None
-            async with self._sem:
-                try:
-                    raw_html = await request_text(self.client, "GET", url)
-                except Exception as exc:
-                    logger.debug("BA JP notice %s failed: %s", url, exc)
-                    return None
-                return (title, url, strip_style_script_html(raw_html))
-
-        loaded = await asyncio.gather(*(_load_notice(it) for it in notice_items[:6]))
-        pages = [p for p in loaded if p is not None]
+        pages: list[_Thread] = []
+        for url, (title, published) in list(candidates.items())[:6]:
+            try:
+                raw_html = await request_text(self.client, "GET", url)
+                if not raw_html.strip():
+                    raise ValueError("蔚蓝档案日服公告正文缺失")
+                pages.append(_Thread(title, url, published, raw_html))
+            except Exception as exc:
+                self._jp_detail_error = exc
+                self._log_source_failure("detail", "global/日服详情", exc=exc)
+                if is_http_status(exc, 403):
+                    break
         self._jp_cache = (index_data, pages)
         return self._jp_cache
 
@@ -269,42 +446,66 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 continue
             url = BA_CN_NEWS_WEB_URL.format(nid=row.get("id"))
             channel = infer_channel(f"{title}\n{filtered}", default="")
+            try:
+                published = _published_at(row.get("publishTime"), self.now)
+            except (TypeError, ValueError, OverflowError, OSError):
+                self.note_issue("cn/公告日期")
+                continue
+            codes = await self.build_codes_from_text(
+                title=title,
+                text=filtered,
+                source_url=url,
+                server="cn",
+                channel=channel,
+                structured_codes=candidates,
+            )
             results.extend(
-                await self.build_codes_from_text(
-                    title=title,
-                    text=filtered,
-                    source_url=url,
-                    server="cn",
-                    channel=channel,
-                    structured_codes=candidates,
-                )
+                c
+                for c in codes
+                if c.expire_at or self.now - published <= timedelta(days=get_code_ttl_days())
             )
         return results
 
     async def _fetch_en_codes(self) -> list[RedeemCode]:
-        threads = await self._get_en_threads()
+        threads = await self._get_en_threads(maintenance=False)
         results: list[RedeemCode] = []
-        for board_id, tid, title, text in threads:
-            if not (_EN_CODE_HINT_RE.search(title) or _EN_CODE_HINT_RE.search(text)):
+        for thread in threads:
+            text = strip_style_script_html(thread.html)
+            if _FOREIGN_ONLY.search(thread.title) or not _EN_CODE_HINT_RE.search(text):
                 continue
-            filtered = "\n".join(ln for ln in text.splitlines() if not is_single_use_code_line(ln))
-            candidates = [
-                (code, reward or "", None)
-                for code, reward in extract_codes(filtered)
-                if is_valid_promo_code(code)
-            ]
-            if not candidates:
+            prose = strip_style_script_html(_TABLE.sub("\n", thread.html))
+            filtered = "\n".join(
+                line
+                for line in prose.splitlines()
+                if not is_single_use_code_line(line) and not _FOREIGN_ONLY.search(line)
+            )
+            expiry = _nexon_expiry(text, thread.published)
+            # Special notices also advertise login gifts. Only accept dated, explicitly
+            # labelled coupon tables on this board, never capitalized words in the prose.
+            special = thread.board_id == _NEXON_SPECIAL_BOARD
+            if special and (not expiry or _REGION_ONLY_RE.search(f"{thread.title}\n{text}")):
                 continue
-            url = NEXON_WEB_URL.format(board_id=board_id, thread_id=tid)
-            channel = infer_channel(f"{title}\n{filtered}", default="")
+            if not expiry and self.now - thread.published > timedelta(days=get_code_ttl_days()):
+                continue
+            rows = {} if _FOREIGN_ONLY.search(prose) else _nexon_table_codes(thread.html)
+            if not special:
+                plain = re.sub(r"\bcoupon\s+code\s*:", "Redeem code:", filtered, flags=re.I)
+                for code, reward in extract_codes(plain):
+                    if is_valid_promo_code(code):
+                        rows.setdefault(code, reward or "")
+            if not rows:
+                continue
+            if len(rows) == 1:
+                code = next(iter(rows))
+                rows[code] = rows[code] or _nexon_gift(text)
             results.extend(
                 await self.build_codes_from_text(
-                    title=title,
-                    text=filtered,
-                    source_url=url,
+                    title=thread.title,
+                    text=text,
+                    source_url=thread.url,
                     server="global",
-                    channel=channel,
-                    structured_codes=candidates,
+                    channel=infer_channel(f"{thread.title}\n{filtered}", default=""),
+                    structured_codes=[(code, reward, expiry) for code, reward in rows.items()],
                 )
             )
         return results
@@ -312,16 +513,17 @@ class BlueArchiveAdapter(BaseGameAdapter):
     async def _fetch_jp_codes(self) -> list[RedeemCode]:
         _, pages = await self._get_jp_notices()
         results: list[RedeemCode] = []
-        for title, url, text in pages:
+        if self._jp_detail_error and not pages:
+            raise self._jp_detail_error
+        for page in pages:
+            title, url, text = page.title, page.url, strip_style_script_html(page.html)
             if not (
                 _JP_CODE_HINT_RE.search(text)
                 or _EN_CODE_HINT_RE.search(text)
                 or is_code_related(text)
             ):
                 continue
-            filtered = "\n".join(
-                ln for ln in text.splitlines() if not is_single_use_code_line(ln)
-            )
+            filtered = "\n".join(ln for ln in text.splitlines() if not is_single_use_code_line(ln))
             # Normalize Japanese code keywords so extract_codes() recognizes them
             normalized_for_extract = _JP_CODE_HINT_RE.sub("兑换码 ", filtered)
             candidates = [
@@ -331,23 +533,28 @@ class BlueArchiveAdapter(BaseGameAdapter):
             ]
             if not candidates:
                 continue
+            codes = await self.build_codes_from_text(
+                title=title,
+                text=filtered,
+                source_url=url,
+                server="global",
+                channel="日服",
+                tags=["日服"],
+                structured_codes=candidates,
+            )
             results.extend(
-                await self.build_codes_from_text(
-                    title=title,
-                    text=filtered,
-                    source_url=url,
-                    server="global",
-                    channel="日服",
-                    tags=["日服"],
-                    structured_codes=candidates,
-                )
+                c
+                for c in codes
+                if c.expire_at or self.now - page.published <= timedelta(days=get_code_ttl_days())
             )
         return results
 
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
         page_html = await request_text(self.client, "GET", BA_POCKETTACTICS_CODES_URL)
         results: list[RedeemCode] = []
-        for code, reward, channel, tags, li_text in parse_pockettactics_codes(page_html):
+        for code, reward, channel, tags, li_text in parse_pockettactics_codes(
+            page_html, now=self.now
+        ):
             results.extend(
                 await self.build_codes_from_text(
                     title="PocketTactics Blue Archive Codes",
@@ -366,7 +573,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         results: list[MaintenanceInfo] = []
         for row in rows:
             title = str(row.get("title") or "").strip()
-            if not is_maintenance_title(title):
+            if "不停服" in title or not is_maintenance_title(title):
                 continue
             text = strip_style_script_html(str(row.get("content") or ""))
             url = BA_CN_NEWS_WEB_URL.format(nid=row.get("id"))
@@ -381,19 +588,35 @@ class BlueArchiveAdapter(BaseGameAdapter):
         return results
 
     async def _fetch_en_maintenance(self) -> list[MaintenanceInfo]:
-        threads = await self._get_en_threads()
+        threads = await self._get_en_threads(maintenance=True)
         results: list[MaintenanceInfo] = []
-        for board_id, tid, title, text in threads:
-            if not is_en_maintenance_title(title):
-                continue
+        seen: set[datetime] = set()
+        for thread in threads:
+            title = thread.title
+            text = strip_style_script_html(thread.html)
             if "maintenance" not in title.lower() and "maintenance" not in text[:600].lower():
                 continue
-            start, end = parse_english_maintenance_range(text, self.now, default_tz=UTC)
-            if start is None:
+            if re.search(r"\b(?:without|no) (?:server )?maintenance\b", text[:600], re.I):
                 continue
+            # Select the downtime explicitly, not a reward-claim or in-game event range.
+            schedule = re.search(r"(?im)^\s*(?:1\.\s*)?(?:Date|Time)\s*:\s*([^\n]+)", text)
+            start, end = parse_english_maintenance_range(
+                schedule[1] if schedule else text,
+                thread.published,
+                default_tz=UTC,
+                require_context=not schedule,
+            )
+            if start is None or start in seen:
+                continue
+            seen.add(start)
             end_estimated = end is None
             if end is None:
                 end = start + timedelta(hours=4)
+            compensation = extract_en_compensation(text)
+            if not compensation and (
+                reward := re.search(r"(?im)^\s*3\.\s*Rewards?:\s*([^\n]+)", text)
+            ):
+                compensation = reward[1].strip()[:200]
             results.append(
                 MaintenanceInfo(
                     game_id=self.game_id,
@@ -403,9 +626,9 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     start_time=start,
                     end_time=end,
                     end_time_estimated=end_estimated,
-                    compensation=extract_en_compensation(text),
+                    compensation=compensation,
                     status=compute_maintenance_status(self.now, start, end),
-                    source_url=NEXON_WEB_URL.format(board_id=board_id, thread_id=tid),
+                    source_url=thread.url,
                     updated_at=self.now,
                 )
             )
@@ -429,7 +652,10 @@ class BlueArchiveAdapter(BaseGameAdapter):
         )
 
         matched_page = False
-        for title, url, text in pages:
+        if self._jp_detail_error and not pages and block_start is None:
+            raise self._jp_detail_error
+        for page in pages:
+            title, url, text = page.title, page.url, strip_style_script_html(page.html)
             if "メンテナンス" not in title:
                 continue
             start, end = _parse_jp_maintenance_range(text)
@@ -477,28 +703,72 @@ class BlueArchiveAdapter(BaseGameAdapter):
             )
         return results
 
+    async def _fetch_jp_web_maintenance(self) -> list[MaintenanceInfo]:
+        """The in-game index retains one window. The public archive keeps older notices."""
+        payload = await request_json(
+            self.client,
+            "GET",
+            BA_JP_WEB_NEWS_URL,
+            params={"typeId": 3, "pageNum": 16, "pageIndex": 1},
+        )
+        rows = (payload.get("data") or {}).get("rows")
+        if not isinstance(rows, list):
+            raise ValueError("日服维护公告列表结构缺失")
+        results = []
+        for row in rows:
+            if not isinstance(row, dict) or str(row.get("typeId")) != "3":
+                continue
+            aid = str(row.get("id", ""))
+            if not aid.isdigit() or not row.get("publishTime"):
+                continue
+            published = _published_at(row["publishTime"], self.now)
+            if not timedelta(0) <= self.now - published <= timedelta(days=60):
+                continue
+            summary = str(row.get("summary", ""))
+            if "メンテナンス" not in summary or "中止" in summary:
+                continue
+            text = strip_style_script_html(str(row.get("content") or ""))
+            # Patch notes also include unrelated event periods.
+            _, marker, window = text.partition("実施時間")
+            if not marker:
+                continue
+            start, end = _parse_jp_maintenance_range(window[:120])
+            if not start or not end or abs(start - published) > timedelta(days=14):
+                continue
+            if not timedelta(0) < end - start <= timedelta(days=1):
+                continue
+            results.append(
+                MaintenanceInfo(
+                    game_id=self.game_id,
+                    server="global",
+                    title=f"[日服] {summary}",
+                    start_time=start,
+                    end_time=end,
+                    updated_at=self.now,
+                    status=compute_maintenance_status(self.now, start, end),
+                    source_url=f"https://bluearchive.jp/news/newsJump/{aid}",
+                )
+            )
+        return results
+
     def _log_source_failure(
         self,
         kind: str,
         fetcher_name: str,
         *,
-        is_en: bool,
         exc: Exception,
     ) -> None:
         summary = format_http_error(exc)
-        if exc is self._en_error and self._en_error_logged:
-            logger.debug(
-                "Blue Archive %s source %s skipped (cached EN error): %s",
-                kind,
-                fetcher_name,
-                summary,
-            )
+        self.note_issue(fetcher_name.removeprefix("_fetch_"))
+        if isinstance(exc, ValueError) and fetcher_name == "_fetch_pockettactics_codes":
+            logger.debug("Blue Archive 忽略过旧或不完整的备源：%s", summary)
             return
-        if exc is self._en_error:
-            self._en_error_logged = True
-        if is_en and is_http_status(exc, 403):
+        if any(exc is logged for logged in self._logged_errors):
+            return
+        self._logged_errors.append(exc)
+        if is_http_status(exc, 403):
             logger.info(
-                "Blue Archive EN source %s skipped (HTTP 403, region/WAF restricted): %s",
+                "Blue Archive source %s skipped (HTTP 403, region/WAF restricted): %s",
                 fetcher_name,
                 summary,
             )
@@ -532,7 +802,6 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 self._log_source_failure(
                     "code",
                     fetcher.__name__,
-                    is_en=(fetcher in (self._fetch_en_codes, self._fetch_pockettactics_codes)),
                     exc=exc,
                 )
 
@@ -542,7 +811,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
         all_maint: list[MaintenanceInfo] = []
-        seen: set[tuple[str, datetime, str]] = set()
+        seen: set[tuple[str, datetime, bool]] = set()
         succeeded = 0
         last_exc: Exception | None = None
 
@@ -550,10 +819,11 @@ class BlueArchiveAdapter(BaseGameAdapter):
             self._fetch_cn_maintenance,
             self._fetch_en_maintenance,
             self._fetch_jp_maintenance,
+            self._fetch_jp_web_maintenance,
         ):
             try:
                 for item in await fetcher():
-                    key = (item.server, item.start_time, item.title)
+                    key = (item.server, item.start_time, item.title.startswith("[日服]"))
                     if key not in seen:
                         seen.add(key)
                         all_maint.append(item)
@@ -563,7 +833,6 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 self._log_source_failure(
                     "maintenance",
                     fetcher.__name__,
-                    is_en=(fetcher == self._fetch_en_maintenance),
                     exc=exc,
                 )
 

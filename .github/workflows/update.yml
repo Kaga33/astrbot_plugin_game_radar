@@ -2,10 +2,8 @@ name: Update Radar
 
 on:
   schedule:
-    # 日常每 6 小时运行一次（UTC）
-    - cron: "0 */6 * * *"
-    # 周四至周日 北京时间 18:00-23:59 每 20 分钟运行一次（覆盖前瞻直播时段）
-    - cron: "*/20 10-15 * * 4,5,6,0"
+    # 短维护和前瞻不限星期，全天每 20 分钟检查，错开 UTC 整点。
+    - cron: "3,23,43 * * * *"
   workflow_dispatch:
 
 permissions:

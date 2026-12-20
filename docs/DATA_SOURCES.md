@@ -1,6 +1,16 @@
 # 公开数据源调研结论 (`DATA_SOURCES.md`)
 
-以下接口均于 2026-11-28 在无登录态、无 Cookie、无绕过操作下实测通过（`HTTP 200` + 标准 JSON）。
+2026-12-20 复核。以下是公开免登录入口，使用项目 HTTP 客户端，不要求私有凭证。表中的 200 只说明接口曾可达，过旧或字段缺失的响应不作有效清单。分游戏联调结果、剩余盲点见 [交接](HANDOFF.md)。
+
+### 从来源到展示
+
+- 同一游戏按区服和规范化后的码去重。公开清单的 `active` 不能证明个人账号能兑换。官方公告、明确区服与截止时间优先。过滤个人专用、已过期和往期码。蔚蓝档案日服公告沿用单独标签。
+- 原神、星铁、绝区零均按米游社和 HoYoLAB 的分类取帖。`type=3` 每次取 50 项，其他分类 20 项。HoYoLAB 使用 `zh-cn`，读取的是国际服公告。复用本轮列表，国服游戏公告与米游社列表的版本号和规范化标题均一致时，可直接使用文章链接。详情接口返回 403 或 `retcode=1034` 时记录局部失败，本轮停止该适配器后续同接口请求。官方列表短摘要如果截断了兑换码，优先采用匹配的结构化全文。不同版本的前瞻不得互借期限。
+- 米游社详情先取一篇，初次受限后其余帖子分别使用自己的列表正文。三款国服官网另有免登录 `getContentList`，每款每轮只取一次，兑换码与维护共用成功或失败结果。只读近 60 天、频道和语言匹配的正文，排除云游戏、外服和不停服通知。按同版本特别节目补充期限，禁止拿页面下架字段 `dtEndTime` 当作码的截止时间。
+- 这三款游戏还读取 Gachage。国服只接受明确分区、最近核实在 30 天内、带截止时间或明确长期 / 全服通用的记录。跳过待核实和受限项。国际服分区只比对归档冲突，不凭它新增国际服码。米游社与 HoYoLAB 的前瞻期限优先于社区推断。
+- Prydwen 使用 `code-card` 类名、有效状态、手动过期、归档和 ISO 时刻。过旧的 Hayasa、Nikke.gg 或 PocketTactics 清单不参与续期和下架。TapTap 作为官号入口时，校验应用编号、作者类型 `Organization`、作者主页和原帖地址。
+- `partial[...]` 表示某些来源失败、结构异常或太旧。有效空表、失败、未请求和仅作交叉核对必须区分。只有当轮有效清单能按来源前缀与区服退役缺失的无期限码。健康的另一服不能证明本服下架。明确归档可匹配其他来源的同服同码，本轮带新有效期的证据优先于旧归档。
+- 无期限普通码从首次收录起计算 `CODE_TTL_DAYS`（默认 14 天）。权威源确认仍在架时记录“在架”，以该条的 `updated_at` 计算复核期限。到期后须再次查到才能续期。缓存回读、失败及其他条目变化不会续期。显式人工常驻另行处理，已知截止时间优先。
 
 ---
 
@@ -13,7 +23,7 @@
 | 库街区官号公告列表（主源） | `POST https://api.kurobbs.com/forum/companyEvent/findEventList`（`gameId=3`，`type=1`） | ✅ `200 OK` | 免登录返回官方活动与公告列表；失败或为空时自动降级回旧版 `POST /forum/list`（`forumId=9/2` 并筛选官方 `userId`）。 |
 | 库街区帖子详情 | `POST https://api.kurobbs.com/forum/getPostDetail`（`postId`、`isOnlyPublisher=0`、`showOrderType=2`） | ✅ `200 OK` | 正文在 `data.postDetail.postContent`（分段列表，`contentType == 1` 为文本）。 |
 | 国际服官网 CDN（维护主源） | `GET https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/{zh-tw,en}/ArticleMenu.json` + `/article/{aid}.json` | ✅ `200 OK` | 已修正路径为 `G152`（原 `G153` 404）；优先解析繁体中文 `zh-tw` 维护公告（含 `UTC+8` 时间与星声补偿），失败回退英文 `en`。 |
-| Prydwen 国际服兑换码（国际服主源） | `GET https://www.prydwen.gg/wuthering-waves/codes` | ✅ `200 OK` | 权威聚合主源（下架无过期时间码自动退役）；当国服官方与游侠网暂未产出近期前瞻码时，仅将明确标注 `前瞻直播` 的通用码同步至 `cn`（绝不盲目复制常驻外服码如 `WUTHERINGGIFT`）。 |
+| Prydwen 国际服兑换码 | `GET https://www.prydwen.gg/wuthering-waves/codes` | 200 | 仅在国服缺少本期前瞻码时补入有明确期限、仍有效且无地区限制的前瞻通用码。识别直播分区的 `program` 和过期卡片。已匹配同一批国服码时，精确时刻可纠正只写日期的二手资料。 |
 | 游侠网国服纯文本备源 | `GET https://so.ali213.net/s/c?keyword=鸣潮+兑换码` + `m.ali213.net` | ✅ `200 OK` | 与异环共用进程内全局限速锁（最小间隔 1.2s，429 自动冷却降级）与子句级分服隔离，仅在国服官方未产出有效码时启用（鸣潮不启用 VLM 长图识图；非前瞻普通攻略必须具备明确国服正证据，绝不误收无标记的 `WUTHERINGGIFT`）。 |
 | B 站官号动态 | `api.bilibili.com/x/polymer/web-dynamic/v1/feed/space` | 默认关闭 | B 站存在风控与签名校验，仅保留 `ENABLE_BILIBILI` 配置开关，默认不请求。 |
 
@@ -26,49 +36,55 @@
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
 | 游戏内公告内容（维护主力） | `GET https://announcement-api.mihoyo.com/common/nap_cn/announcement/api/getAnnContent?game=nap&game_biz=nap_cn&lang=zh-cn&bundle_id=nap_cn&platform=pc&region=prod_gf_cn&level=60&uid=100000000` | ✅ `200 OK` | 返回 `data.list`（含 HTML 格式的 `title` 与 `content`），包含版本更新时间、预计维护小时数与停服补偿。 |
-| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=8&page_size=20&type=1\|2\|3`（需带 `Referer: https://www.miyoushe.com/`） | ✅ `200 OK` | 注意旧路径 `/post/wapi/getNewsList` 返回 404，正确路径为 `/painter/wapi/getNewsList`。 |
+| 国服官网新闻 | `GET https://api-takumi-static.mihoyo.com/content_v2_user/app/706fd13a87294881/getContentList?iChanId=273&iPageSize=100&iPage=1&sLangKey=zh-cn` | 200 | [3.4 维护](https://zzz.mihoyo.com/news/167568)及[前瞻](https://zzz.mihoyo.com/news/167397)可读，兑换截止为 11 月 22 日 23:59:59。 |
+| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=8&page_size={page_size}&type={type}`（需带 `Referer: https://www.miyoushe.com/`） | ✅ `200 OK` | 注意旧路径 `/post/wapi/getNewsList` 返回 404，正确路径为 `/painter/wapi/getNewsList`。 |
 | 米游社官号帖子列表 | `GET https://bbs-api.miyoushe.com/post/wapi/userPost?uid=152039148&size=20` | ✅ `200 OK` | UID `152039148` 为国服官方号，包含前瞻特别节目预告、情报总览（含兑换码失效日期）等帖子。 |
-| 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | ✅ `200 OK` | 必须携带 `Referer: https://www.miyoushe.com/`，否则返回 `403 Forbidden`。 |
+| 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | 200，`retcode=1034` | 本次业务受限，未取得详情。列表与官网新闻分别处理。 |
 | 米游社前瞻直播接口 | `GET https://api-takumi.mihoyo.com/event/miyolive/index` + `https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode`（头带 `x-rpc-act_id`） | 待直播触发 | 当官方帖子中出现 `act_id=` 时自动联动请求，可获取结构化兑换码与奖励描述，并与米游社帖子做 4 层有效期合并。 |
-| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=8&page_size=20&type=1\|2\|3` + `getPostFull` | ✅ `200 OK` | 需带 `x-rpc-language: zh-cn`；正文位于 `structured_content`（Quill Delta JSON 列表）。 |
+| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=8&page_size={page_size}&type={type}` + `getPostFull` | ✅ `200 OK` | 使用 `x-rpc-language: zh-cn`，从 `structured_content` 或正文提取国际服维护及兑换码。 |
 | Prydwen 国际服兑换码（补充权威源） | `GET https://www.prydwen.gg/zenless/codes` | ✅ `200 OK` | 补充国际服日常/版本福利码与过期归档态（下架自动退役）；同码严格以 HoYoLAB 官方记录优先。 |
+| Gachage 分服清单 | `GET https://gachage.win/zh/zzz/codes/` | 200 | 待核实的 `ZZZ888` 未采用。国际服另核对归档记录。 |
 
 ---
 
 ## 3. 原神 (`genshin`)
 
-复用 `BaseHoyoverseAdapter`，以下接口均于 2026-12-01 实测公开免登录可用：
+与绝区零、星铁复用 `BaseHoyoverseAdapter`。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
 | 游戏内公告内容（维护主力） | `GET https://hk4e-ann-api.mihoyo.com/common/hk4e_cn/announcement/api/getAnnContent?game=hk4e&game_biz=hk4e_cn&lang=zh-cn&bundle_id=hk4e_cn&platform=pc&region=cn_gf01&level=60&uid=100000000` | ✅ `200 OK` | 返回 `data.list`，解析「版本更新说明」时间、时长与原石补偿。 |
-| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=2&page_size=20&type=1\|2\|3` | ✅ `200 OK` | `type=1` 用于维护公告直链升级与前瞻兜底；`type=2,3` 补充活动/前瞻帖。 |
+| 国服官网新闻 | `GET https://act-api-takumi-static.mihoyo.com/content_v2_user/app/16471662a82d418a/getContentList?iChanId=719&iPageSize=100&iPage=1&sLangKey=zh-cn&iAppId=43` | 200 | [7.3 维护](https://ys.mihoyo.com/main/news/detail/168367)及[节目兑换截止](https://ys.mihoyo.com/main/news/detail/167657)可读，截止为 12 月 7 日 12:00。 |
+| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=2&page_size={page_size}&type={type}` | ✅ `200 OK` | `type=1` 用于维护公告直链升级与前瞻兜底；`type=2,3` 补充活动/前瞻帖。 |
 | 米游社官号帖子列表 | `GET https://bbs-api.miyoushe.com/post/wapi/userPost?uid=75276539&size=20` | ✅ `200 OK` | 原神官方账号动态。 |
-| 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | ✅ `200 OK` | 需携带常规浏览器 `User-Agent`（缺省 UA 可能返回 `retcode=1034`）与 `Referer: https://www.miyoushe.com/`。 |
+| 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | 200，`retcode=1034` | 本次业务受限。不得把 HTTP 成功计作取得正文。 |
 | 米游社前瞻直播接口 | `GET https://api-takumi.mihoyo.com/event/miyolive/index` + `refreshCode`（头带 `x-rpc-act_id`） | 待直播触发 | 自动提取结构化兑换码与奖励，结合同批米游社帖子补全有效期。 |
-| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=2&page_size=20&type=1\|2\|3` + `getPostFull` | ✅ `200 OK` | Header 传 `x-rpc-language: zh-cn`；`miyolive` 同步支持中文前瞻兑换码（如 7.3 版本中文口令）。 |
+| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=2&page_size={page_size}&type={type}` + `getPostFull` | ✅ `200 OK` | 使用 `x-rpc-language: zh-cn`。国际服维护独立读取公告全文，国服前瞻从米游社和 miyolive 提取。 |
 | Prydwen 国际服兑换码（补充权威源） | `GET https://www.prydwen.gg/genshin-impact/codes` | ✅ `200 OK` | 补充国际服日常/版本福利码与过期归档态（下架自动退役）；同码严格以 HoYoLAB 官方记录优先。 |
+| Gachage 分服清单 | `GET https://gachage.win/zh/genshin/codes/` | 200 | 未把待核实的 `yuanshen` 当常驻。 |
 
 ---
 
 ## 4. 崩坏：星穹铁道 (`hsr`)
 
-复用 `BaseHoyoverseAdapter`，以下接口均于 2026-12-01 实测公开免登录可用：
+与原神、绝区零复用 `BaseHoyoverseAdapter`。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
 | 游戏内公告内容（维护主力） | `GET https://hkrpg-ann-api.mihoyo.com/common/hkrpg_cn/announcement/api/getAnnContent?game=hkrpg&game_biz=hkrpg_cn&lang=zh-cn&bundle_id=hkrpg_cn&platform=pc&region=prod_gf_cn&level=60&uid=100000000` | ✅ `200 OK` | 返回 `data.list`，解析「版本更新说明」时间、时长与星琼补偿。 |
-| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=6&page_size=20&type=1\|2\|3` | ✅ `200 OK` | 自动过滤 `《云•星穹铁道》` 云端更新说明；提取维护直链与前瞻帖。 |
+| 国服官网新闻 | `GET https://act-api-takumi-static.mihoyo.com/content_v2_user/app/1963de8dc19e461c/getContentList?iChanId=255&iPageSize=50&iPage=1&sLangKey=zh-cn` | 200 | [4.7 维护](https://sr.mihoyo.com/news/167300)正文可读。本次官网未提供可匹配的 4.8 兑换期限。 |
+| 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=6&page_size={page_size}&type={type}` | ✅ `200 OK` | 自动过滤 `《云•星穹铁道》` 云端更新说明；提取维护直链与前瞻帖。 |
 | 米游社官号帖子列表 | `GET https://bbs-api.miyoushe.com/post/wapi/userPost?uid=288909600&size=20` | ✅ `200 OK` | 帕姆官方账号动态（网页直链前缀 `https://www.miyoushe.com/sr/article/{pid}`）。 |
-| 米游社帖子详情 / 前瞻接口 | 同原神（`gids=6`） | ✅ `200 OK` | — |
-| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=6&page_size=20&type=1\|2\|3` + `getPostFull` | ✅ `200 OK` | Header 传 `x-rpc-language: zh-cn`；已支持 `2026年12月14日00:00:00（UTC+8）失效` 括号时区过期时间与跨帖过期日期防串扰。 |
+| 米游社帖子详情 / 前瞻接口 | 同原神（`gids=6`） | 详情 `retcode=1034` | 直播接口仅在提取到活动 ID 后启用。 |
+| HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=6&page_size={page_size}&type={type}` + `getPostFull` | ✅ `200 OK` | 使用 `x-rpc-language: zh-cn`，识别国际服维护及带括号时区的兑换期限。 |
 | Prydwen 国际服兑换码（补充权威源） | `GET https://www.prydwen.gg/star-rail/codes` | ✅ `200 OK` | 补充国际服日常/版本福利码与过期归档态（下架自动退役）；同码严格以 HoYoLAB 官方记录优先。 |
+| Gachage 分服清单 | `GET https://gachage.win/zh/hsr/codes/` | 200 | 读取明确标作国服的条目。同一字面码可以在两服分别有证据。 |
 
 ---
 
 ## 5. 战双帕弥什 (`pgr`)
 
-复用 `BaseKuroAdapter`，以下接口均于 2026-12-01 实测公开免登录可用：
+与鸣潮复用 `BaseKuroAdapter`。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
@@ -76,40 +92,49 @@
 | 官网新闻详情 CDN | `GET https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/article/{aid}.json` | ✅ `200 OK` | 对应网页直链 `https://pns.kurogames.com/news/{aid}`。 |
 | 库街区官号公告列表（主源） | `POST https://api.kurobbs.com/forum/companyEvent/findEventList`（`gameId=2`，`type=1`） | ✅ `200 OK` | 优先使用免登录 `findEventList` 发现周年/版本公告；失败或为空时回退 `POST /forum/list`（`forumId=3/2/9`，过滤官方 UID `10001001`）。 |
 | 库街区帖子详情 | `POST https://api.kurobbs.com/forum/getPostDetail` | ✅ `200 OK` | 对应网页直链 `https://www.kurobbs.com/pns/post/{pid}`。 |
-| PocketTactics 国际服兑换码（国际服权威源） | `GET https://www.pockettactics.com/punishing-gray-raven/codes` | ✅ `200 OK` | 补齐战双国际服活跃码（支持 `<p><strong>Active codes:</strong></p>` 及小写码），列表下架自动退役。 |
+| 国际服官网 G167 | `GET https://media-cdn-zspms.kurogame.net/pnswebsite/website2.0/json/G167/ArticleMenu.json` 与 `article/{id}.json` | 200 | 从官方英文正文读取维护、补偿、时区和活动码。[12 月 17 日公告](https://pgr.kurogame.net/news/5942)与国服是两个不同窗口。 |
+| 国服官号 | `GET https://www.taptap.cn/app/130651/topic?type=official` 与 `/moment/{id}` | 200 | 只取近期运营方帖子中的公开码。排除回归邀请和其他地区限制。 |
+| 国际服官号转载 | `GET https://gachafeed.moe/api/feed?games=pgr` | 200 | [聚合页](https://gachafeed.moe/pgr/codes/)混合多个地区。要求最近 24 小时的列表、有效的带时区期限、无失效报告、来源包含 `x-codes`，且收录时间前后两天内存在同码的 `PGR_GLOBAL` 帖子。核验原帖链接、编号、兑换码标签和限制。滚动窗口不能用来判定下架。 |
+| PocketTactics 国际服 | `GET https://www.pockettactics.com/punishing-gray-raven/codes` | 200，过旧 | 2022-01-14 旧页不得作为当前清单。按小节及单条排除明确限定为其他区服的码。 |
 
 ---
 
 ## 6. 胜利女神：妮姬 (`nikke`)
 
-以下接口于 2026-12-15 实测公开免登录可用：
+福利表和汇总帖由同一社区维护，按同服同码去重。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
-| NIKKE CDK Tools 公开 JSON（主源，双服） | `GET https://nikke.hayasa.link/cdk-list.json`（网页：`https://nikke.hayasa.link/#/announcement`） | ✅ `200 OK` | 免登录结构化静态 JSON，同时覆盖国服（`servers: ["cn"]`，支持中文国服兑换码）与国际服（仅采信明确 `cn`/`global`，跳过独立 `tw` 或未知区服），含中文奖励、活动分组、`可用`/`已过期` 状态与创建日期（超 180 天自动标 `往期`）；按「来源 + 区服」记录成功范围，主源超时失败绝不误退役昨日国服码。 |
-| NIKKE.gg 兑换码汇总（次级回退） | `GET https://nikke.gg/cd-keys-guide/` | ✅ `200 OK` | 仅当主源失败或无近期有效国际服码时启用；读取 Expired 列表作交叉剔除。 |
-| PocketTactics 兑换码汇总（末级回退） | `GET https://www.pockettactics.com/nikke/codes` | ✅ `200 OK` | 仅在主源与 `nikke.gg` 均失败或无近期有效国际服码时回退启用，过滤过期区块与单账号限用码。 |
+| GameKee 福利 | `GET https://v3.gamekee.com/api/homepage/nikke/display` | 200 | 只取 `config.benefits` 中 `serverName` 为国服或国际服且有可解析 `expiresAt` 的行。去除按服已到期记录。[福利页](https://v3.gamekee.com/nikke/tools/welfare)为社区来源。 |
+| GameKee 汇总帖 | `GET https://v3.gamekee.com/api/games/nikke/posts/170958` | 200 | 对应[CDKEY 汇总帖](https://www.gamekee.com/nikke/170958.html)。校验编号、发布状态和表头。按段读取同格多码，仅认国服、国际服、外服通用及明确的到期字段，不向下继承。仅有日期时按北京时间当天 00:00 保守截止并标注。福利表同服同码优先，帖子不单独判定下架。 |
+| Prydwen 国际服 | `GET https://www.prydwen.gg/nikke/codes` | 200 | 校验游戏标题和近 30 天更新日期。活跃区为空时须有明确空表提示和可解析的归档。只登记该源国际服范围。12 月 18 日更新的页面列出 0 条可见码、15 条归档。 |
+| 国服运营公告 | `GET https://www.taptap.cn/app/737341/topic?type=group_label&group_label_id=2079252` | 200 | 区分一般活动和明确的停服时间，解析中文整点与补偿。[11 月 19 日公告](https://www.taptap.cn/moment/872258954669851982)属于临时停服。 |
+| Hayasa CDK 清单 | `GET https://nikke.hayasa.link/cdk-list.json` | 200，过旧 | 仅接受明确列出的 `cn`、`global`。本次 `lastUpdate` 停在 11 月 17 日。超过 30 天跳过，未覆盖的区服不登记成功。 |
+| Nikke.gg 兑换码汇总 | `GET https://nikke.gg/cd-keys-guide/` | 200，过旧 | 8 月 29 日后未核验。国际服回退只认结构正确且未过旧的表。新闻源独立处理。 |
+| PocketTactics 末级回退 | `GET https://www.pockettactics.com/nikke/codes` | 200，过旧 | 本次标注更新于 10 月 5 日，已跳过。 |
 | NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | ✅ `200 OK` | 补充最新公告码（剔除已知 Expired 码），以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
 
 ---
 
 ## 7. 蔚蓝档案 (`blue_archive`)
 
-以下接口于 2026-12-01 实测公开免登录可用：
+国际服英文公告和日服公告分别处理，维护按地区和开始时间去重。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
 | 国服官网资讯 API | `GET https://bluearchive-cn.com/api/news/list?pageIndex=1&pageNum=15&type=` | ✅ `200 OK` | 返回内联 HTML 正文，覆盖国服停服维护与兑换码公告。 |
-| 国际服 Nexon Forum 列表 | `GET https://forum.nexon.com/api/v1/board/{3217,3218,3219}/threads?alias=bluearchive-en` | ✅ `200 OK` | 需携带 `Referer: https://forum.nexon.com/bluearchive-en/main`；覆盖公告、活动与维护帖。 |
-| 国际服 Nexon Forum 详情 | `GET https://forum.nexon.com/api/v1/thread/{threadId}?alias=bluearchive-en` | ✅ `200 OK` | 解析 UTC 维护时间段并自动换算为 `+08:00`。 |
+| 国际服 Nexon Forum 列表 | `GET https://forum.nexon.com/api/v1/board/{3217,3218,3219}/threads?alias=bluearchive-en` | 200 | 携带 `Referer: https://forum.nexon.com/bluearchive-en/main`。3218 首 50 项，3217、3219 各首 15 项。检查近 60 天，活动码与维护各取最多 6 篇详情。 |
+| 国际服 Nexon 特别活动 | `GET https://forum.nexon.com/api/v1/board/3028/threads?alias=bluearchive-en` | 200 | 仅兑换码读取首 50 项、近 60 天。核对英文社区、版面、帖子编号和日期，须有明确兑换码表和期限。与其他版共用 6 篇详情上限。[万圣节活动](https://forum.nexon.com/bluearchive-en/board_view?board=3028&thread=3572530)的 `MAGICALPUMPKIN` 已于 11 月 9 日 22:59 到期。 |
+| 国际服 Nexon Forum 详情 | `GET https://forum.nexon.com/api/v1/thread/{threadId}?alias=bluearchive-en` | 200 | 识别活动表格、UTC 期限、临时维护和删除线。[12 月 14 日修订](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399)以未划去的 13:20 为准。 |
 | 日服官网公告索引与详情 | `GET https://prod-noticeindex.bluearchiveyostar.com/prod/index.json` + `prod-notice.bluearchiveyostar.com` | ✅ `200 OK` | JST（`+09:00`）换算为 `+08:00`；归入 `server="global"`，兑换码标注 `channel="日服"`、`tags=["日服"]`。 |
-| PocketTactics 国际服兑换码（权威补充源） | `GET https://www.pockettactics.com/blue-archive/codes` | ✅ `200 OK` | 补齐蔚蓝档案国际服活跃码，下架自动退役；与官方公告同码以官方记录优先。 |
+| 日服官网维护历史 | `GET https://api-web.bluearchive.jp/api/news/list?typeId=3&pageNum=16&pageIndex=1` | 200 | 仅解析“実施時間”段，避免把活动周期当维护窗口。与客户端索引按日服开始时间去重，补全冷启动缺少的[11 月 25 日记录](https://bluearchive.jp/news/newsJump/717)。 |
+| PocketTactics 补充源 | `GET https://www.pockettactics.com/blue-archive/codes` | 200，过旧 | 本次更新日期停在 5 月 3 日，跳过旧表。 |
 
 ---
 
 ## 8. 明日方舟 (`arknights`)
 
-以下接口于 2026-12-01 实测公开免登录可用：
+国际服官方公告优先，官号转载仅补充能核实的停服时段。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
@@ -117,16 +142,19 @@
 | 国服官网公告详情 | `GET https://ak.hypergryph.com/news/{cid}` | ✅ `200 OK` | 从 Next.js RSC `self.__next_f.push` 提取纯净正文 HTML，解析维护时间、补偿与偶发活动码。 |
 | 国服游戏内公告备份 | `GET https://ak-conf.hypergryph.com/config/prod/announce_meta/Android/announcement.meta.json` + `ak.hycdn.cn` HTML | ✅ `200 OK` | 当官网列表不可用时作为独立备源。 |
 | 国际服官网资讯 API | `GET https://www.arknights.global/api/resource/news/list?index=1&size=10` | ✅ `200 OK` | 内联 HTML 正文，UTC-7 维护时间段自动换算为 `+08:00`。 |
+| 国际服官号转载 | `GET https://arknights-global-news.tumblr.com/api/read/json?num=50`，第二页追加 `start=50` | 200 | 从固定包装中仅解析 JSON，不执行脚本。校验账号、页码、帖子编号、原帖 `ArknightsEN` 链接、发布时间和明确的 UTC−7 停服区间。仅查近 30 天，最多两页。按同服开始时刻去重。 |
+| 国际服转载短列表 | `GET https://arknights-global-news.tumblr.com/rss` | 已验证回退 | 首页无法解析或请求失败时回退，403 时停止同站请求。第二页失败保留首页。 |
 
 ---
 
 ## 9. 明日方舟：终末地 (`endfield`)
 
-以下接口于 2026-12-01 实测公开免登录可用：
+官网列表和文章按区服分别重试，国服运营方帖子可单独提供证据。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
-| 国服官网新闻与详情 | `GET https://endfield.hypergryph.com/news` + `/news/{cid}` | ✅ `200 OK` | 从 Next.js RSC `self.__next_f.push` 提取 `bulletins` 列表与正文 HTML。 |
+| 国服官网新闻与详情 | `GET https://endfield.hypergryph.com/news` + `/news/{cid}` | 200，间歇 522 | 从 Next.js RSC `self.__next_f.push` 提取 `bulletins` 列表与正文 HTML。 |
+| 国服官号备源 | `GET https://www.taptap.cn/app/232326/topic?type=official` 与 `/moment/{id}` | 200 | 官网列表与详情独立容错。官网间歇 522 或维护缺失时检查最多 4 页官号帖，核实 60 天内的[国服公告](https://www.taptap.cn/moment/874410736900638427)。 |
 | 国际服官网新闻与详情 | `GET https://endfield.gryphline.com/en-us/news` + `/en-us/news/{cid}` | ✅ `200 OK` | 优先解析 `Asia Server`（UTC+8）维护时间段。 |
 | Prydwen 国际服兑换码（主权威源） | `GET https://www.prydwen.gg/arknights-endfield/codes` | ✅ `200 OK` | 解析 `<article class="code-card">` 有效码与归档过期表，列表下架无过期时间码合并时自动退役。 |
 | PocketTactics 国际服兑换码（故障备源） | `GET https://www.pockettactics.com/arknights-endfield/codes` | ✅ `200 OK` | 仅当 Prydwen 失败或无有效码时回退启用，自动跳过已过期与单账号限用码。 |
@@ -135,24 +163,47 @@
 
 ## 10. 异环 (`nte`)
 
-以下接口于 2026-12-07 / 2026-12-15 实测公开免登录可用：
+国服与国际服分别验证时间，即使同码也不得互借期限。
 
 | 数据源 | 请求方式与 URL | 实测状态 | 说明 |
 | --- | --- | --- | --- |
 | 国服官网资讯索引（主源） | `GET https://yh.wanmei.com/include/newsData20260112.js` | ✅ `200 OK` | 静态 JS 索引（需剔除 `var newsdataObj =` 前缀），包含 `pc.{news,gamebroad,gamenews,gameevent}`；HTML 列表页 `/news/{gamebroad,gamenews}/index.html` 作为索引失败时的自动回退，并过滤根路径与 `index.html` 等非详情页链接。 |
 | 国服官网公告详情 | `GET https://yh.wanmei.com/news/{category}/{date}/{id}.html` | ✅ `200 OK` | 提取 `<div class="articleContent">` 正文，自动跳过「不停服更新公告」仅保留停服维护与兑换码公告；当近期（30 天内）前瞻/情报回顾帖仅以长图发布兑换码且显式配置 `LLM_VISION_MODEL` 时，本地拉取倒数 2–3 张正文长图调用视觉模型抽取国服码与单码中文奖励。 |
+| 国服前瞻文字整理 | `GET https://sifangshangxia.cn/preview.html` | 200 | [四方上下 1.6](https://sifangshangxia.cn/preview.html#v16-s2)必须与[国服官方回顾](https://yh.wanmei.com/news/gamebroad/20261209/265463.html)版本和开服日期相符。保留官方已知的时刻、奖励和链接。过期内容只核对已有记录。混合大小写且要求原样输入的码不转成全大写推新。 |
 | 游侠网国服纯文本攻略（国服备源） | `GET https://so.ali213.net/s/c?keyword=异环+兑换码` + `https://m.ali213.net/news/gl*/*.html` | ✅ `200 OK` | 仅在官方国服渠道未产出近期码（如未配置 `LLM_VISION_MODEL` 或长图解析无结果）时启用；检索近 45 天内攻略详情页并执行严格「国服分段隔离」（绝不将国际服/外服分段专属码误标为 `cn`）；同码可参考复用海外聚合源精细奖励，官方一手数据优先级高于游侠网。 |
 | 国际服官网资讯索引（主源） | `GET https://nte.perfectworld.com/include/newsData20260112.js` | ✅ `200 OK` | 静态 JS 索引（含尾随逗号需清理后解析），读取 `cn`（简体中文官方通告）分支并与 `cn/article/news/{gamebroad,gamenews}/index.html` 列表页形成回退；按标题去重以合并 `gamebroad` 与 `gamenews` 重复条目。 |
 | 国际服官网公告详情 | `GET https://nte.perfectworld.com/cn/article/news/{category}/{date}/{id}.html` | ✅ `200 OK` | 含明确 `(UTC+8)` 维护时间与 `环石*300` 补偿说明，统一解析为 `+08:00`。 |
+| 延期与结束修订 | 两服各自官网原文 | 200 | 按同服原定开始时间或发布日唯一窗口匹配。[国服延期实例](https://yh.wanmei.com/news/gamebroad/20261217/265659.html)保留基础补偿和每小时追加规则，不用领取截止时间推算开服。 |
 | Prydwen 国际服兑换码（主源） | `GET https://www.prydwen.gg/neverness-to-everness/codes` | ✅ `200 OK` | 解析 `<article class="code-card">` 有效码与结构化奖励/过期时间，并读取 `data-archive-code` 归档表作交叉剔除；作为权威聚合主源，下架的无过期时间码会在合并时自动退役（严格仅产出 `server="global"`）。 |
-| NTEBuild 兑换码汇总（备源） | `GET https://www.ntebuild.com/codes` | ✅ `200 OK` | 当 Prydwen 失败（或 HTTP 403 短路）及无有效码时作为回退，解析表格并过滤 `live-code-dead` 已过期码（严格仅产出 `server="global"`）。 |
+| NTEBuild 备源 | `GET https://www.ntebuild.com/codes` | 200 | 主源失败或空表时回退。主源条目全部无期限时只用归档表交叉核验，暂缓冲突码，不补入备源独有码，不登记整表下架范围。 |
 | PocketTactics 兑换码汇总（末级备源） | `GET https://www.pockettactics.com/neverness-to-everness/codes` | ✅ `200 OK` | 仅在前两级聚合源均失败或无有效码时回退启用，自动过滤过期区块与单账号限用码（严格仅产出 `server="global"`）。 |
 
 ---
 
 ## 11. 双文件快照发布契约（`data` 分支）
 
-为在支持原神 / NIKKE 等**中文兑换码**的同时确保旧版 AstrBot 插件及第三方下游 100% 零破坏兼容，数据分支同步发布两份同结构（`schema_version: 1`、`ServerRegion = "cn" | "global"`、`extra="forbid"`）快照：
+两份快照沿用 `schema_version=1`，服务器标识为 `cn`、`global`，模型不接受额外字段。`expired_code_keys`、`hold_undated_keys`、抓取范围和失败原因只在本轮合并中使用。
 
 - **`latest.json`（旧版兼容快照）**：经 `filter_legacy_compatible_data()` 过滤，仅包含满足旧版严格 ASCII 规则（`^[A-Z0-9]{4,32}$`）的兑换码，其余字段与维护记录完全一致，确保未升级的旧版插件零校验报错。
 - **`latest_v2.json`（完整快照）**：包含全部合法兑换码（含纯中文及中英数混合码）。新版 `RadarService` 在配置的 `data_url` 以 `/latest.json` 结尾时，会自动优先尝试同目录的 `/latest_v2.json`（跨镜像），遇到 404/不可用时无缝静默回退至 `/latest.json`。
+
+## 12. 人工证据和冲突复核
+
+[人工文件](../data/manual_override.json)中的精确截止时间随条目保留来源链接。国际服证据包括妮姬[四周年](https://game.naver.com/lounge/nikke/board/detail/8360948)和[后续活动](https://game.naver.com/lounge/nikke/board/detail/8474710)、蔚蓝档案[三月活动](https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3394597)和[四月活动](https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3403459)。国服原神以[官方前瞻](https://ys.mihoyo.com/main/news/detail/167657)为准，鸣潮按[官号内容转载](https://www.taptap.cn/moment/880884482826046911)和当期卡片核对午夜。异环按国服、国际服分别保留各自期限。
+
+以下是 2026-12-20 的交叉检查。表中部分页面只作人工证据，未接入自动抓取。清理规则前应重新检查同服的新公告。
+
+| 游戏 | 处理依据 |
+| --- | --- |
+| 战双 | [旧页](https://www.pockettactics.com/punishing-gray-raven/codes)明示 `AITECTEB` 和 `GR777` 限台服，仅屏蔽这两个国际服键。另 5 条参照 [Pocket Gamer](https://www.pocketgamer.com/punishing-gray-raven/codes/) 和 [Dexerto](https://www.dexerto.com/gaming/punishing-gray-raven-codes-2097266/) 暂缓。 |
+| 战双国际服 | 12 月 20 日 [GachaFeed](https://gachafeed.moe/pgr/codes/) 标为活跃的 `KAICHOSAIKO` 有[日服官号转载](https://www.sotwe.com/punigray_staff)。当次 20 条国际服官号转载未提供对应证据，未推送。 |
+| 妮姬 | 4 条参考 [GameKee 分服表](https://v3.gamekee.com/nikke/tools/welfare)及[活动归档](https://gamewith.jp/nikke/article/show/371014)暂缓。来源之间的实际截止时间可能不同。 |
+| 妮姬国际服 | [社区帖子](https://www.gamekee.com/nikke/170958.html)与[官方公告](https://m.game.naver.com/lounge/nikke/board/detail/8397665)对 `NIKKE4THYONGSAN` 的期限不一致，采用官方 11 月 18 日 22:59。`4ANNIVVICTORY` 在汇总帖缺失区服及日期，不能靠相邻行补全。 |
+| 蔚蓝档案 | `RUNEREADER`、`RABBITHOLE` 在 [Beebom 过期区](https://beebom.com/blue-archive-codes/)，尚无可核对的官方时刻。 |
+| 米哈游三款 | 国际服主源与 Gachage 的[原神](https://gachage.win/zh/genshin/codes/)、[星铁](https://gachage.win/zh/hsr/codes/)、[绝区零](https://gachage.win/zh/zzz/codes/)过期分区冲突。另核对 [MMODude 原神](https://www.mmodude.com/codes/genshin-impact/)、[星铁](https://www.mmodude.com/codes/honkai-star-rail/)、[PocketTactics 星铁](https://www.pockettactics.com/honkai-star-rail/codes)与 [ZenlessCodes](https://zenlesscodes.com/)，分别暂缓 1、5、3 条。 |
+| 异环 | [Prydwen](https://www.prydwen.gg/neverness-to-everness/codes) 与 [NTEBuild](https://www.ntebuild.com/codes) 对 `BLACKBIRDHERE` 和 `NTEGIFT` 的状态不一致。两者都列出 `COMEBACK`。另外两条缺少明确期限且被备源归档，暂缓展示。 |
+| 终末地 | [GachaPocket](https://gachapocket.com/arknights-endfield-codes/) 和 [MMODude](https://www.mmodude.com/codes/arknights-endfield/) 标注 `ENDFIELD4PC` 限 PC。使用 `only_if_present` 补充渠道，来源删除后仍能正常下架。 |
+
+争议清单 `hold_undated` 只对缺少截止时间的对应游戏、区服、码生效，未将争议改写成官方过期结论。接入新源时优先使用结构化证据。兜底记录不得遮蔽另一服的同名码。
+
+战双国服 `HAPPY7BIRTHDAY` 和 `GRAYRAVEN1205` 已在[社区直播整理](https://www.taptap.cn/moment/879756148817792642)和[游戏阁](https://www.gamege.com/gonglue/202612/301920.html)交叉核对。人工记录的 12 月 16 日 23:59 来自游戏阁，仅作过期历史。未在[官方回顾](https://www.taptap.cn/moment/878386905316589698)正文找到两码，未将个人帖接为自动源。

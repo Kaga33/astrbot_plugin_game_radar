@@ -20,11 +20,11 @@ from .code_ranking import (
     score_reward_value,
     sort_codes_by_reward_value,
 )
-from .config import CN_TZ, atomic_write_text, now_cn
+from .config import CN_TZ, MANUAL_PATH, atomic_write_text, now_cn
 from .http_client import build_client, format_http_error, request_json
 from .llm_parser import LLMParser
 from .logger import logger
-from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
+from .merger import ScrapeResult, dump_json, load_history, load_manual, merge, run_adapter
 from .models import (
     ALL_SERVERS,
     GameData,
@@ -102,6 +102,17 @@ def _expand_remote_fetch_urls(urls: Sequence[str]) -> list[str]:
             seen.add(url)
             expanded.append(url)
     return expanded
+
+
+def _is_project_snapshot(url: str) -> bool:
+    """Only our own data branch, with either snapshot filename and optional raw ref."""
+    parsed = urlsplit(url)
+    clean = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    return clean in _expand_remote_fetch_urls((
+        DEFAULT_DATA_URL,
+        DEFAULT_DATA_URL.replace("/data/", "/refs/heads/data/"),
+        DEFAULT_FALLBACK_DATA_URL,
+    ))
 
 
 def _parse_data_urls(raw: str) -> list[str]:
@@ -447,15 +458,46 @@ class RadarService:
         self._remote_failed_at: datetime | None = None
         self._fallback_served_at: datetime | None = None
         self._fallback_source: str | None = None
+        self._use_shipped_rules = self.fetch_mode == "direct" or all(
+            _is_project_snapshot(url) for url in self.data_urls
+        )
 
-    def _load_manual_safe(self) -> ManualOverride:
-        if not self.manual_path.exists():
-            return ManualOverride()
-        try:
-            return load_manual(self.manual_path)
-        except ValueError as exc:
-            logger.warning("读取本地人工兜底文件失败，已忽略：%s", exc)
-            return ManualOverride()
+    def _load_manual_safe(self, snapshot: RadarData | None = None) -> ManualOverride:
+        """Layer user corrections over the shipped, read-only rules.
+
+        Direct runs also need standalone manual entries. For published snapshots
+        only correct entries actually present, never re-insert one a publisher
+        has removed or apply our defaults to an independently maintained fork.
+        """
+        def read(path: Path) -> ManualOverride:
+            try:
+                return load_manual(path)
+            except ValueError as exc:
+                logger.warning("读取人工兜底文件失败，已忽略：%s", exc)
+                return ManualOverride()
+
+        local = read(self.manual_path)
+        if snapshot is not None and not self._use_shipped_rules:
+            return local
+
+        shipped = read(MANUAL_PATH)
+        present = {
+            (gid, item.server, item.code)
+            for gid, game in snapshot.games.items()
+            for item in game.codes if item.status == "active"
+        } if snapshot is not None else None
+        custom = {(c.game_id, c.server, c.code) for c in local.codes}
+        defaults = [
+            c for c in shipped.codes
+            if (c.game_id, c.server, c.code) not in custom
+            and (present is None or (c.game_id, c.server, c.code) in present)
+        ]
+        return ManualOverride(
+            codes=[*defaults, *local.codes],
+            maintenance=[*(shipped.maintenance if snapshot is None else []), *local.maintenance],
+            suppress_codes=[*shipped.suppress_codes, *local.suppress_codes],
+            hold_undated=[*shipped.hold_undated, *local.hold_undated],
+        )
 
     def get_last_checked_at(self) -> datetime | None:
         """Return timestamp of the latest successful sync (memory or local cache mtime)."""
@@ -513,10 +555,11 @@ class RadarService:
             raise RuntimeError(" | ".join(errors)) from last_exc
 
         self._remote_failed_at = None
+        self._use_shipped_rules = _is_project_snapshot(url)
         return merge(
             history=remote_data,
             scraped={},
-            manual=self._load_manual_safe(),
+            manual=self._load_manual_safe(remote_data),
             adapters=discover_adapters(),
             now=now,
         )
@@ -525,34 +568,16 @@ class RadarService:
         adapters = discover_adapters()
         scraped: dict[str, ScrapeResult] = {}
 
-        async def _run_one(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
-            codes = None
-            maintenance = None
-            auth_scopes = None
-            try:
-                codes = await adapter.fetch_codes()
-                auth_scopes = adapter.get_succeeded_authoritative_code_scopes()
-            except Exception as exc:
-                logger.warning("[%s] 直连抓取兑换码失败：%s", adapter.game_id, exc)
-            try:
-                maintenance = await adapter.fetch_maintenance()
-            except Exception as exc:
-                logger.warning("[%s] 直连抓取维护公告失败：%s", adapter.game_id, exc)
-            return adapter.game_id, ScrapeResult(
-                codes=codes,
-                maintenance=maintenance,
-                authoritative_code_scopes=auth_scopes,
-            )
-
         async with build_client() as client:
             instances = [cls(client=client, llm=self.llm_parser, now=now) for cls in adapters]
-            results = await asyncio.gather(*(_run_one(inst) for inst in instances))
+            results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
             for gid, res in results:
                 scraped[gid] = res
 
         if all(r.codes is None and r.maintenance is None for r in scraped.values()):
             raise RuntimeError("所有游戏数据源直连抓取均失败")
 
+        self._use_shipped_rules = True
         return merge(
             history=history,
             scraped=scraped,
@@ -572,7 +597,7 @@ class RadarService:
                 refreshed = merge(
                     history=existing,
                     scraped={},
-                    manual=self._load_manual_safe(),
+                    manual=self._load_manual_safe(existing),
                     adapters=adapters,
                     now=now,
                 )
@@ -588,7 +613,7 @@ class RadarService:
                     fallback = merge(
                         history=existing,
                         scraped={},
-                        manual=self._load_manual_safe(),
+                        manual=self._load_manual_safe(existing),
                         adapters=adapters,
                         now=now,
                     )
@@ -599,7 +624,7 @@ class RadarService:
                         fallback = merge(
                             history=bundled,
                             scraped={},
-                            manual=self._load_manual_safe(),
+                            manual=self._load_manual_safe(bundled),
                             adapters=adapters,
                             now=now,
                         )
@@ -641,7 +666,7 @@ class RadarService:
                 fallback = merge(
                     history=existing,
                     scraped={},
-                    manual=self._load_manual_safe(),
+                    manual=self._load_manual_safe(existing),
                     adapters=adapters,
                     now=now,
                 )
@@ -655,7 +680,7 @@ class RadarService:
                     fallback = merge(
                         history=bundled,
                         scraped={},
-                        manual=self._load_manual_safe(),
+                        manual=self._load_manual_safe(bundled),
                         adapters=adapters,
                         now=now,
                     )
@@ -749,23 +774,48 @@ def _format_code_lines(
     return lines
 
 
+def _recent_maintenance(
+    items: Sequence[MaintenanceInfo], server: ServerRegion | None, limit: int
+) -> list[MaintenanceInfo]:
+    """Keep active notices and give each region space before repeating old entries."""
+    selected = [m for m in items if server is None or m.server == server]
+    live = [m for m in selected if m.status != "completed"]
+    live.sort(key=lambda m: (m.status != "ongoing", m.start_time))
+    regions = {m.region_key for m in live}
+    recent, older = [], []
+    for item in selected:
+        if item.status != "completed":
+            continue
+        (older if item.region_key in regions else recent).append(item)
+        regions.add(item.region_key)
+    return (live + recent + older)[:limit]
+
+
 def _format_maint_lines(
     items: list[MaintenanceInfo],
     *,
     server: ServerRegion | None = None,
+    limit: int = 2,
 ) -> list[str]:
-    selected = [m for m in items if server is None or m.server == server]
+    selected = _recent_maintenance(items, server, limit)
     if not selected:
         if server is not None:
             return [f"  暂无近期{_SERVER_LABEL[server]}维护公告。"]
         return ["  暂无近期维护公告。"]
     show_server = server is not None or any(m.server != "cn" for m in selected)
     lines: list[str] = []
-    for m in selected[:2]:
+    for m in selected:
         srv_prefix = f"[{_SERVER_LABEL.get(m.server, m.server)}] " if show_server else ""
+        if m.region_key == "global:jp":
+            srv_prefix = "[日服] "
+        elif "转载" in m.title:
+            srv_prefix += "[转载] "
         ver = f"v{m.version} " if m.version else ""
         status = _STATUS_TEXT.get(m.status, m.status)
         end_str = _fmt_dt(m.end_time)
+        if m.unresolved_delay:
+            status = "🟠 延期，开服时间未确认"
+            end_str = "待公布"
         if m.end_time is not None and m.end_time_estimated:
             end_str = f"约 {end_str}"
         comp = f" | 补偿：{m.compensation}" if m.compensation else ""
@@ -846,21 +896,28 @@ def format_pure_codes_text(
 def _build_pure_code_nodes(
     codes_by_game: Sequence[tuple[str, str, Sequence[RedeemCode]]],
     *,
-    max_nodes: int = 50,
+    max_nodes: int | None = None,
 ) -> list[tuple[str, str]]:
     nodes: list[tuple[str, str]] = []
     rank = 0
     for _, gname, items in codes_by_game:
+        mixed_servers = len({c.server for c in items}) > 1
         for c in items:
             rank += 1
-            if rank > max_nodes:
+            if max_nodes is not None and rank > max_nodes:
                 break
             reward_hint = (c.rewards or "").strip()
             if len(reward_hint) > 22:
                 reward_hint = reward_hint[:21] + "…"
-            sender = f"#{rank} {gname} · {reward_hint}" if reward_hint else f"#{rank} {gname}"
+            sender = f"#{rank} {gname}"
+            if mixed_servers:
+                sender += f" · {_SERVER_LABEL[c.server]}"
+            if c.channel.startswith("仅限") or c.channel == "日服":
+                sender += f" · {c.channel}"
+            if reward_hint:
+                sender += f" · {reward_hint}"
             nodes.append((sender, c.code))
-        if rank >= max_nodes:
+        if max_nodes is not None and rank >= max_nodes:
             break
     return nodes
 
@@ -925,7 +982,7 @@ def build_codes_forward_bundle(
     *,
     server: ServerRegion | None = None,
     include_expired: bool = False,
-    max_pure_nodes: int = 50,
+    max_pure_nodes: int | None = None,
 ) -> CodesForwardBundle | None:
     """Build outside intro + sorted codes_by_game + pure-code forward nodes, or None if empty."""
     targets = _iter_target_games(data, game_id)
@@ -996,9 +1053,9 @@ def collect_maintenance_by_game(
     targets = _iter_target_games(data, game_id)
     out: list[tuple[str, str, list[MaintenanceInfo]]] = []
     for gid, gdata in targets:
-        selected = [m for m in gdata.maintenance if server is None or m.server == server]
+        selected = _recent_maintenance(gdata.maintenance, server, limit_per_game)
         if selected:
-            out.append((gid, gdata.name, selected[:limit_per_game]))
+            out.append((gid, gdata.name, selected))
     return out
 
 
@@ -1024,7 +1081,7 @@ def format_maintenance_message(
     parts: list[str] = [title]
     for gid, gname, items in grouped:
         parts.append(f"\n【{gname} ({gid})】")
-        parts.extend(_format_maint_lines(items, server=server))
+        parts.extend(_format_maint_lines(items, server=server, limit=len(items)))
     parts.append(f"\n更新时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
@@ -1118,6 +1175,7 @@ def format_llm_radar_result(
     source_tag: str = "",
     server: ServerRegion | None = None,
     forwarded_codes: bool = False,
+    mixed_delivery: bool = False,
     preview_limit: int = 5,
     plain_max_codes: int = 10,
 ) -> str:
@@ -1189,12 +1247,14 @@ def format_llm_radar_result(
                 exp_part = _format_code_expiry_part(c)
                 parts.append(f"  - {c.code}（{srv_meta}） | 奖励：{reward}{exp_part}")
             if len(active) > preview_limit:
-                parts.append(f"  ... 其余 {len(active) - preview_limit} 个已收进合并转发卡片。")
+                delivered = "已直接发送至当前会话" if mixed_delivery else "已收进合并转发卡片"
+                parts.append(f"  ... 其余 {len(active) - preview_limit} 个{delivered}。")
         else:
             parts.extend(_format_code_lines(gdata.codes, include_expired=False, server=server))
 
+    via = "" if mixed_delivery else "通过合并转发卡片"
     parts.append(
-        f"\n【系统提示】全部 {total_active} 个有效兑换码已通过合并转发卡片直接发送至当前会话；"
+        f"\n【系统提示】全部 {total_active} 个有效兑换码已{via}直接发送至当前会话。"
         "请仅结合以上维护状态与要点简短回复用户，切勿逐条复述兑换码或询问是否需要完整列表。"
     )
     parts.append(f"数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
@@ -1506,7 +1566,11 @@ class SubscriptionStore:
                 if is_valid_active_code(c):
                     active_code_keys[c_key] = (gid, c)
             for m in gdata.maintenance:
-                m_key = f"{gid}:{m.server}:{m.start_time.isoformat()}:{m.status}"
+                m_key = f"{gid}:{m.region_key}:{m.start_time.isoformat()}:{m.status}"
+                if m.unresolved_delay:
+                    m_key += ":delay"
+                elif m.confirmed_revision and m.end_time is not None:
+                    m_key += f":revised:{int(m.end_time.timestamp())}"
                 legacy_m_key = f"{gid}:{m.start_time.isoformat()}:{m.status}"
                 known_keys.add(m_key)
                 if legacy_m_key in self.pushed_maintenance:
@@ -1542,6 +1606,8 @@ class SubscriptionStore:
                     f"{gid}:{maint_obj.server}:{maint_obj.version}:{maint_obj.status}"
                 )
                 candidate_keys.append(f"{gid}:{maint_obj.version}:{maint_obj.status}")
+            if maint_obj.unresolved_delay or maint_obj.confirmed_revision:
+                candidate_keys = [key]
             if not any(k in self.pushed_maintenance for k in candidate_keys):
                 new_maint_by_game.setdefault(gid, []).append(maint_obj)
 
@@ -1577,7 +1643,7 @@ class SubscriptionStore:
                     code_plain_chunks.append("\n".join([f"【{gname}】", *code_lines]))
                 if m_list:
                     maint_games.append((gid, gname, m_list))
-                    maint_lines = _format_maint_lines(m_list)
+                    maint_lines = _format_maint_lines(m_list, limit=len(m_list))
                     sec.append("🛠️ 维护状态更新：")
                     sec.extend(maint_lines)
                     maint_chunks.append("\n".join([f"【{gname}】", *maint_lines]))

@@ -1,12 +1,12 @@
 # Game Pulse Radar 迭代开发规划 (`PLAN.md`)
 
-> 本文档整理自新需求评估与细节确认，遵循 [AGENTS.md](./AGENTS.md) 中的全部架构红线（双模式共用内核、相对导入、零 `astrbot` 强依赖、公开免登录数据源、AGPL-3.0 协议、UTF-8 + LF、统一 `CN_TZ`）。
+当前工作区覆盖 10 款游戏的国服与国际服。进入项目请先看 [项目规范](AGENTS.md) 和 [最新交接](docs/HANDOFF.md)，实际接口见 [数据源清单](docs/DATA_SOURCES.md)。初期按 9 款规划，后续加入异环。下文第 3 至 6 节保留历史方案及当时的里程碑，当前版本以[更新记录](docs/CHANGELOG.md)和[正式发布页](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/latest)为准。
 
 ---
 
 ## 1. 目标概览
 
-1. **游戏覆盖拓展（2 款 → 9 款）**：在现有鸣潮、绝区零基础上，新增 7 款热门二次元游戏，并抽离同厂适配器基类降低长期维护成本。
+1. **覆盖 10 款游戏**。鸣潮、绝区零及随后接入的八款游戏共用抓取、合并和展示逻辑。
 2. **多渠道兑换码采集与区分**：针对 NIKKE 等兑换码散落多渠道的游戏，引入公开免登录的社区聚合源 + `channel` / `tags` 渠道标签，清晰标注来源。
 3. **区服差异化查询与订阅推送**：保持简洁的 `cn`（国服）/ `global`（国际服）双区服模型，其余细分渠道通过标签展示；支持用户按游戏指定订阅全服或单服。
 4. **帮助卡片渲染与双模式兼容**：设计浅色/二次元清新风帮助卡片，展示插件指令与带小图标的支持游戏列表；AstrBot 模式优先调用内置 `html_render`，无环境/失败自动降级纯文本，且完全不破坏脱离 AstrBot 的独立 CLI 模式。
@@ -14,19 +14,20 @@
 
 ---
 
-## 2. 支持游戏清单（共 9 款）
+## 2. 当前支持游戏清单（共 10 款）
 
 | 状态 | 游戏名称 | `game_id` | 常用别名示例 | 适配器基类 / 数据源策略 | 支持区服 | 备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 已有 | 鸣潮 | `wuthering_waves` | 鸣潮, mc, ww | `BaseKuroAdapter`（官网 CDN + 库街区） | `cn`, `global` | 复用至新基类 |
-| 已有 | 绝区零 | `zzz` | 绝区零, zzz, 绝 | `BaseHoyoverseAdapter`（游戏内公告 + 米游社 + miyolive + HoYoLAB） | `cn`, `global` | 复用至新基类 |
-| 新增 | 原神 | `genshin` | 原神, ys, gi, genshin | `BaseHoyoverseAdapter`（`gids=2`, `hk4e_cn`） | `cn`, `global` | 同源极稳 |
-| 新增 | 崩坏：星穹铁道 | `hsr` | 星铁, 崩铁, 铁道, hsr | `BaseHoyoverseAdapter`（`gids=6`, `hkrpg_cn`） | `cn`, `global` | 同源极稳 |
-| 新增 | 战双帕弥什 | `pgr` | 战双, pgr | `BaseKuroAdapter`（库街区 `gameId=2` + 官网 CDN） | `cn`, `global` | 同源极稳 |
-| 新增 | 胜利女神：妮姬 | `nikke` | 妮姬, nikke, 胜利女神 | 多源聚合（国际服：Prydwen / NIKKE.gg / GameWith 等公开页；国服：官网公告 / BWiki） | `cn`, `global` | 高频多渠道码，需重点区分 `channel` |
-| 新增 | 蔚蓝档案 | `blue_archive` | 蔚蓝档案, ba, 碧蓝档案 | 国服官网公告 + 国际服 Nexon Forum 公开 API + 日服官网/Wiki（日服归入 `global` 并打 `[日服]` 标签） | `cn`, `global` | 维护极稳，国际服兑换码较频繁 |
-| 新增 | 明日方舟 | `arknights` | 明日方舟, 方舟, 粥, ak | 鹰角官网公开公告 API（维护主力）+ 活动兑换码正则/聚合 | `cn`, `global` | 维护公告极稳，极少发通用码 |
-| 新增 | 明日方舟：终末地 | `endfield` | 终末地, endfield, zmd | 鹰角官网公开新闻/公告 API + 社区聚合源（接入前实测并记录至 `docs/DATA_SOURCES.md`） | `cn`, `global` | 新游接口可能变动，做好容错与 `manual_override.json` 兜底 |
+| 已有 | 绝区零 | `zzz` | 绝区零, zzz, 绝 | `BaseHoyoverseAdapter`（游戏内公告、国服官网、米游社、miyolive、HoYoLAB、Gachage） | `cn`, `global` | 复用至新基类 |
+| 已接入 | 原神 | `genshin` | 原神, ys, gi | `BaseHoyoverseAdapter`（含国服官网，`gids=2`） | `cn`, `global` | 中文码使用完整快照 |
+| 已接入 | 崩坏：星穹铁道 | `hsr` | 星铁, 崩铁, 铁道 | `BaseHoyoverseAdapter`（含国服官网，`gids=6`） | `cn`, `global` | 同名码分服核实 |
+| 已接入 | 战双帕弥什 | `pgr` | 战双, pgr | 库街区、官网 G144 / G167、TapTap、GachaFeed 官号转载、PocketTactics | `cn`, `global` | 排除台服等区服限定码 |
+| 已接入 | 胜利女神：妮姬 | `nikke` | 妮姬, nikke, 胜利女神 | GameKee 福利及汇总帖、Prydwen、Hayasa、Nikke.gg、PocketTactics、TapTap | `cn`, `global` | 按来源核对分服、有效期及整表新鲜度 |
+| 已接入 | 蔚蓝档案 | `blue_archive` | 蔚蓝档案, ba, 碧蓝档案 | 国服官网、Nexon Forum、日服公告、PocketTactics | `cn`, `global` | 日服归入 `global` 并标明日服 |
+| 已接入 | 明日方舟 | `arknights` | 明日方舟, 方舟, 粥, ak | 官网、游戏内公告、国际服官号转载（Tumblr、RSS） | `cn`, `global` | 识别强制断线的闪断窗口 |
+| 已接入 | 明日方舟：终末地 | `endfield` | 终末地, endfield, zmd | 双服官网、TapTap、Prydwen、PocketTactics | `cn`, `global` | 分开重试列表和详情 |
+| 已接入 | 异环 | `nte` | 异环, nte, yh | 双服官网、四方上下、游侠网、Prydwen、NTEBuild、PocketTactics | `cn`, `global` | 长图识别需显式配置视觉模型 |
 
 > **数据源合规原则**：所有新增游戏均须在接入前通过实测验证免登录公开接口，将 URL、请求头与实测状态记录到 `docs/DATA_SOURCES.md`；单源异常不得阻断其他源或游戏，仅当某游戏全部源均失败时抛异常触发历史回退。
 

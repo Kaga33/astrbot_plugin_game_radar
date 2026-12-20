@@ -29,5 +29,6 @@ class ZZZAdapter(BaseHoyoverseAdapter):
     miyoushe_board_slug = "zzz"
     hoyolab_gids = "8"
     prydwen_codes_url = "https://www.prydwen.gg/zenless/codes"
-    authoritative_code_sources = (prydwen_codes_url,)
+    cn_codes_url = "https://gachage.win/zh/zzz/codes/"
+    authoritative_code_sources = (prydwen_codes_url, cn_codes_url)
     livestream_default_title = "绝区零前瞻特别节目"

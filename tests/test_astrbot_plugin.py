@@ -451,6 +451,7 @@ def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
         "src.adapters.hoyoverse_base",
         "src.adapters.kuro_base",
         "src.adapters._web_utils",
+        "src.adapters._taptap",
         "src.adapters.nikke",
         "src.adapters.blue_archive",
         "src.adapters.arknights",

@@ -2,6 +2,8 @@
 
 本项目 (`astrbot_plugin_game_radar` / `game-pulse-radar`) 采用**双模式共用内核**架构：既可作为 **AstrBot 插件**安装运行，也可独立通过 **GitHub Actions** 将定时抓取的 `latest.json` 与实时看板 `README.md` 发布到独立孤儿分支 `data`。所有改动必须同时保证两种模式正常。
 
+进入项目时先读本规范，再读 [最新交接](docs/HANDOFF.md)。按任务核对 [数据源与快照约定](docs/DATA_SOURCES.md)、[用户说明](README.md) 和 [贡献指南](CONTRIBUTING.md)。`PLAN.md` 保留早期规划，交接中的待办不代表已授权执行。
+
 ## 1. 核心架构红线
 
 1. **相对导入铁律**：`src/` 下所有跨模块导入**必须使用相对导入**（`from .xxx` / `from ..xxx`），严禁改回 `from src.xxx`，防止在 AstrBot 环境中与其他插件的 `src/` 目录产生命名空间冲突。
@@ -28,6 +30,10 @@
 1. 在 `src/adapters/` 下新建单个 `.py` 文件，继承 `BaseGameAdapter`（同厂游戏优先复用 `BaseHoyoverseAdapter` / `BaseKuroAdapter`；抽象基类不设有效 `game_id`，共享工具模块须以下划线开头如 `_web_utils.py`，以免被 `discover_adapters()` 误注册），声明 `game_id`、`display_name`、`aliases`、`supported_servers`、`icon_filename`，并实现 `fetch_codes()` 与 `fetch_maintenance()`。
 2. 优先复用基类的 `build_codes_from_text()`（内置 4 层有效期确认链：API 字段 → 主帖正则 → 同期关联帖正则 → 可选 LLM）与 `build_maintenance_from_text()`；维护公告解析须显式跳过「不停服更新公告」等非停服热更通告，避免误报停服维护；社区聚合源须过滤单账号限用码与已过期码，并将海外时区（UTC / JST / UTC-7 等）统一换算为 `CN_TZ`（`+08:00`）；若适配器接入权威聚合主源且该源下架无明确过期时间的条目需自动退役，须声明 `authoritative_code_sources` 并在 `merge()` 中按前缀匹配处理，且须遵守以下约束：
    - **权威源分服退役与幂等**：下架退役必须按当次**实际成功请求且返回有效数据结构**的 `(source_prefix, server)` 范围执行（严禁因超时、HTTP 200 缺字段异常对象或单服备源成功而误退役另一服历史码，亦不得把未请求的备源标为成功）；无新活跃证据的二次合并严禁复活已 `expired` 条目。
+   - 无期限码只在同来源、同服、同码被当轮有效清单确认时续期。缓存回读、其他码变动和部分失败都不能成为续期证据。明确归档可以跨来源作用于同服同码，来源冲突只暂缓无期限码，不能推造截止时间。记录成功范围时区分有效空清单、不可解析响应和仅用来查冲突的备源。
+   - 混列多区服的汇总表须逐码核对适用区服。空白行不得继承上一行的区服和期限。按官号转载补录时核对原帖链接、发布身份、时间和正文。滚动消息列表不能作为整服下架证据，同站多种展示形式只算一个来源。
+   - 公告以区服和维护窗口匹配。延期时撤回失效的原结束时间，保留已知补偿和追加条件。不得以补偿领取期限或提醒停止时刻代替实际开服时间。迟到的原公告不得覆盖已确认的修订。
+   - 新来源和局部失败在 `run_adapter()` 统一汇总。核对可见码使用 `is_valid_active_code()`，对照带历史的 CLI、空缓存直连、远程快照二次合并及查询、卡片、推送。OneBot 群消息超过单批容量时分批发送全部纯码。
    - **游侠网共享源限速与分服隔离**：多游戏共用游侠网（`so.ali213.net`）须统一走 `src/adapters/_web_utils.py` 全局限速器（防 HTTP 429），并按单码子句严格分服隔离（含否定语义与部分标注列表守卫）。
    - **官方长图识图触发边界**：`LLMParser.parse_images()` 仅在显式配置 `LLM_VISION_MODEL` 时触发（绝不复用纯文本 `LLM_MODEL`），且仅对官方回顾长图确实刊登兑换码的游戏启用（如异环；鸣潮官方长图不含码故不启用）。
 3. 需在 `assets/icons/{game_id}.png` 配备官方 `96×96` 轻量量化 PNG 图标（单张 `<= 15 KB`，全游戏总计 `< 120 KB`），在 `src/service.py` 的 `GAME_ALIASES` 中补充常用中文/英文简称，在 `src/code_ranking.py`（`_REWARD_RULES`）补充该游戏的抽卡券、核心抽卡货币（按 1 抽 = 1000 分归一化）、养成材料与基础货币关键词，并同步将实测可用接口记录到 `docs/DATA_SOURCES.md`。
@@ -49,3 +55,9 @@
 # 涉及适配器或解析逻辑改动时，额外执行一次线上联调（dry-run 不改写仓库文件）：
 .venv\Scripts\python.exe -m src.main --dry-run
 ```
+
+## 5. 版本与线上验收
+
+- 发布时同步三个版本字段并执行 `uv lock --check`。将面向使用者的变更记录到 [更新记录](docs/CHANGELOG.md)，在版本提交、附注标签和 GitHub Release 中保留同一份更新说明。核对标签指向已通过 CI 的版本提交。
+- 对数据更新工作流做线上验收时，记录触发方式、运行链接、源码提交和实际的 `data` 提交。分别检查两份 JSON、由完整快照生成的看板和插件远程回读。区分 Actions 成功、局部抓取失败和镜像缓存延迟。无变化跳过提交时，应核实线上文件内容。
+- 将实测结果和限制写入 [交接文档](docs/HANDOFF.md)。后续纯文档提交保留原发布标签的位置，勿把抓取快照或实时看板提交到 `main`。

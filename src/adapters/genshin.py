@@ -29,5 +29,6 @@ class GenshinAdapter(BaseHoyoverseAdapter):
     miyoushe_board_slug = "ys"
     hoyolab_gids = "2"
     prydwen_codes_url = "https://www.prydwen.gg/genshin-impact/codes"
-    authoritative_code_sources = (prydwen_codes_url,)
+    cn_codes_url = "https://gachage.win/zh/genshin/codes/"
+    authoritative_code_sources = (prydwen_codes_url, cn_codes_url)
     livestream_default_title = "原神前瞻特别节目"

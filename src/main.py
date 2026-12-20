@@ -8,13 +8,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from .adapters import discover_adapters
-from .adapters.base import BaseGameAdapter
 from .card_renderer import export_card_artifact
+from .code_ranking import is_valid_active_code
 from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
 from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
-from .merger import ScrapeResult, dump_json, load_history, load_manual, merge
+from .merger import ScrapeResult, dump_json, load_history, load_manual, merge, run_adapter
 from .models import RadarData, filter_legacy_compatible_data
 from .render_card import (
     build_codes_card_html,
@@ -33,26 +33,8 @@ from .service import (
 )
 
 
-async def _run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
-    codes = None
-    maintenance = None
-    auth_scopes = None
-    try:
-        codes = await adapter.fetch_codes()
-        auth_scopes = adapter.get_succeeded_authoritative_code_scopes()
-    except Exception as exc:
-        logger.warning("[%s] 抓取兑换码失败，将沿用历史数据：%s", adapter.game_id, exc)
-
-    try:
-        maintenance = await adapter.fetch_maintenance()
-    except Exception as exc:
-        logger.warning("[%s] 抓取维护公告失败，将沿用历史数据：%s", adapter.game_id, exc)
-
-    return adapter.game_id, ScrapeResult(
-        codes=codes,
-        maintenance=maintenance,
-        authoritative_code_scopes=auth_scopes,
-    )
+def _outcome(issues: tuple[str, ...]) -> str:
+    return "partial[" + ",".join(issues) + "]" if issues else "ok"
 
 
 def _resolve_full_snapshot_path(latest_path: Path, full_out: Path | None = None) -> Path:
@@ -107,7 +89,7 @@ async def run_radar(
     scraped: dict[str, ScrapeResult] = {}
     async with build_client() as client:
         instances = [cls(client=client, llm=llm, now=now) for cls in selected_adapters]
-        results = await asyncio.gather(*(_run_adapter(inst) for inst in instances))
+        results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
         for gid, res in results:
             scraped[gid] = res
 
@@ -159,29 +141,37 @@ async def run_radar(
 
     # Summary log
     for gid, gdata in merged.games.items():
-        active_codes = [c for c in gdata.codes if c.status == "active"]
-        no_expiry = [c.code for c in active_codes if c.expire_at is None]
-        latest_maint = gdata.maintenance[0].status if gdata.maintenance else "none"
+        active_codes = [c for c in gdata.codes if is_valid_active_code(c)]
+        no_expiry = [f"{c.server}/{c.code}" for c in active_codes if c.expire_at is None]
+        latest_maint = []
+        for server in ("cn", "global"):
+            item = next((m for m in gdata.maintenance if m.server == server), None)
+            status = item.status if item else "none"
+            if item and item.unresolved_delay:
+                status = "delay-unconfirmed"
+            latest_maint.append(f"{server}={status}")
         res = scraped.get(gid)
         code_ok = (
-            "ok"
+            _outcome(res.code_issues)
             if (res and res.codes is not None)
             else ("skipped" if res is None else "fail")
         )
         maint_ok = (
-            "ok"
+            _outcome(res.maintenance_issues)
             if (res and res.maintenance is not None)
             else ("skipped" if res is None else "fail")
         )
         logger.info(
-            "摘要 [%s]: 抓取(codes=%s, maint=%s) | 有效码=%d（无过期时间=%s）| 最新维护=%s",
+            "摘要 [%s]: 抓取(codes=%s, maint=%s) | 有效码=%d（无过期时间=%d）| 最新维护=%s",
             gid,
             code_ok,
             maint_ok,
             len(active_codes),
-            ",".join(no_expiry) if no_expiry else "无",
-            latest_maint,
+            len(no_expiry),
+            ", ".join(latest_maint),
         )
+        if no_expiry:
+            logger.debug("[%s] 未给出截止时间的可见码：%s", gid, ", ".join(no_expiry))
 
     return 0
 

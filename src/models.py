@@ -96,6 +96,13 @@ class RedeemCode(StrictModel):
         return _normalize_tags(v)
 
 
+def maintenance_region_key(server: ServerRegion, title: str) -> str:
+    """Keep explicitly labelled JP windows distinct within the global bucket."""
+    if server == "global" and title.startswith("[日服]"):
+        return "global:jp"
+    return server
+
+
 class MaintenanceInfo(StrictModel):
     game_id: str
     server: ServerRegion = "cn"
@@ -108,6 +115,27 @@ class MaintenanceInfo(StrictModel):
     status: Literal["upcoming", "ongoing", "completed"]
     source_url: str = ""
     updated_at: CNDateTime
+
+    @property
+    def region_key(self) -> str:
+        return maintenance_region_key(self.server, self.title)
+
+    @property
+    def unresolved_delay(self) -> bool:
+        """A withdrawn end time uses existing nullable fields in both snapshot formats."""
+        return (
+            self.end_time is None
+            and self.end_time_estimated
+            and any(word in self.title for word in ("延迟", "延期", "延长"))
+        )
+
+    @property
+    def confirmed_revision(self) -> bool:
+        return (
+            self.end_time is not None
+            and not self.end_time_estimated
+            and any(word in self.title for word in ("维护结束", "开服时间更新", "维护完成"))
+        )
 
 
 class GameData(StrictModel):
@@ -149,6 +177,7 @@ class ManualCode(StrictModel):
     source_url: str = ""
     expire_at: OptionalCNDateTime = None
     status: Literal["active", "expired"] | None = None
+    only_if_present: bool = False
     first_seen_at: OptionalCNDateTime = None
     updated_at: OptionalCNDateTime = None
 
@@ -183,8 +212,10 @@ class ManualOverride(BaseModel):
     codes: list[ManualCode] = Field(default_factory=list)
     maintenance: list[ManualMaintenance] = Field(default_factory=list)
     suppress_codes: list[str] = Field(default_factory=list)
+    # Conflicting sources: withhold only undated entries, never invent an expiry.
+    hold_undated: list[str] = Field(default_factory=list)
 
-    @field_validator("suppress_codes")
+    @field_validator("suppress_codes", "hold_undated")
     @classmethod
     def normalize_suppress(cls, v: list[str]) -> list[str]:
         return [item.strip().upper() for item in v if item and item.strip()]

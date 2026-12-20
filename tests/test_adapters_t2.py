@@ -359,6 +359,7 @@ async def test_blue_archive_nexon_403_short_circuits_and_caches_across_fetches(
     monkeypatch.setattr(ba_mod, "logger", _LogSpy())
 
     with respx.mock(assert_all_called=False) as mock:
+        mock.get(ba_mod.BA_JP_WEB_NEWS_URL).respond(200, json={"data": {"rows": []}})
         mock.get("https://bluearchive-cn.com/api/news/list").mock(
             return_value=httpx.Response(200, json=cn_news)
         )
