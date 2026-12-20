@@ -1,11 +1,24 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-20T10:48:57+08:00",
+  "generated_at": "2026-12-20T19:06:17+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
       "codes": [],
       "maintenance": [
+        {
+          "game_id": "arknights",
+          "server": "global",
+          "version": null,
+          "title": "国际服停服维护（官号公告转载）",
+          "start_time": "2026-12-17T19:00:00+08:00",
+          "end_time": "2026-12-17T23:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "completed",
+          "source_url": "https://arknights-global-news.tumblr.com/post/836124973501382656",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
         {
           "game_id": "arknights",
           "server": "cn",
@@ -14,10 +27,23 @@
           "start_time": "2026-12-17T18:00:00+08:00",
           "end_time": "2026-12-17T18:10:00+08:00",
           "end_time_estimated": false,
-          "compensation": "合成玉*200 补偿范围:2026年12月17日18:00更新前所有注册并创建角色的玩家",
+          "compensation": "合成玉*200",
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/6238",
-          "updated_at": "2026-12-17T20:04:03+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "game_id": "arknights",
+          "server": "global",
+          "version": null,
+          "title": "国际服停服维护（官号公告转载）",
+          "start_time": "2026-12-10T23:00:00+08:00",
+          "end_time": "2026-12-10T23:10:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "completed",
+          "source_url": "https://arknights-global-news.tumblr.com/post/835531549698097152",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "arknights",
@@ -27,10 +53,10 @@
           "start_time": "2026-12-09T16:00:00+08:00",
           "end_time": "2026-12-09T16:10:00+08:00",
           "end_time_estimated": false,
-          "compensation": "合成玉*200 补偿范围:2026年12月09日16:00更新前所有注册并创建角色的玩家",
+          "compensation": "合成玉*200",
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/5194",
-          "updated_at": "2026-12-10T03:40:07+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "arknights",
@@ -40,10 +66,36 @@
           "start_time": "2026-12-02T06:00:00+08:00",
           "end_time": "2026-12-02T12:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "至纯源石*5 补偿范围:2026年12月02日06:00更新前所有注册并创建角色的玩家",
+          "compensation": "至纯源石*5",
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/6239",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "game_id": "arknights",
+          "server": "global",
+          "version": null,
+          "title": "国际服停服维护（官号公告转载）",
+          "start_time": "2026-11-30T23:00:00+08:00",
+          "end_time": "2026-11-30T23:10:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "completed",
+          "source_url": "https://arknights-global-news.tumblr.com/post/834584706410479616",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "game_id": "arknights",
+          "server": "global",
+          "version": null,
+          "title": "国际服停服维护（官号公告转载）",
+          "start_time": "2026-11-23T23:00:00+08:00",
+          "end_time": "2026-11-23T23:10:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "completed",
+          "source_url": "https://arknights-global-news.tumblr.com/post/834037028255645696",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
@@ -51,88 +103,18 @@
       "name": "蔚蓝档案",
       "codes": [
         {
-          "code": "BOLTCATCH831",
+          "code": "5YEARSWITHSENSEI",
           "game_id": "blue_archive",
           "server": "global",
           "channel": "",
           "tags": [],
-          "rewards": "30 T9 equipment blueprint choice boxes, 30 T8 equipment blueprint choice boxes, and 30 T7 equipment blueprint choice box",
-          "source_title": "PocketTactics Blue Archive Codes",
-          "source_url": "https://www.pockettactics.com/blue-archive/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "DOKIDOKIRAID",
-          "game_id": "blue_archive",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "600 pyroxene, 15 superior activity reports, 50 advanced activity reports, 200 total assault coins, and 200 grand assault",
-          "source_title": "PocketTactics Blue Archive Codes",
-          "source_url": "https://www.pockettactics.com/blue-archive/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "HEAVYCALIBER310",
-          "game_id": "blue_archive",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "600 Pyroxene",
-          "source_title": "PocketTactics Blue Archive Codes",
-          "source_url": "https://www.pockettactics.com/blue-archive/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "MAGICALVIGILANTE",
-          "game_id": "blue_archive",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "five gift choice boxes, ten superior enhancement stones, and five advanced enhancement stones",
-          "source_title": "PocketTactics Blue Archive Codes",
-          "source_url": "https://www.pockettactics.com/blue-archive/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "RABBITHOLE",
-          "game_id": "blue_archive",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Pyroxene and choice boxes",
-          "source_title": "PocketTactics Blue Archive Codes",
-          "source_url": "https://www.pockettactics.com/blue-archive/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "RUNEREADER",
-          "game_id": "blue_archive",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Pyroxene and choice boxes",
-          "source_title": "PocketTactics Blue Archive Codes",
-          "source_url": "https://www.pockettactics.com/blue-archive/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "rewards": "Pyroxene x600, Beautiful Bouquet x5",
+          "source_title": "Nexon 活动公告（官方兑换期限）",
+          "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3218&thread=3572533",
+          "expire_at": "2026-11-24T22:59:00+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ],
       "maintenance": [
@@ -157,10 +139,10 @@
           "start_time": "2026-12-17T14:00:00+08:00",
           "end_time": "2026-12-17T18:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "■ 维护补偿",
+          "compensation": "青辉石×480",
           "status": "completed",
           "source_url": "https://bluearchive-cn.com/news/2048",
-          "updated_at": "2026-12-17T20:04:03+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "blue_archive",
@@ -181,12 +163,12 @@
           "version": null,
           "title": "(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice",
           "start_time": "2026-12-14T11:30:00+08:00",
-          "end_time": "2026-12-14T13:30:00+08:00",
+          "end_time": "2026-12-14T13:20:00+08:00",
           "end_time_estimated": false,
           "compensation": "240 Pyroxene",
           "status": "completed",
           "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399",
-          "updated_at": "2026-12-15T07:52:42+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "blue_archive",
@@ -222,23 +204,23 @@
           "start_time": "2026-11-26T14:00:00+08:00",
           "end_time": "2026-11-26T18:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "■ 维护补偿",
+          "compensation": "青辉石×480",
           "status": "completed",
           "source_url": "https://bluearchive-cn.com/news/2026",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "blue_archive",
           "server": "global",
           "version": null,
-          "title": "[日服] 定期メンテナンス中",
+          "title": "[日服] メンテナンスのお知らせ（11/25 11:00 - 19:00予定）",
           "start_time": "2026-11-25T10:00:00+08:00",
           "end_time": "2026-11-25T18:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
           "status": "completed",
-          "source_url": "https://prod-noticeindex.bluearchiveyostar.com/prod/index.json",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "source_url": "https://bluearchive.jp/news/newsJump/717",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "blue_archive",
@@ -273,6 +255,54 @@
           "updated_at": "2026-12-15T10:25:25+08:00"
         },
         {
+          "code": "ENDFIELD4PC",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "仅限 PC（社区标注）",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "ENDFIELDGIFT",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "ZAU2SYXHWX5L4ZH",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "T-Credits ×5,000, Arms INSP Kit ×10",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-02T17:45:00+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
           "code": "AKENDFIELDSUB",
           "game_id": "endfield",
           "server": "global",
@@ -287,34 +317,6 @@
           "updated_at": "2026-12-15T10:25:25+08:00"
         },
         {
-          "code": "ENDFIELD4PC",
-          "game_id": "endfield",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2",
-          "source_title": "Prydwen Arknights: Endfield Codes",
-          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
-          "expire_at": null,
-          "status": "expired",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
-        },
-        {
-          "code": "ENDFIELDGIFT",
-          "game_id": "endfield",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20",
-          "source_title": "Prydwen Arknights: Endfield Codes",
-          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
-          "expire_at": null,
-          "status": "expired",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
-        },
-        {
           "code": "ENDFIELDRENEW",
           "game_id": "endfield",
           "server": "global",
@@ -327,20 +329,6 @@
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
           "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "ZAU2SYXHWX5L4ZH",
-          "game_id": "endfield",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "T-Credits ×5,000, Arms INSP Kit ×10",
-          "source_title": "Prydwen Arknights: Endfield Codes",
-          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
-          "expire_at": null,
-          "status": "expired",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
         }
       ],
       "maintenance": [
@@ -352,10 +340,10 @@
           "start_time": "2026-11-25T06:00:00+08:00",
           "end_time": "2026-11-25T12:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "【嵌晶玉】×900 · 问题修复补偿内容:【嵌晶玉】×900 ·",
+          "compensation": "【嵌晶玉】×900",
           "status": "completed",
-          "source_url": "https://endfield.hypergryph.com/news/5979",
-          "updated_at": "2026-12-02T17:45:00+08:00"
+          "source_url": "https://www.taptap.cn/moment/874410736900638427",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "endfield",
@@ -380,98 +368,112 @@
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-20T00:14:42+08:00",
-          "updated_at": "2026-12-20T00:14:42+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "YSUQJBOHAYII",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-18T05:37:03+08:00",
-          "updated_at": "2026-12-18T05:37:03+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "GS73XIABBB",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-17T11:52:45+08:00",
-          "updated_at": "2026-12-17T11:52:45+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ULBBS93Q1I7R",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-17T11:52:45+08:00",
-          "updated_at": "2026-12-17T11:52:45+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "AMONGSNEZHNAYA",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-17T04:34:37+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "GS73XDGELU",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-17T04:34:37+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "TSARITSASCALLTOARMS",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×40, Mora ×20,000, Hero’s Wit ×3",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-17T04:34:37+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "GS73XANLRT",
@@ -492,154 +494,160 @@
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "AZHGG7H2ZQZS",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "BDDXLL2RKD9S",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "CDOF4X83H7X2",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "DATG5HG1PL89",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "GS73XOQOTQ",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "KHTQ9H12ZRJO",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "OKTCV81F9H8D",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "PJ2KEBRAYSRM",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "POYMANSXF877",
-          "game_id": "genshin",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Primogem ×20, Geode of Replication ×160",
-          "source_title": "Prydwen 原神 Codes",
-          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "QYJWFB784MFL",
           "game_id": "genshin",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "冬宫侍影达妮卡",
@@ -648,12 +656,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "原石*100 摩拉*50000",
-          "source_title": "原神7.3前瞻",
-          "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612011535218543",
+          "source_title": "原神 7.3 前瞻特别节目（官方兑换期限）",
+          "source_url": "https://ys.mihoyo.com/main/news/detail/167657",
           "expire_at": "2026-12-07T12:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "冰之女皇安娜丝塔夏",
@@ -662,12 +670,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "原石*100 大英雄的经验*5",
-          "source_title": "原神7.3前瞻",
-          "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612011535218543",
+          "source_title": "原神 7.3 前瞻特别节目（官方兑换期限）",
+          "source_url": "https://ys.mihoyo.com/main/news/detail/167657",
           "expire_at": "2026-12-07T12:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "她所眷爱的世界",
@@ -676,12 +684,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "原石*100 精锻用魔矿*10",
-          "source_title": "原神7.3前瞻",
-          "source_url": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612011535218543",
+          "source_title": "原神 7.3 前瞻特别节目（官方兑换期限）",
+          "source_url": "https://ys.mihoyo.com/main/news/detail/167657",
           "expire_at": "2026-12-07T12:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ],
       "maintenance": [
@@ -693,10 +701,23 @@
           "start_time": "2026-12-16T06:00:00+08:00",
           "end_time": "2026-12-16T11:00:00+08:00",
           "end_time_estimated": false,
-          "compensation": "原石*300(停服维护每小时补偿60原石) 问题修复补偿:原石*300(补偿条目请参考对应补偿邮件)",
+          "compensation": "原石*300(停服维护每小时补偿60原石)",
           "status": "completed",
           "source_url": "https://www.miyoushe.com/ys/article/80289972",
-          "updated_at": "2026-12-16T16:16:03+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "game_id": "genshin",
+          "server": "global",
+          "version": "7.3",
+          "title": "「她所眷爱的世界」7.3版本更新说明",
+          "start_time": "2026-12-16T06:00:00+08:00",
+          "end_time": "2026-12-16T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "原石*300(停服维护每小时补偿60原石)",
+          "status": "completed",
+          "source_url": "https://www.hoyolab.com/article/47807626",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
@@ -704,158 +725,180 @@
       "name": "崩坏：星穹铁道",
       "codes": [
         {
-          "code": "2026HYFXOXO",
+          "code": "CREATIONNYMPH",
           "game_id": "hsr",
-          "server": "global",
+          "server": "cn",
           "channel": "",
-          "tags": [],
-          "rewards": "Stellar Jade ×60",
-          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
-          "source_url": "https://www.prydwen.gg/star-rail/codes",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "星琼×60、燃料×1",
+          "source_title": "Gachage · 国服清单（社区）",
+          "source_url": "https://gachage.win/zh/hsr/codes/",
           "expire_at": null,
           "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "FAREWELL",
+          "game_id": "hsr",
+          "server": "cn",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "星琼×60、燃料×1",
+          "source_title": "Gachage · 国服清单（社区）",
+          "source_url": "https://gachage.win/zh/hsr/codes/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "IFYOUAREREADINGTHIS",
+          "game_id": "hsr",
+          "server": "cn",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "星琼×60、燃料×1",
+          "source_title": "Gachage · 国服清单（社区）",
+          "source_url": "https://gachage.win/zh/hsr/codes/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "OMEGA",
+          "game_id": "hsr",
+          "server": "cn",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "星琼×60、燃料×1",
+          "source_title": "Gachage · 国服清单（社区）",
+          "source_url": "https://gachage.win/zh/hsr/codes/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "SR8888",
+          "game_id": "hsr",
+          "server": "cn",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "星琼×50、冒险记录×3、凝缩以太×3、信用点×10000",
+          "source_title": "Gachage · 国服清单（社区）",
+          "source_url": "https://gachage.win/zh/hsr/codes/",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "7B4VU9SSYEVT",
           "game_id": "hsr",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Stellar Jade ×50, Credit ×10,000",
           "source_title": "Prydwen 崩坏：星穹铁道 Codes",
           "source_url": "https://www.prydwen.gg/star-rail/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "CREATIONNYMPH",
           "game_id": "hsr",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Stellar Jade ×60, Fuel ×1, Heroic Variable ×1",
           "source_title": "Prydwen 崩坏：星穹铁道 Codes",
           "source_url": "https://www.prydwen.gg/star-rail/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "DSLSPNBREASP",
-          "game_id": "hsr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Stellar Jade ×50, Credit ×10,000",
-          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
-          "source_url": "https://www.prydwen.gg/star-rail/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "FAREWELL",
           "game_id": "hsr",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Stellar Jade ×60, Fuel ×1",
           "source_title": "Prydwen 崩坏：星穹铁道 Codes",
           "source_url": "https://www.prydwen.gg/star-rail/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "IFYOUAREREADINGTHIS",
           "game_id": "hsr",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Stellar Jade ×60, Fuel ×1",
           "source_title": "Prydwen 崩坏：星穹铁道 Codes",
           "source_url": "https://www.prydwen.gg/star-rail/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "NS4DU8AAGXBP",
-          "game_id": "hsr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Stellar Jade ×50, Credit ×10,000",
-          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
-          "source_url": "https://www.prydwen.gg/star-rail/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "OMEGA",
           "game_id": "hsr",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Stellar Jade ×60, Fuel ×1",
           "source_title": "Prydwen 崩坏：星穹铁道 Codes",
           "source_url": "https://www.prydwen.gg/star-rail/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PEARLAPPRAISE",
-          "game_id": "hsr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Traveler's Guide ×3, Cold Joke ×2",
-          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
-          "source_url": "https://www.prydwen.gg/star-rail/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "REDVELVETFR1",
-          "game_id": "hsr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Stellar Jade ×60",
-          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
-          "source_url": "https://www.prydwen.gg/star-rail/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "STARRAILGIFT",
           "game_id": "hsr",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Stellar Jade ×50, Credit ×10,000, Traveler's Guide ×2, Bottled Soda ×5",
           "source_title": "Prydwen 崩坏：星穹铁道 Codes",
           "source_url": "https://www.prydwen.gg/star-rail/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "4A5DU8BBHXT3",
@@ -955,12 +998,81 @@
           "status": "completed",
           "source_url": "https://www.miyoushe.com/sr/article/79482327",
           "updated_at": "2026-12-20T10:48:57+08:00"
+        },
+        {
+          "game_id": "hsr",
+          "server": "global",
+          "version": "4.7",
+          "title": "4.7版本「此刻，将群星付之一笑」版本更新说明",
+          "start_time": "2026-11-11T06:00:00+08:00",
+          "end_time": "2026-11-11T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "星琼*300",
+          "status": "completed",
+          "source_url": "https://www.hoyolab.com/article/47394097",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
     "nikke": {
       "name": "胜利女神：妮姬",
       "codes": [
+        {
+          "code": "与娜由塔共聚胜机",
+          "game_id": "nikke",
+          "server": "cn",
+          "channel": "",
+          "tags": [],
+          "rewards": "",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2026-12-31T00:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "庆典此刻有妮有我",
+          "game_id": "nikke",
+          "server": "cn",
+          "channel": "",
+          "tags": [],
+          "rewards": "",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2026-12-31T00:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "相伴一载半有妮更精彩",
+          "game_id": "nikke",
+          "server": "cn",
+          "channel": "",
+          "tags": [],
+          "rewards": "",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2026-12-31T00:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "莲华绽放同赴战场",
+          "game_id": "nikke",
+          "server": "cn",
+          "channel": "",
+          "tags": [],
+          "rewards": "",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2026-12-31T00:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
         {
           "code": "SLNSZB1",
           "game_id": "nikke",
@@ -1042,22 +1154,6 @@
           "updated_at": "2026-12-15T10:25:25+08:00"
         },
         {
-          "code": "SLNSZB44",
-          "game_id": "nikke",
-          "server": "cn",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "珠宝×300",
-          "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
           "code": "SLNSZB55",
           "game_id": "nikke",
           "server": "cn",
@@ -1090,18 +1186,20 @@
           "updated_at": "2026-12-15T10:25:25+08:00"
         },
         {
-          "code": "4ANNIVVICTORY",
+          "code": "SLNSZB44",
           "game_id": "nikke",
-          "server": "global",
+          "server": "cn",
           "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "成长套件：1H×3,技能手册宝箱×3,爆裂手册宝箱×3,双模组高级增强器×3",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "珠宝×300",
+          "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ANISIDOLNIGHT",
@@ -1115,9 +1213,9 @@
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ANISISBACK",
@@ -1131,9 +1229,9 @@
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ANISSEOULTOWER04",
@@ -1147,9 +1245,9 @@
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "FORGETMENOT",
@@ -1158,12 +1256,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "招募券×10",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
+          "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+          "expire_at": "2026-11-24T22:59:00+08:00",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "GODDESSMARCHON",
@@ -1172,26 +1270,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "招募券×5,同步扩充×2,代码手册选择宝箱×60",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
+          "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+          "expire_at": "2026-11-24T22:59:00+08:00",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "MEMORIESWITHYOU",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "MILLIONCOMMANDERS",
@@ -1205,9 +1289,9 @@
           "source_title": "NIKKE CDK Tools · 百万指挥官",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "NIKKE1250DAYSOLD",
@@ -1221,9 +1305,9 @@
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "NIKKE4EVER",
@@ -1234,26 +1318,12 @@
             "常驻"
           ],
           "rewards": "招募券×1,4周年纪念蛋糕×1",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
+          "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+          "expire_at": "2026-11-24T22:59:00+08:00",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "NIKKE4THYONGSAN",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "NIKKENOWAND4EVER",
@@ -1262,12 +1332,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "招募券×10,成长套组：1H×6,模组高级增强器×10,技能手册宝箱×5,简介个性化礼包×50",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
+          "source_title": "NIKKE · 四周年纪念册（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8474710",
+          "expire_at": "2026-11-30T22:59:00+08:00",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "RECLAIMTHESURFACE",
@@ -1276,26 +1346,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "珠宝×900,成长套件：24H×1,模组高级增强器×60,指挥官自由使用卷×5",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
+          "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+          "expire_at": "2026-11-24T22:59:00+08:00",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "TOMONICHIJOUE",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "前瞻直播",
-          "tags": [],
-          "rewards": "模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "TOTHEFRONTLINE",
@@ -1304,12 +1360,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "指挥官自由使用卷×1,技能手册自选宝箱×1,爆裂手册自选宝箱×1,代码手册选择宝箱×20,模组高级增强器×20",
-          "source_title": "NIKKE CDK Tools · 4周年直播",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
+          "source_title": "NIKKE · 四周年直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8360948",
+          "expire_at": "2026-11-24T22:59:00+08:00",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "TTSTARINLONDON",
@@ -1323,23 +1379,9 @@
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "UNBREAKABLEMEMORIES",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "珠宝×300,【UNBREAKABLE MEMORIES】特别称号×1",
-          "source_title": "NIKKE CDK Tools · UNBREAKABLE MEMORIES",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "2026EATBETTER",
@@ -2276,20 +2318,6 @@
           "updated_at": "2026-12-05T03:31:33+08:00"
         },
         {
-          "code": "WAVETOYOU2026",
-          "game_id": "nikke",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "高级招募券×10,成长套件：24H×1,指挥官自由使用卷×3,模组高级增强器×50",
-          "source_title": "NIKKE CDK Tools · 2026夏活奖励",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "expired",
-          "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
-        },
-        {
           "code": "WECAUGHTTHEGHOST",
           "game_id": "nikke",
           "server": "global",
@@ -2345,6 +2373,19 @@
           "status": "completed",
           "source_url": "https://nikke.gg/december-3-patch-notes/",
           "updated_at": "2026-12-03T22:07:29+08:00"
+        },
+        {
+          "game_id": "nikke",
+          "server": "cn",
+          "version": null,
+          "title": "11月19日临时停服更新公告",
+          "start_time": "2026-11-19T02:00:00+08:00",
+          "end_time": "2026-11-19T05:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "珠宝*300、选择招募专用票券*1、成长套组：8H*1",
+          "status": "completed",
+          "source_url": "https://www.taptap.cn/moment/872258954669851982",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
@@ -2352,46 +2393,20 @@
       "name": "异环",
       "codes": [
         {
-          "code": "BLACKBIRDHERE",
-          "game_id": "nte",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Witch's Blessing Avatar Frame ×1",
-          "source_title": "Prydwen NTE Codes",
-          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-08T01:52:04+08:00",
-          "updated_at": "2026-12-08T01:52:04+08:00"
-        },
-        {
           "code": "COMEBACK",
           "game_id": "nte",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Fabricated Dice ×1",
           "source_title": "Prydwen NTE Codes",
           "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-08T01:52:04+08:00",
-          "updated_at": "2026-12-08T01:52:04+08:00"
-        },
-        {
-          "code": "NTEGIFT",
-          "game_id": "nte",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Annulith ×50, Rising Hunter Guide ×5, Light Dye ×5",
-          "source_title": "Prydwen NTE Codes",
-          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-08T01:52:04+08:00",
-          "updated_at": "2026-12-08T01:52:04+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "CRAZYPUKALAND",
@@ -2483,14 +2498,14 @@
           "game_id": "nte",
           "server": "cn",
           "version": "1.6",
-          "title": "《异环》1.6版本「绯愿的终幕曲」更新公告",
+          "title": "《异环》延迟开服公告",
           "start_time": "2026-12-17T06:00:00+08:00",
-          "end_time": "2026-12-17T11:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "环石*300",
+          "end_time": null,
+          "end_time_estimated": true,
+          "compensation": "环石*300，每延迟1小时将追加环石*100",
           "status": "completed",
-          "source_url": "https://yh.wanmei.com/news/gamebroad/20261216/265608.html",
-          "updated_at": "2026-12-17T11:52:45+08:00"
+          "source_url": "https://yh.wanmei.com/news/gamebroad/20261217/265659.html",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "game_id": "nte",
@@ -2524,105 +2539,48 @@
       "name": "战双帕弥什",
       "codes": [
         {
-          "code": "AITECTEB",
+          "code": "GRAYRAVEN1205",
           "game_id": "pgr",
-          "server": "global",
-          "channel": "",
+          "server": "cn",
+          "channel": "前瞻直播",
           "tags": [],
-          "rewards": "2,500 supply blue tickets (Taiwan server only)",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "rewards": "",
+          "source_title": "战双七周年特别节目（社区资料补录，仅作历史记录）",
+          "source_url": "https://www.gamege.com/gonglue/202612/301920.html",
+          "expire_at": "2026-12-16T23:59:00+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
-          "code": "GR777",
+          "code": "HAPPY7BIRTHDAY",
           "game_id": "pgr",
-          "server": "global",
-          "channel": "",
+          "server": "cn",
+          "channel": "前瞻直播",
           "tags": [],
-          "rewards": "S rank construct (Taiwan server only)",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PB26JI40G",
-          "game_id": "pgr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "60k cogs and five skill points",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PB5DJ6S0G",
-          "game_id": "pgr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "100 basic construct R&D tickets and three memory enhancers",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PBMW3Z30G",
-          "game_id": "pgr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "100 basic construct R&D tickets and three memory enhancers",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PBNIA6P0G",
-          "game_id": "pgr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "100 black cards and three constuct EXP pods (L)",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "PBSZ5DD0G",
-          "game_id": "pgr",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "30k overclock and five material box (a)",
-          "source_title": "PocketTactics Punishing: Gray Raven Codes",
-          "source_url": "https://www.pockettactics.com/punishing-gray-raven/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "rewards": "",
+          "source_title": "战双七周年特别节目（社区资料补录，仅作历史记录）",
+          "source_url": "https://www.gamege.com/gonglue/202612/301920.html",
+          "expire_at": "2026-12-16T23:59:00+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-20T19:06:17+08:00",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ],
       "maintenance": [
+        {
+          "game_id": "pgr",
+          "server": "global",
+          "version": null,
+          "title": "VERSION \"LET THERE BE TOMORROW\" UPDATE NOTE",
+          "start_time": "2026-12-17T07:00:00+08:00",
+          "end_time": "2026-12-17T13:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "Black Card x600, Cog x100,000, Serum Bundle β (M) x2",
+          "status": "completed",
+          "source_url": "https://pgr.kurogame.net/news/5942",
+          "updated_at": "2026-12-20T19:06:17+08:00"
+        },
         {
           "game_id": "pgr",
           "server": "cn",
@@ -2646,28 +2604,32 @@
           "game_id": "wuthering_waves",
           "server": "cn",
           "channel": "开服福利",
-          "tags": [],
+          "tags": [
+            "常驻"
+          ],
           "rewards": "星声×50",
           "source_title": "开服一次性兑换码（人工补充）",
           "source_url": "",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-11T21:51:22+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "WUTHERINGGIFT",
           "game_id": "wuthering_waves",
           "server": "global",
           "channel": "开服福利",
-          "tags": [],
+          "tags": [
+            "常驻"
+          ],
           "rewards": "星声×50",
           "source_title": "开服一次性兑换码（人工补充）",
           "source_url": "https://www.prydwen.gg/wuthering-waves/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "CHAPTEROFTHEYEAR",
@@ -2676,12 +2638,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "300星声奖励",
-          "source_title": "游侠网 · 鸣潮4.0前瞻兑换码大全",
-          "source_url": "https://m.ali213.net/news/gl2612/1838765.html",
-          "expire_at": "2026-12-14T23:59:59+08:00",
+          "source_title": "鸣潮 4.0 前瞻直播（截止时间核对）",
+          "source_url": "https://www.taptap.cn/moment/880884482826046911",
+          "expire_at": "2026-12-14T00:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "MECHREADY",
@@ -2690,12 +2652,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": ",总计300星声奖励,兑换码有效期至12月14日,每个账号限用一次,进入游戏设置-其他设置-兑换码入口即可领取,速领不亏,助力4.0版本抽卡与养成。",
-          "source_title": "游侠网 · 鸣潮4.0前瞻兑换码大全",
-          "source_url": "https://m.ali213.net/news/gl2612/1838765.html",
-          "expire_at": "2026-12-14T23:59:59+08:00",
+          "source_title": "鸣潮 4.0 前瞻直播（截止时间核对）",
+          "source_url": "https://www.taptap.cn/moment/880884482826046911",
+          "expire_at": "2026-12-14T00:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "NEWFEDERATION",
@@ -2704,12 +2666,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "300星声奖励",
-          "source_title": "游侠网 · 鸣潮4.0前瞻兑换码大全",
-          "source_url": "https://m.ali213.net/news/gl2612/1838765.html",
-          "expire_at": "2026-12-14T23:59:59+08:00",
+          "source_title": "鸣潮 4.0 前瞻直播（截止时间核对）",
+          "source_url": "https://www.taptap.cn/moment/880884482826046911",
+          "expire_at": "2026-12-14T00:00:00+08:00",
           "status": "expired",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "CHAPTEROFTHEYEAR",
@@ -2791,140 +2753,112 @@
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×60, Denny ×6,666",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-17T20:04:03+08:00",
-          "updated_at": "2026-12-17T20:04:03+08:00"
-        },
-        {
-          "code": "HOLLOWRUN33",
-          "game_id": "zzz",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Polychrome ×20, Denny ×2,222",
-          "source_title": "Prydwen 绝区零 Codes",
-          "source_url": "https://www.prydwen.gg/zenless/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "HOLLOWRUN34",
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×20, Denny ×2,222",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "INKSHIFT33",
-          "game_id": "zzz",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Polychrome ×20, Denny ×2,222",
-          "source_title": "Prydwen 绝区零 Codes",
-          "source_url": "https://www.prydwen.gg/zenless/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "INKSHIFT34",
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×20, Denny ×2,222",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "LEVELUP33",
-          "game_id": "zzz",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Polychrome ×20, Denny ×2,222",
-          "source_title": "Prydwen 绝区零 Codes",
-          "source_url": "https://www.prydwen.gg/zenless/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "LEVELUP34",
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×20, Denny ×2,222",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ZENLESSGIFT",
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×50, Official Investigator Log ×2, W-Engine Power Supply ×3, Bangboo Algorithm Module ×1",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ZZZ34SUNBRINGER",
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×60, Denny ×6,666",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
           "code": "ZZZHSRCOLLAB",
           "game_id": "zzz",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "在架"
+          ],
           "rewards": "Polychrome ×50",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ],
       "maintenance": [
@@ -2940,6 +2874,19 @@
           "status": "completed",
           "source_url": "https://www.miyoushe.com/zzz/article/79904838",
           "updated_at": "2026-12-12T20:56:26+08:00"
+        },
+        {
+          "game_id": "zzz",
+          "server": "global",
+          "version": "3.4",
+          "title": "3.4版本「长日终尽」更新公告",
+          "start_time": "2026-12-02T06:00:00+08:00",
+          "end_time": "2026-12-02T11:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "菲林*300",
+          "status": "completed",
+          "source_url": "https://www.hoyolab.com/article/47627486",
+          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     }
