@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-22 10:02:11 +0800`（东八区）
+> 最后更新：`2026-12-22 16:44:46 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -32,11 +32,12 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 14:00 | 🔴 维护中 | Pyroxene x480 |
+| - | [国际服] [[日服] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1094/3761/index593226615.html) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟡 即将开始 | - |
+| - | [国际服] [(Updated on 12/22) 12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 13:30 | 🟢 已完成 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:20 | 🟢 已完成 | 240 Pyroxene |
-| - | [国际服] [[日服] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
+| - | [国际服] [[日服] メンテナンスのお知らせ（12/9 11:00 - 17:00予定）](https://bluearchive.jp/news/newsJump/720) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
 | - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🟢 已完成 | Pyroxene x600 |
 | - | [国服] [11月26日维护更新说明](https://bluearchive-cn.com/news/2026) | 2026-11-26 14:00 | 2026-11-26 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [[日服] メンテナンスのお知らせ（11/25 11:00 - 19:00予定）](https://bluearchive.jp/news/newsJump/717) | 2026-11-25 10:00 | 2026-11-25 18:00 | 🟢 已完成 | - |
@@ -145,6 +146,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| 1.6 | [国际服] [1.6版本「绯愿的终幕曲」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261221/265732.html) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 环石*300 |
 | 1.6 | [国服] [《异环》延迟开服公告](https://yh.wanmei.com/news/gamebroad/20261217/265659.html) | 2026-12-17 06:00 | 未公布 | 🟠 延期，开服时间未确认 | 环石*300，每延迟1小时将追加环石*100 |
 | - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石*300 |
 | - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石*300 |
@@ -174,8 +176,8 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🔴 维护中 | 星声*300、结晶溶剂*2 |
-| 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🔴 维护中 | 星聲*300、結晶溶劑*2 |
+| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟢 已完成 | 星声*300、结晶溶剂*2 |
+| 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟢 已完成 | 星聲*300、結晶溶劑*2 |
 
 #### 有效兑换码
 
