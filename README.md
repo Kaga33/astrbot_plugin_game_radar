@@ -2,11 +2,13 @@
 
 > 本分支 (`data`) 由 GitHub Actions 定时自动更新，用于托管标准化雷达数据与实时看板。返回主仓库：[Kaga33/astrbot_plugin_game_radar](https://github.com/Kaga33/astrbot_plugin_game_radar)
 
-- GitHub Raw：`https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json`
-- jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
+本看板使用完整快照，包含中文兑换码。
+
+- 完整快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest_v2.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest_v2.json)
+- 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-22 16:44:46 +0800`（东八区）
+> 最后更新：`2026-12-22 17:21:05 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -15,10 +17,10 @@
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836124973501382656) | 2026-12-17 19:00 | 2026-12-17 23:00 | 🟢 已完成 | - |
-| - | [国服] [[明日方舟]12月17日18:00闪断更新公告](https://ak.hypergryph.com/news/6238) | 2026-12-17 18:00 | 2026-12-17 18:10 | 🟢 已完成 | 合成玉*200 |
+| - | [国服] [\[明日方舟\]12月17日18:00闪断更新公告](https://ak.hypergryph.com/news/6238) | 2026-12-17 18:00 | 2026-12-17 18:10 | 🟢 已完成 | 合成玉\*200 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/835531549698097152) | 2026-12-10 23:00 | 2026-12-10 23:10 | 🟢 已完成 | - |
-| - | [国服] [[明日方舟]12月09日16:00闪断更新公告](https://ak.hypergryph.com/news/5194) | 2026-12-09 16:00 | 2026-12-09 16:10 | 🟢 已完成 | 合成玉*200 |
-| - | [国服] [[明日方舟]12月02日06:00版本更新停机维护公告](https://ak.hypergryph.com/news/6239) | 2026-12-02 06:00 | 2026-12-02 12:00 | 🟢 已完成 | 至纯源石*5 |
+| - | [国服] [\[明日方舟\]12月09日16:00闪断更新公告](https://ak.hypergryph.com/news/5194) | 2026-12-09 16:00 | 2026-12-09 16:10 | 🟢 已完成 | 合成玉\*200 |
+| - | [国服] [\[明日方舟\]12月02日06:00版本更新停机维护公告](https://ak.hypergryph.com/news/6239) | 2026-12-02 06:00 | 2026-12-02 12:00 | 🟢 已完成 | 至纯源石\*5 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/834584706410479616) | 2026-11-30 23:00 | 2026-11-30 23:10 | 🟢 已完成 | - |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/834037028255645696) | 2026-11-23 23:00 | 2026-11-23 23:10 | 🟢 已完成 | - |
 
@@ -32,15 +34,15 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [[日服] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1094/3761/index593226615.html) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟡 即将开始 | - |
+| - | [国际服] [\[日服\] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1094/3761/index593226615.html) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟡 即将开始 | - |
 | - | [国际服] [(Updated on 12/22) 12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 13:30 | 🟢 已完成 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:20 | 🟢 已完成 | 240 Pyroxene |
-| - | [国际服] [[日服] メンテナンスのお知らせ（12/9 11:00 - 17:00予定）](https://bluearchive.jp/news/newsJump/720) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
+| - | [国际服] [\[日服\] メンテナンスのお知らせ（12/9 11:00 - 17:00予定）](https://bluearchive.jp/news/newsJump/720) | 2026-12-09 10:00 | 2026-12-09 16:00 | 🟢 已完成 | - |
 | - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🟢 已完成 | Pyroxene x600 |
 | - | [国服] [11月26日维护更新说明](https://bluearchive-cn.com/news/2026) | 2026-11-26 14:00 | 2026-11-26 18:00 | 🟢 已完成 | 青辉石×480 |
-| - | [国际服] [[日服] メンテナンスのお知らせ（11/25 11:00 - 19:00予定）](https://bluearchive.jp/news/newsJump/717) | 2026-11-25 10:00 | 2026-11-25 18:00 | 🟢 已完成 | - |
+| - | [国际服] [\[日服\] メンテナンスのお知らせ（11/25 11:00 - 19:00予定）](https://bluearchive.jp/news/newsJump/717) | 2026-11-25 10:00 | 2026-11-25 18:00 | 🟢 已完成 | - |
 | - | [国际服] [11/24(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3584147) | 2026-11-24 10:00 | 2026-11-24 14:00 | 🟢 已完成 | Pyroxene x480 |
 
 #### 有效兑换码
@@ -54,7 +56,7 @@
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
 | - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://www.taptap.cn/moment/874410736900638427) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
-| - | [国际服] [[Meeting You in the World o'Shrooms] Version Update Notes](https://endfield.gryphline.com/en-us/news/0740) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | [Oroberyl]×900 |
+| - | [国际服] [\[Meeting You in the World o'Shrooms\] Version Update Notes](https://endfield.gryphline.com/en-us/news/0740) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | \[Oroberyl\]×900 |
 
 #### 有效兑换码
 
@@ -71,8 +73,8 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 7.3 | [国服] [「她所眷爱的世界」7.3版本更新说明](https://www.miyoushe.com/ys/article/80289972) | 2026-12-16 06:00 | 2026-12-16 11:00 | 🟢 已完成 | 原石*300(停服维护每小时补偿60原石) |
-| 7.3 | [国际服] [「她所眷爱的世界」7.3版本更新说明](https://www.hoyolab.com/article/47807626) | 2026-12-16 06:00 | 2026-12-16 11:00 | 🟢 已完成 | 原石*300(停服维护每小时补偿60原石) |
+| 7.3 | [国服] [「她所眷爱的世界」7.3版本更新说明](https://www.miyoushe.com/ys/article/80289972) | 2026-12-16 06:00 | 2026-12-16 11:00 | 🟢 已完成 | 原石\*300(停服维护每小时补偿60原石) |
+| 7.3 | [国际服] [「她所眷爱的世界」7.3版本更新说明](https://www.hoyolab.com/article/47807626) | 2026-12-16 06:00 | 2026-12-16 11:00 | 🟢 已完成 | 原石\*300(停服维护每小时补偿60原石) |
 
 #### 有效兑换码
 
@@ -103,8 +105,8 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.8 | [国服] [4.8版本更新维护预告](https://sr.mihoyo.com/news/168446) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 星琼*300 |
-| 4.8 | [国际服] [4.8版本更新维护预告](https://www.hoyolab.com/article/47893861) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 星琼*300 |
+| 4.8 | [国服] [4.8版本更新维护预告](https://sr.mihoyo.com/news/168446) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 星琼\*300 |
+| 4.8 | [国际服] [4.8版本更新维护预告](https://www.hoyolab.com/article/47893861) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 星琼\*300 |
 
 #### 有效兑换码
 
@@ -118,8 +120,8 @@
 | `FAREWELL` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `IFYOUAREREADINGTHIS` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `OMEGA` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
-| `SR8888` | 国服 (cn) [在架] | 星琼×50、冒险记录×3、凝缩以太×3、信用点×10000 | 未公布 | [Gachage · 国服清单（社区）](https://gachage.win/zh/hsr/codes/) |
 | `STARRAILGIFT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000, Traveler's Guide ×2, Bottled Soda ×5 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
+| `SR8888` | 国服 (cn) [在架] | 星琼×50、冒险记录×3、凝缩以太×3、信用点×10000 | 未公布 | [Gachage · 国服清单（社区）](https://gachage.win/zh/hsr/codes/) |
 | `7B4VU9SSYEVT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 
 ### 胜利女神：妮姬 (`nikke`)
@@ -129,7 +131,7 @@
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [December 3 Patch Notes](https://nikke.gg/december-3-patch-notes/) | 2026-12-03 10:00 | 2026-12-03 17:00 | 🟢 已完成 | - |
-| - | [国服] [11月19日临时停服更新公告](https://www.taptap.cn/moment/872258954669851982) | 2026-11-19 02:00 | 2026-11-19 05:00 | 🟢 已完成 | 珠宝*300、选择招募专用票券*1、成长套组：8H*1 |
+| - | [国服] [11月19日临时停服更新公告](https://www.taptap.cn/moment/872258954669851982) | 2026-11-19 02:00 | 2026-11-19 05:00 | 🟢 已完成 | 珠宝\*300、选择招募专用票券\*1、成长套组：8H\*1 |
 
 #### 有效兑换码
 
@@ -146,10 +148,10 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 1.6 | [国际服] [1.6版本「绯愿的终幕曲」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261221/265732.html) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 环石*300 |
-| 1.6 | [国服] [《异环》延迟开服公告](https://yh.wanmei.com/news/gamebroad/20261217/265659.html) | 2026-12-17 06:00 | 未公布 | 🟠 延期，开服时间未确认 | 环石*300，每延迟1小时将追加环石*100 |
-| - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石*300 |
-| - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石*300 |
+| 1.6 | [国际服] [1.6版本「绯愿的终幕曲」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261221/265732.html) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟡 即将开始 | 环石\*300 |
+| 1.6 | [国服] [《异环》延迟开服公告](https://yh.wanmei.com/news/gamebroad/20261217/265659.html) | 2026-12-17 06:00 | 未公布 | 🟠 延期，开服时间未确认 | 环石\*300，每延迟1小时将追加环石\*100 |
+| - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石\*300 |
+| - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石\*300 |
 
 #### 有效兑换码
 
@@ -164,7 +166,7 @@
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [VERSION "LET THERE BE TOMORROW" UPDATE NOTE](https://pgr.kurogame.net/news/5942) | 2026-12-17 07:00 | 2026-12-17 13:00 | 🟢 已完成 | Black Card x600, Cog x100,000, Serum Bundle β (M) x2 |
-| - | [国服] [《愿你生于明日》版本更新公告](https://pns.kurogames.com/news/5939) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟢 已完成 | 黑卡 * 600 + 螺母 * 100000 + 中型血清组β * 2 |
+| - | [国服] [《愿你生于明日》版本更新公告](https://pns.kurogames.com/news/5939) | 2026-12-17 05:00 | 2026-12-17 11:00 | 🟢 已完成 | 黑卡 \* 600 + 螺母 \* 100000 + 中型血清组β \* 2 |
 
 #### 有效兑换码
 
@@ -176,15 +178,15 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟢 已完成 | 星声*300、结晶溶剂*2 |
-| 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟢 已完成 | 星聲*300、結晶溶劑*2 |
+| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟢 已完成 | 星声\*300、结晶溶剂\*2 |
+| 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟢 已完成 | 星聲\*300、結晶溶劑\*2 |
 
 #### 有效兑换码
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `MINGCHAO666` | 国服 (cn) · 开服福利 [常驻] | 星声×50 | 未公布 | 开服一次性兑换码（人工补充） |
-| `WUTHERINGGIFT` | 国际服 (global) · 开服福利 [常驻] | 星声×50 | 未公布 | [开服一次性兑换码（人工补充）](https://www.prydwen.gg/wuthering-waves/codes) |
+| `MINGCHAO666` | 国服 (cn) · 开服福利 [人工常驻] | 星声×50 | 未公布 | 开服一次性兑换码（人工补充） |
+| `WUTHERINGGIFT` | 国际服 (global) · 开服福利 [人工常驻] | 星声×50 | 未公布 | [开服一次性兑换码（人工补充）](https://www.prydwen.gg/wuthering-waves/codes) |
 
 ### 绝区零 (`zzz`)
 
@@ -192,8 +194,8 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 3.4 | [国服] [3.4版本「长日终尽」更新公告](https://www.miyoushe.com/zzz/article/79904838) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 菲林*300 |
-| 3.4 | [国际服] [3.4版本「长日终尽」更新公告](https://www.hoyolab.com/article/47627486) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 菲林*300 |
+| 3.4 | [国服] [3.4版本「长日终尽」更新公告](https://www.miyoushe.com/zzz/article/79904838) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 菲林\*300 |
+| 3.4 | [国际服] [3.4版本「长日终尽」更新公告](https://www.hoyolab.com/article/47627486) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 菲林\*300 |
 
 #### 有效兑换码
 

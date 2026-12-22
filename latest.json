@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-22T16:44:46+08:00",
+  "generated_at": "2026-12-22T17:21:05+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -320,28 +320,32 @@
           "game_id": "endfield",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 oroberyl",
           "source_title": "PocketTactics Arknights: Endfield Codes",
           "source_url": "https://www.pockettactics.com/arknights-endfield/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "ENDFIELDRENEW",
           "game_id": "endfield",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "one safety helmet sticker and 71,600 T-creds",
           "source_title": "PocketTactics Arknights: Endfield Codes",
           "source_url": "https://www.pockettactics.com/arknights-endfield/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         }
       ],
       "maintenance": [
@@ -1106,7 +1110,8 @@
           "server": "cn",
           "channel": "前瞻直播",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "珠宝×300",
           "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
@@ -1114,7 +1119,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "ANISIDOLNIGHT",
@@ -1122,7 +1127,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
@@ -1130,7 +1136,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "ANISISBACK",
@@ -1138,7 +1144,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
@@ -1146,7 +1153,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "ANISSEOULTOWER04",
@@ -1154,7 +1161,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "模组高级增强器×20,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
@@ -1162,7 +1170,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "FORGETMENOT",
@@ -1198,7 +1206,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "珠宝×100",
           "source_title": "NIKKE CDK Tools · 百万指挥官",
@@ -1206,7 +1215,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "NIKKE1250DAYSOLD",
@@ -1214,7 +1223,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "招募券×10,成长套件：1H×6,模组高级增强器×10,技能手册宝箱×5,简介个性化礼包×50",
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
@@ -1222,7 +1232,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "NIKKE4EVER",
@@ -1288,7 +1298,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "招募券×1,信用点盒：1H×1,芯尘盒：1H×1,战斗数据辑盒：1H×1",
           "source_title": "NIKKE CDK Tools · T.T STAR应援活动",
@@ -1296,7 +1307,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "2026EATBETTER",
@@ -1304,7 +1315,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x2 Growth Set: 24H x1",
           "source_title": "NIKKE CD Keys Guide",
@@ -1312,7 +1324,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "2026HAPPYNEWYEAR",
@@ -1320,7 +1332,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x2 New Year rewards",
           "source_title": "NIKKE CD Keys Guide",
@@ -1328,7 +1341,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "2026KEEPTACTICAL",
@@ -1336,7 +1349,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x2 Burst Manual Box x2",
           "source_title": "NIKKE CD Keys Guide",
@@ -1344,7 +1358,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "2026LETSDANCE",
@@ -1352,7 +1366,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x2 Skill Manual Box x2",
           "source_title": "NIKKE CD Keys Guide",
@@ -1360,7 +1375,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "2026WORKHARDER",
@@ -1368,7 +1383,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x2 Ultra Boost Module x50",
           "source_title": "NIKKE CD Keys Guide",
@@ -1376,7 +1392,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "2YEARSANDCOUNTING",
@@ -1414,7 +1430,8 @@
           "server": "global",
           "channel": "前瞻直播",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "招募券×10",
           "source_title": "NIKKE CDK Tools · 3.5周年直播",
@@ -1422,7 +1439,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "3YEARSWITHCOMMANDER",
@@ -1430,7 +1447,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Gems x900 Advanced Recruit Voucher x1",
           "source_title": "NIKKE CD Keys Guide",
@@ -1438,7 +1456,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "3YEARSWITHNIKKE",
@@ -1461,14 +1479,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "BUBBLEPARADISEYO",
@@ -1489,14 +1509,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "CHEERFORANIS",
@@ -1504,7 +1526,8 @@
           "server": "global",
           "channel": "前瞻直播",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "珠宝×200,同步扩充×2,代码手册选择宝箱×50",
           "source_title": "NIKKE CDK Tools · 3.5周年直播",
@@ -1512,7 +1535,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "COMMANDERLOVETRIAL",
@@ -1520,7 +1543,8 @@
           "server": "global",
           "channel": "前瞻直播",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "指挥官自由使用卷×1,技能手册自选宝箱×1,爆裂手册自选宝箱×1,模组高级增强器×20,代码手册选择宝箱×20",
           "source_title": "NIKKE CDK Tools · 3.5周年直播",
@@ -1528,7 +1552,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "COMMANDERS",
@@ -1606,7 +1630,8 @@
           "server": "global",
           "channel": "前瞻直播",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "招募券×5,3.5周年纪念蛋糕×1",
           "source_title": "NIKKE CDK Tools · 3.5周年直播",
@@ -1614,7 +1639,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "EVATADAN",
@@ -1663,28 +1688,32 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "five recruit vouchers",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "KANAESATORUVOL10BQID",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "MUNTINGSIRENA",
@@ -1794,7 +1823,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Gems x300 Special title",
           "source_title": "NIKKE CD Keys Guide",
@@ -1802,7 +1832,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "NIKKEFOR2023",
@@ -1908,7 +1938,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x5 Growth Set: 24H x1 Darling for a Day x3 Ultra Boost Module x50",
           "source_title": "NIKKE CD Keys Guide",
@@ -1916,7 +1947,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "NIKKEUNDERSEA",
@@ -1952,7 +1983,8 @@
           "server": "global",
           "channel": "前瞻直播",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "珠宝×600,成长套组：12H×1,模组高级增强器×50,指挥官自由使用卷×5",
           "source_title": "NIKKE CDK Tools · 3.5周年直播",
@@ -1960,7 +1992,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "PUNYQUEEN",
@@ -1968,7 +2000,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Advanced Recruit Voucher x10",
           "source_title": "NIKKE CD Keys Guide",
@@ -1976,7 +2009,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "RAPIKANHATI1446H",
@@ -1997,14 +2030,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "SALAMINSALAMIN",
@@ -2109,14 +2144,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "THXFOR970000",
@@ -2237,14 +2274,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "X04Z1AJBM",
@@ -2533,7 +2572,7 @@
           "server": "cn",
           "channel": "开服福利",
           "tags": [
-            "常驻"
+            "人工常驻"
           ],
           "rewards": "星声×50",
           "source_title": "开服一次性兑换码（人工补充）",
@@ -2541,7 +2580,7 @@
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "WUTHERINGGIFT",
@@ -2549,7 +2588,7 @@
           "server": "global",
           "channel": "开服福利",
           "tags": [
-            "常驻"
+            "人工常驻"
           ],
           "rewards": "星声×50",
           "source_title": "开服一次性兑换码（人工补充）",
@@ -2557,7 +2596,7 @@
           "expire_at": null,
           "status": "active",
           "first_seen_at": "2026-12-11T21:51:22+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
+          "updated_at": "2026-12-22T17:21:05+08:00"
         },
         {
           "code": "CHAPTEROFTHEYEAR",
