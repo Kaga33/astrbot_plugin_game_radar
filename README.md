@@ -6,7 +6,7 @@
 - jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json`
 
 ---
-> 最后更新：`2026-12-22 03:44:52 +0800`（东八区）
+> 最后更新：`2026-12-22 10:02:11 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -32,7 +32,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 14:00 | 🟡 即将开始 | Pyroxene x480 |
+| - | [国际服] [12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 14:00 | 🔴 维护中 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
 | - | [国际服] [(Updated on 12/14) 12/14(Mon) Temporary Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399) | 2026-12-14 11:30 | 2026-12-14 13:20 | 🟢 已完成 | 240 Pyroxene |
@@ -52,7 +52,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://endfield.hypergryph.com/news/5979) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
+| - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://www.taptap.cn/moment/874410736900638427) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
 | - | [国际服] [[Meeting You in the World o'Shrooms] Version Update Notes](https://endfield.gryphline.com/en-us/news/0740) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | [Oroberyl]×900 |
 
 #### 有效兑换码
@@ -174,8 +174,8 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟡 即将开始 | 星声*300、结晶溶剂*2 |
-| 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🟡 即将开始 | 星聲*300、結晶溶劑*2 |
+| 4.0 | [国服] [《鸣潮》4.0版本更新维护预告](https://mc.kurogame.com/m/main/news/detail/5929) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🔴 维护中 | 星声*300、结晶溶剂*2 |
+| 4.0 | [国际服] [《鳴潮》4.0版本更新維護預告](https://wutheringwaves.kurogames.com/zh-tw/main/news/detail/5915) | 2026-12-22 04:00 | 2026-12-22 11:00 | 🔴 维护中 | 星聲*300、結晶溶劑*2 |
 
 #### 有效兑换码
 
