@@ -61,6 +61,13 @@ def _has_kuro_outage(title: str, text: str) -> bool:
     )
 
 
+def _program_version(title: str) -> str | None:
+    if re.search(r"前瞻|特别节目|版本直播", title):
+        if m := re.search(r"(?<![\d.])(\d+\.\d+)(?![\d.])", title):
+            return m[1]
+    return None
+
+
 def _post_timestamp(item: dict[str, Any]) -> float | None:
     try:
         ts = float(item.get("createTimestamp") or item.get("postTime"))
@@ -122,6 +129,7 @@ class BaseKuroAdapter(BaseGameAdapter):
         self._kurobbs_posts_cache: list[dict[str, Any]] | None = None
         self._sem = asyncio.Semaphore(3)
         self._blocked: set[str] = set()
+        self._list_issues: set[str] = set()
 
     async def _kuro_json(self, scope: str, method: str, url: str, **kwargs: Any) -> Any:
         if scope in self._blocked:
@@ -148,6 +156,7 @@ class BaseKuroAdapter(BaseGameAdapter):
         if data and not valid:
             raise ValueError("官网公告列表没有有效条目")
         if len(valid) < len(data):
+            self._list_issues.add(f"{scope}列表")
             self.note_issue(f"{scope}列表")
         return sorted(
             valid,
@@ -157,12 +166,14 @@ class BaseKuroAdapter(BaseGameAdapter):
 
     async def _get_article_menu(self) -> list[dict[str, Any]]:
         if self._article_menu_cache is not None:
+            self.source_issues.update(s for s in self._list_issues if s.startswith("cn/官网"))
             return self._article_menu_cache
         self._article_menu_cache = await self._load_article_menu(self.article_menu_url, "cn/官网")
         return self._article_menu_cache
 
     async def _get_kurobbs_official_posts(self) -> list[dict[str, Any]]:
         if self._kurobbs_posts_cache is not None:
+            self.source_issues.update(s for s in self._list_issues if s.startswith("cn/库街区"))
             return self._kurobbs_posts_cache
         seen: set[str] = set()
         results: list[dict[str, Any]] = []
@@ -184,7 +195,6 @@ class BaseKuroAdapter(BaseGameAdapter):
                 headers=KUROBBS_HEADERS,
             )
             event_list = _bbs_rows(event_resp, "list")
-            ok_calls += 1
             for item in event_list:
                 if str(item.get("gameId", self.kurobbs_game_id)) != self.kurobbs_game_id:
                     continue
@@ -203,8 +213,10 @@ class BaseKuroAdapter(BaseGameAdapter):
                         ),
                     }
                 )
+            ok_calls += 1
         except Exception as exc:
             last_exc = exc
+            self._list_issues.add("cn/库街区活动列表")
             self.note_issue("cn/库街区活动列表")
             logger.debug("[%s] 库街区活动列表读取失败：%s", self.game_id, format_http_error(exc))
 
@@ -231,6 +243,7 @@ class BaseKuroAdapter(BaseGameAdapter):
                     posts = _bbs_rows(resp, "postList")
                 except Exception as exc:
                     last_exc = exc
+                    self._list_issues.add("cn/库街区板块列表")
                     self.note_issue("cn/库街区板块列表")
                     logger.debug(
                         "[%s] 库街区版块 %s 列表读取失败：%s",
@@ -356,10 +369,6 @@ class BaseKuroAdapter(BaseGameAdapter):
             details = await asyncio.gather(
                 *(self._fetch_article_detail(aid) for aid, _ in candidates)
             )
-            if not candidates or any(d is not None for d in details):
-                source_success += 1
-            else:
-                last_exc = RuntimeError("官网 CDN 兑换码文章详情全部获取失败")
 
             for (aid, title), detail in zip(candidates, details, strict=True):
                 if detail is None:
@@ -369,6 +378,10 @@ class BaseKuroAdapter(BaseGameAdapter):
                     title=title,
                     text=text,
                     source_url=self.article_web_url.format(aid=aid),
+                    published_at=(
+                        datetime.fromtimestamp(article_times[aid], CN_TZ)
+                        if aid in article_times else None
+                    ),
                     server="cn",
                     channel=infer_channel(title),
                 )
@@ -379,6 +392,10 @@ class BaseKuroAdapter(BaseGameAdapter):
                     ):
                         continue
                     codes_by_key.setdefault((c.code, c.server), c)
+            if not candidates or any(d is not None for d in details):
+                source_success += 1
+            else:
+                last_exc = RuntimeError("官网 CDN 兑换码文章详情全部获取失败")
         except Exception as exc:
             last_exc = exc
             self.note_issue("cn/官网")
@@ -406,19 +423,18 @@ class BaseKuroAdapter(BaseGameAdapter):
             details = await asyncio.gather(
                 *(self._fetch_kurobbs_detail(pid) for pid, _ in post_candidates)
             )
-            if not post_candidates or any(d is not None for d in details):
-                source_success += 1
-            else:
-                last_exc = RuntimeError("库街区兑换码帖子详情全部获取失败")
 
             selected: list[tuple[str, str, str]] = []
             for (pid, title), detail in zip(post_candidates, details, strict=True):
                 if detail is not None:
                     selected.append((pid, title, _extract_kurobbs_text(detail)))
 
-            all_texts = [t for _, _, t in selected]
-            for idx, (pid, title, text) in enumerate(selected):
-                others = [t for j, t in enumerate(all_texts) if j != idx]
+            for pid, title, text in selected:
+                version = _program_version(title)
+                others = [
+                    body for other_id, subject, body in selected
+                    if other_id != pid and version and _program_version(subject) == version
+                ]
                 parsed = await self.build_codes_from_text(
                     title=title,
                     text=text,
@@ -426,20 +442,33 @@ class BaseKuroAdapter(BaseGameAdapter):
                     server="cn",
                     channel=infer_channel(title),
                     extra_expiry_texts=others,
+                    published_at=(
+                        datetime.fromtimestamp(post_times[pid], CN_TZ)
+                        if pid in post_times else None
+                    ),
                 )
                 for c in parsed:
                     if c.expire_at is None and post_times.get(pid, undated_cutoff) < undated_cutoff:
                         continue
                     codes_by_key.setdefault((c.code, c.server), c)
+            if not post_candidates or any(d is not None for d in details):
+                source_success += 1
+            else:
+                last_exc = RuntimeError("库街区兑换码帖子详情全部获取失败")
         except Exception as exc:
             last_exc = exc
             self.note_issue("cn/库街区")
             logger.debug("[%s] 库街区兑换码抓取失败：%s", self.game_id, format_http_error(exc))
 
         # Source 3: Game-specific global / CN backup sources
-        extra_codes, extra_ok, extra_exc = await self._fetch_extra_codes(
-            [c for c in codes_by_key.values() if c.server == "cn"]
-        )
+        try:
+            extra_codes, extra_ok, extra_exc = await self._fetch_extra_codes(
+                [c for c in codes_by_key.values() if c.server == "cn"]
+            )
+        except Exception as exc:
+            self.note_issue("补充兑换码")
+            logger.warning("[%s] 补充兑换码抓取失败：%s", self.game_id, format_http_error(exc))
+            extra_codes, extra_ok, extra_exc = [], 0, exc
         source_success += extra_ok
         if extra_exc is not None:
             last_exc = extra_exc
@@ -489,10 +518,6 @@ class BaseKuroAdapter(BaseGameAdapter):
                 *(self._fetch_article_detail(aid) for aid, _ in candidates)
             )
             incomplete = any(detail is None for detail in details)
-            if not candidates or any(d is not None for d in details):
-                source_success += 1
-            else:
-                last_exc = RuntimeError("官网 CDN 维护文章详情全部获取失败")
 
             for (aid, title), detail in zip(candidates, details, strict=True):
                 if detail is None:
@@ -509,12 +534,17 @@ class BaseKuroAdapter(BaseGameAdapter):
                     self.note_issue("cn/官网详情")
                     incomplete = True
                     continue
-                key = (info.server, info.version or info.start_time.isoformat())
+                key = (info.server, info.start_time.isoformat())
                 if key not in seen_keys:
                     seen_keys.add(key)
                     results.append(info)
+            if not candidates or any(d is not None for d in details):
+                source_success += 1
+            else:
+                last_exc = RuntimeError("官网 CDN 维护文章详情全部获取失败")
         except Exception as exc:
             last_exc = exc
+            incomplete = True
             self.note_issue("cn/官网")
             logger.debug("[%s] 官网 CDN 维护公告抓取失败：%s", self.game_id, format_http_error(exc))
 
@@ -537,10 +567,6 @@ class BaseKuroAdapter(BaseGameAdapter):
                 details = await asyncio.gather(
                     *(self._fetch_kurobbs_detail(pid) for pid, _ in maint_candidates)
                 )
-                if not maint_candidates or any(d is not None for d in details):
-                    source_success += 1
-                else:
-                    last_exc = RuntimeError("库街区维护帖子详情全部获取失败")
 
                 for (pid, title), detail in zip(maint_candidates, details, strict=True):
                     if detail is None:
@@ -556,10 +582,14 @@ class BaseKuroAdapter(BaseGameAdapter):
                     if info is None:
                         self.note_issue("cn/库街区详情")
                         continue
-                    key = (info.server, info.version or info.start_time.isoformat())
+                    key = (info.server, info.start_time.isoformat())
                     if key not in seen_keys:
                         seen_keys.add(key)
                         results.append(info)
+                if not maint_candidates or any(d is not None for d in details):
+                    source_success += 1
+                else:
+                    last_exc = RuntimeError("库街区维护帖子详情全部获取失败")
             except Exception as exc:
                 last_exc = exc
                 self.note_issue("cn/库街区")
@@ -568,12 +598,17 @@ class BaseKuroAdapter(BaseGameAdapter):
                 )
 
         # Source 3: Game-specific global maintenance sources
-        extra_maint, extra_ok, extra_exc = await self._fetch_extra_maintenance()
+        try:
+            extra_maint, extra_ok, extra_exc = await self._fetch_extra_maintenance()
+        except Exception as exc:
+            self.note_issue("补充维护")
+            logger.warning("[%s] 补充维护抓取失败：%s", self.game_id, format_http_error(exc))
+            extra_maint, extra_ok, extra_exc = [], 0, exc
         source_success += extra_ok
         if extra_exc is not None:
             last_exc = extra_exc
         for info in extra_maint:
-            key = (info.server, info.version or info.start_time.isoformat())
+            key = (info.server, info.start_time.isoformat())
             if key not in seen_keys and not any(
                 other.server == info.server and other.start_time == info.start_time
                 for other in results

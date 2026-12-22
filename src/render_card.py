@@ -8,10 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
-from .adapters import discover_adapters
-from .adapters.base import BaseGameAdapter
 from .code_ranking import (
     filter_and_sort_codes,
     get_code_field,
@@ -94,6 +92,23 @@ _CHECK_ICON_SVG = (
     'stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )
+
+
+class _GameMetadata(Protocol):
+    """Only these two attributes are required from a game adapter or offline catalog."""
+
+    @property
+    def game_id(self) -> str: ...
+
+    @property
+    def display_name(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class _SnapshotGame:
+    game_id: str
+    display_name: str
+    supported_servers: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -227,18 +242,22 @@ def load_game_icon_data_uri(
 ) -> str:
     """Load a game icon as base64 data URI, falling back to a pastel SVG initial badge."""
     base_dir = assets_dir or ASSETS_DIR
-    clean_name = Path(icon_filename.strip()).name if icon_filename.strip() else f"{game_id}.png"
-    icon_path = base_dir / "icons" / clean_name
-    if icon_path.is_file():
+    filename = icon_filename.strip() or f"{game_id}.png"
+    # Unknown subscriptions and offline snapshots may supply their own game IDs.
+    # Reject paths on both Windows and POSIX, including links outside the icon folder.
+    if re.fullmatch(r"[\w.-]+\.(?:png|webp|jpe?g|svg)", filename, re.IGNORECASE):
+        icon_dir = base_dir / "icons"
         try:
-            return _encode_data_uri(icon_path.read_bytes(), _guess_image_mime(icon_path))
-        except OSError:
+            icon_path = (icon_dir / filename).resolve()
+            if icon_path.parent == icon_dir.resolve() and icon_path.is_file():
+                return _encode_data_uri(icon_path.read_bytes(), _guess_image_mime(icon_path))
+        except (OSError, RuntimeError):
             pass
     fallback_svg = _build_initial_badge_svg(game_id, display_name)
     return _encode_data_uri(fallback_svg.encode("utf-8"), "image/svg+xml")
 
 
-def _extract_display_aliases(adapter: type[BaseGameAdapter]) -> list[str]:
+def _extract_display_aliases(adapter: _GameMetadata) -> list[str]:
     aliases: list[str] = []
     seen = {adapter.display_name.strip().lower()}
     for raw in getattr(adapter, "aliases", ()):
@@ -256,6 +275,35 @@ def _get_field(obj: Any, name: str, default: Any = None) -> Any:
     if isinstance(obj, Mapping):
         return obj.get(name, default)
     return getattr(obj, name, default)
+
+
+def _game_metadata(
+    adapters: Sequence[_GameMetadata] | None, radar_data: Any | None = None
+) -> Sequence[_GameMetadata]:
+    """Use injected metadata, live adapter discovery, or the available offline snapshot."""
+    if adapters is not None:
+        return list(adapters)
+    try:
+        from .adapters import discover_adapters
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"httpx", "pydantic"}:
+            raise
+    else:
+        return discover_adapters()
+
+    games = _get_field(radar_data, "games", {})
+    if not isinstance(games, Mapping):
+        return []
+    catalog = []
+    for gid, game in games.items():
+        servers = dict.fromkeys(
+            str(_get_field(record, "server", "cn") or "cn")
+            for field in ("codes", "maintenance")
+            for record in _get_field(game, field, ()) or ()
+        )
+        name = str(_get_field(game, "name", "") or gid)
+        catalog.append(_SnapshotGame(str(gid), name, tuple(servers)))
+    return catalog
 
 
 def _parse_optional_dt(value: Any) -> datetime | None:
@@ -312,12 +360,10 @@ def _derive_game_status(
     raw_maint = _get_field(gdata, "maintenance", ()) or ()
 
     code_counts: dict[str, int] = {srv: 0 for srv in servers}
-    total_codes = 0
     for item in raw_codes:
         if not is_valid_active_code(item):
             continue
         srv = str(get_code_field(item, "server", "cn") or "cn")
-        total_codes += 1
         if srv in code_counts:
             code_counts[srv] += 1
 
@@ -369,7 +415,7 @@ def _derive_game_status(
 
     return _GameStatusSnapshot(
         overall=overall,
-        total_active_codes=total_codes,
+        total_active_codes=sum(code_counts.values()),
         servers=server_infos,
     )
 
@@ -443,7 +489,7 @@ def _render_status_badge(status: str) -> str:
 
 
 def _render_game_card_html(
-    adapter: type[BaseGameAdapter],
+    adapter: _GameMetadata,
     *,
     radar_data: Any | None = None,
     subscribed_servers: Sequence[str] | None = None,
@@ -1281,6 +1327,9 @@ def _build_shared_card_css() -> str:
   .maint-game-block.status-normal {
     border-left-color: var(--status-normal-dot);
   }
+  .maint-game-block.status-unknown {
+    border-left-color: var(--status-unknown-dot);
+  }
   .code-list,
   .maint-list {
     display: flex;
@@ -1414,6 +1463,9 @@ def _build_shared_card_css() -> str:
   .maint-item-row.status-upcoming {
     border-left: 3px solid var(--status-upcoming-dot);
   }
+  .maint-item-row.status-unknown {
+    border-left: 3px solid var(--status-unknown-dot);
+  }
   .maint-top-line {
     display: flex;
     align-items: center;
@@ -1463,6 +1515,10 @@ def _build_shared_card_css() -> str:
     background: var(--status-normal-bg);
     color: var(--status-normal-text);
   }
+  .maint-countdown.status-unknown {
+    background: var(--status-unknown-bg);
+    color: var(--status-unknown-text);
+  }
   .maint-title {
     font-size: 13.5px;
     font-weight: 700;
@@ -1507,7 +1563,7 @@ def _build_shared_card_css() -> str:
 
 
 def build_help_card_html(
-    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    adapters: Sequence[_GameMetadata] | None = None,
     version: str | None = None,
     *,
     radar_data: Any | None = None,
@@ -1520,7 +1576,7 @@ def build_help_card_html(
     assets_dir: Path | None = None,
 ) -> str:
     """Build a self-contained HTML help card with live game status, theme, and sub highlights."""
-    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_list = _game_metadata(adapters, radar_data)
     resolved_theme = resolve_card_theme(theme, now=now)
     version_badge = html.escape(_format_version_badge(version), quote=True)
     logo_uri = load_logo_data_uri(assets_dir=assets_dir)
@@ -1715,14 +1771,14 @@ def build_subs_card_html(
     checked_at: datetime | None = None,
     enable_push: bool = False,
     push_interval_minutes: int = 30,
-    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    adapters: Sequence[_GameMetadata] | None = None,
     version: str | None = None,
     theme: str | None = None,
     now: datetime | None = None,
     assets_dir: Path | None = None,
 ) -> str:
     """Build a dedicated HTML card displaying current session subscriptions and live status."""
-    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_list = _game_metadata(adapters, radar_data)
     adapter_map = {a.game_id: a for a in adapter_list}
     resolved_theme = resolve_card_theme(theme, now=now)
     version_badge = html.escape(_format_version_badge(version), quote=True)
@@ -1950,7 +2006,7 @@ def _resolve_codes_by_game(
     codes_by_game: Sequence[tuple[str, str, Sequence[Any]]] | None = None,
     game_id: str | None = None,
     server: str | None = None,
-    adapter_map: Mapping[str, type[BaseGameAdapter]],
+    adapter_map: Mapping[str, _GameMetadata],
 ) -> list[tuple[str, str, list[Any]]]:
     if codes_by_game is not None:
         out: list[tuple[str, str, list[Any]]] = []
@@ -1995,14 +2051,14 @@ def build_codes_card_html(
     subtitle_override: str | None = None,
     data_source: str = "",
     checked_at: datetime | None = None,
-    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    adapters: Sequence[_GameMetadata] | None = None,
     version: str | None = None,
     theme: str | None = None,
     now: datetime | None = None,
     assets_dir: Path | None = None,
 ) -> str:
     """Build a self-contained HTML overview card for valid active redeem codes."""
-    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_list = _game_metadata(adapters, radar_data)
     adapter_map = {a.game_id: a for a in adapter_list}
     resolved_theme = resolve_card_theme(theme, now=now)
     ref_now = now or now_cn()
@@ -2188,7 +2244,7 @@ def _resolve_maint_by_game(
     maint_by_game: Sequence[tuple[str, str, Sequence[Any]]] | None = None,
     game_id: str | None = None,
     server: str | None = None,
-    adapter_map: Mapping[str, type[BaseGameAdapter]],
+    adapter_map: Mapping[str, _GameMetadata],
 ) -> list[tuple[str, str, list[tuple[str, _MaintenanceBrief]]]]:
     out: list[tuple[str, str, list[tuple[str, _MaintenanceBrief]]]] = []
     if maint_by_game is not None:
@@ -2241,14 +2297,14 @@ def build_maintenance_card_html(
     subtitle_override: str | None = None,
     data_source: str = "",
     checked_at: datetime | None = None,
-    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    adapters: Sequence[_GameMetadata] | None = None,
     version: str | None = None,
     theme: str | None = None,
     now: datetime | None = None,
     assets_dir: Path | None = None,
 ) -> str:
     """Build a self-contained HTML card for game version maintenance status & countdowns."""
-    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_list = _game_metadata(adapters, radar_data)
     adapter_map = {a.game_id: a for a in adapter_list}
     resolved_theme = resolve_card_theme(theme, now=now)
     ref_now = now or now_cn()
@@ -2477,7 +2533,7 @@ def build_maintenance_card_html(
 
 
 def build_games_card_html(
-    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    adapters: Sequence[_GameMetadata] | None = None,
     version: str | None = None,
     *,
     radar_data: Any | None = None,
@@ -2489,7 +2545,7 @@ def build_games_card_html(
     assets_dir: Path | None = None,
 ) -> str:
     """Build a dedicated HTML card listing all supported games, aliases, servers & live status."""
-    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_list = _game_metadata(adapters, radar_data)
     resolved_theme = resolve_card_theme(theme, now=now)
     version_badge = html.escape(_format_version_badge(version), quote=True)
     logo_uri = load_logo_data_uri(assets_dir=assets_dir)
@@ -2680,11 +2736,11 @@ def build_games_card_html(
 
 
 def build_help_text(
-    adapters: Sequence[type[BaseGameAdapter]] | None = None,
+    adapters: Sequence[_GameMetadata] | None = None,
     version: str | None = None,
 ) -> str:
     """Build plain-text help message as CLI / fallback output."""
-    adapter_list = list(adapters) if adapters is not None else discover_adapters()
+    adapter_list = _game_metadata(adapters)
     ver_label = _format_version_badge(version)
     lines: list[str] = [
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",

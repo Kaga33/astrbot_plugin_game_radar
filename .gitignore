@@ -17,6 +17,7 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+/.oil-ui/
 *.log
 
 # Generated radar data snapshot (published on the `data` branch)

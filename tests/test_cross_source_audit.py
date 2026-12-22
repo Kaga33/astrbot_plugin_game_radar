@@ -9,6 +9,9 @@ import respx
 from src.adapters import nikke, nte
 from src.adapters._web_utils import parse_pockettactics_codes, parse_prydwen_codes
 from src.adapters.arknights import AK_GLOBAL_REPOST_RSS, ArknightsAdapter
+from src.adapters.genshin import GenshinAdapter
+from src.adapters.hoyoverse_base import HOYOLAB_NEWS_URL
+from src.code_ranking import is_valid_active_code
 from src.config import CN_TZ
 from src.extractors import is_maintenance_title
 from src.merger import merge, run_adapter
@@ -50,11 +53,71 @@ def test_prydwen_nested_cards_archive_and_malformed_payload():
     assert expired == {"ARCHIVED11", "OLD111"}
     for bad in (
         "<html>oops</html>",
+        page.replace('data-code="LIVE123"', ""),
         page.replace('data-state="active"', ""),
         page.replace('data-state="active"', 'data-state="active" data-expires-at="broken"'),
     ):
         with pytest.raises(ValueError):
             parse_prydwen_codes(bad)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_prydwen_archive_requires_the_same_region_and_respects_dated_reissues(reverse):
+    active = """
+    <article class="code-card" data-code="ACTIVE88" data-state="active"></article>
+    <article class="code-card" data-code="RETURN99" data-state="active"
+             data-expires-at="2026-12-28T23:00:00Z"></article>
+    """
+    other = """
+    <article class="code-card" data-code="ACTIVE88" data-server="cn" data-state="expired">
+    </article>
+    <article class="code-card" data-code="ACTIVE88" data-state="expired">Taiwan only</article>
+    <tr data-archive-code="ACTIVE88" data-region="jp"></tr>
+    <tr data-archive-code="ACTIVE88"><td>CN server only</td></tr>
+    <article class="code-card" data-code="RETURN99" data-state="active"></article>
+    <tr data-archive-code="RETURN99"></tr>
+    <article class="code-card" data-code="PASTONLY" data-state="expired"></article>
+    """
+    rows, expired = parse_prydwen_codes(
+        other + active if reverse else active + other, now=NOW
+    )
+    assert expired == {"PASTONLY"}
+    visible = {row[0]: row[4] for row in rows}
+    assert visible == {"ACTIVE88": None, "RETURN99": NOW.replace(day=29, hour=7)}
+
+
+@pytest.mark.parametrize("cls", [GenshinAdapter, nte.NTEAdapter])
+async def test_fresh_global_deadline_completes_an_old_official_post(cls):
+    old = NOW - timedelta(days=18)
+    title, body = "兑换码公告", "兑换码：REISSUE8"
+    page = (
+        '<article class="code-card" data-code="REISSUE8" data-state="active" '
+        'data-expires-at="2026-12-23T23:00:00Z"></article>'
+    )
+    with respx.mock(assert_all_called=False) as router:
+        async with httpx.AsyncClient() as client:
+            adapter = cls(client, None, NOW)
+            if cls is GenshinAdapter:
+                post = {
+                    "subject": title, "content": body,
+                    "created_at": int(old.timestamp()), "post_id": "88",
+                }
+                router.get(HOYOLAB_NEWS_URL).respond(json={"data": {"list": [{"post": post}]}})
+                listing = cls.prydwen_codes_url
+                official = "https://www.hoyolab.com/article/88"
+            else:
+                listing = nte.NTE_PRYDWEN_CODES_URL
+                official = nte.NTE_GLOBAL_BASE_URL + "/news/88"
+                adapter._cn_articles_cache = []
+                adapter._global_articles_cache = [nte._NTEArticle(title, official, body, "", old)]
+            router.get(listing).respond(text=page)
+            router.route().respond(403)
+            gid, res = await run_adapter(adapter)
+    data = merge(None, {gid: res}, ManualOverride(), [cls], NOW)
+    [result] = data.games[gid].codes
+    assert result.source_url == official
+    assert result.expire_at == NOW.replace(day=24, hour=7)
+    assert is_valid_active_code(result)
 
 
 async def test_nikke_exact_servers_and_gamekee_expiry_without_fabricating_missing_scopes():

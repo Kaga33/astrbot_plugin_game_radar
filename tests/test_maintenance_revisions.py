@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from src.adapters.nte import NTEAdapter, _apply_revision, _NTEArticle
 from src.config import CN_TZ
 from src.merger import ScrapeResult, merge
-from src.models import MaintenanceInfo, ManualOverride, RadarData
+from src.models import MaintenanceInfo, ManualMaintenance, ManualOverride, RadarData
 from src.render_card import build_maintenance_card_html
 from src.render_readme import render_dashboard
 from src.service import SubscriptionStore, format_maintenance_message
@@ -92,6 +92,20 @@ def test_unknown_delay_keeps_legacy_schema_without_announcing_a_false_end(tmp_pa
     assert not store.compute_push_payloads(data)
 
 
+def test_delayed_base_notice_can_fill_a_missing_reward_without_reverting_the_revision():
+    for confirmed in (False, True):
+        items = []
+        _apply_revision(_revision(confirmed), items, NOW, "cn")
+        updated = _merged([_maint()], _merged(items))
+        [result] = updated.games["nte"].maintenance
+        assert result.compensation == "环石*300，每延迟1小时将追加环石*100"
+        assert result.title == items[0].title
+        assert result.source_url == items[0].source_url
+        assert result.end_time == items[0].end_time
+        assert _merged([_maint()], updated) == updated
+        assert _merged([*items, _maint()]) == _merged([_maint(), *items])
+
+
 def test_unrelated_ambiguous_delay_does_not_replace_windows_and_latest_is_retained_per_server():
     windows = [_maint(), _maint(start=START + timedelta(hours=7))]
     before = list(windows)
@@ -104,3 +118,38 @@ def test_unrelated_ambiguous_delay_does_not_replace_windows_and_latest_is_retain
         ("cn", windows[1].start_time),
         ("global", items[2].start_time),
     ]
+
+
+def test_distinct_windows_in_one_version_and_confirmation_of_added_compensation():
+    first = _maint().model_copy(update={"version": "1.6"})
+    second = first.model_copy(update={
+        "start_time": START + timedelta(days=1), "end_time": START + timedelta(days=1, hours=2),
+        "title": "1.6 临时停服", "compensation": "",
+    })
+    update = first.model_copy(update={
+        "title": "开服时间更新", "end_time": START + timedelta(hours=8),
+        "compensation": "每延迟1小时将追加环石*100",
+    })
+    out = _merged([second, update], _merged([first]))
+    later, earlier = out.games["nte"].maintenance
+    assert later.compensation == ""
+    assert earlier.compensation == "环石*300，每延迟1小时将追加环石*100"
+    assert _merged([first, update, second], out) == out
+    assert _merged([update.model_copy(update={"compensation": "环石*300"})], out) == out
+
+
+def test_manual_delay_withdraws_original_end_and_never_uses_default():
+    manual = ManualOverride(maintenance=[ManualMaintenance(
+        title="开服延期公告", start_time=START, game_id="nte", end_time_estimated=True,
+    )])
+    for history in (None, _merged([_maint()])):
+        out = merge(history, {}, manual, [NTEAdapter], NOW)
+        (record,) = out.games["nte"].maintenance
+        assert record.unresolved_delay and record.end_time is None
+        assert merge(out, {}, manual, [NTEAdapter], NOW) == out
+
+
+def test_latest_japanese_window_survives_beside_newer_global():
+    jp = _maint("global", START - timedelta(days=46)).model_copy(update={"title": "[日服] 维护"})
+    out = _merged([jp, _maint("global")])
+    assert {m.region_key for m in out.games["nte"].maintenance} == {"global", "global:jp"}

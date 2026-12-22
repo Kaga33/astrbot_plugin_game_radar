@@ -21,15 +21,15 @@ def now_cn() -> datetime:
 
 
 def get_code_ttl_days() -> int:
-    return int(os.getenv("CODE_TTL_DAYS", "14"))
+    return int(os.getenv("CODE_TTL_DAYS", "").strip() or "14")
 
 
 def get_expired_retention_days() -> int:
-    return int(os.getenv("EXPIRED_RETENTION_DAYS", "30"))
+    return int(os.getenv("EXPIRED_RETENTION_DAYS", "").strip() or "30")
 
 
 def get_default_maintenance_hours() -> float:
-    return float(os.getenv("DEFAULT_MAINTENANCE_HOURS", "5"))
+    return float(os.getenv("DEFAULT_MAINTENANCE_HOURS", "").strip() or "5")
 
 
 def is_bilibili_enabled() -> bool:

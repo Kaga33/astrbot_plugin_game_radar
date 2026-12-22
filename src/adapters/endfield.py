@@ -14,22 +14,21 @@ from ..extractors import extract_codes, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, ServerRegion
+from ._maintenance import build_english_maintenance
 from ._taptap import official_posts
 from ._web_utils import (
-    extract_en_compensation,
     extract_nextjs_article_html,
     extract_nextjs_flight_chunks,
+    fetch_pockettactics_codes,
     fetch_prydwen_codes,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
     is_valid_promo_code,
-    parse_english_maintenance_range,
-    parse_pockettactics_codes,
     request_text,
     strip_style_script_html,
 )
-from .base import BaseGameAdapter, compute_maintenance_status
+from .base import BaseGameAdapter
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
@@ -120,6 +119,7 @@ class EndfieldAdapter(BaseGameAdapter):
         self._published_at: dict[str, datetime] = {}
         self._blocked: set[str] = set()
         self._tap_cache: list[_Article] | None = None
+        self._tap_partial = False
 
     async def _site_page(self, server: ServerRegion, url: str) -> str:
         if server in self._blocked:
@@ -195,6 +195,8 @@ class EndfieldAdapter(BaseGameAdapter):
 
     async def _get_tap_articles(self) -> list[_Article]:
         if self._tap_cache is not None:
+            if self._tap_partial:
+                self.note_issue("cn/TapTap")
             return self._tap_cache
         if "TapTap" in self._blocked:
             self.note_issue("cn/TapTap")
@@ -216,9 +218,10 @@ class EndfieldAdapter(BaseGameAdapter):
                 if is_http_status(exc, 403):
                     self._blocked.add("TapTap")
                 logger.info("终末地 TapTap 备源跳过：%s", format_http_error(exc))
-                if not articles:
+                if page == 1 and not articles:
                     raise
-                return articles
+                self._tap_partial = True
+                break
             if any(_is_cn_maintenance(title) for title, _, _ in articles):
                 break
         self._tap_cache = articles
@@ -265,6 +268,7 @@ class EndfieldAdapter(BaseGameAdapter):
                 source_url=url,
                 server=server,
                 channel=channel,
+                published_at=self._published_at.get(url),
                 structured_codes=candidates,
             )
             # Re-reading an old pinned announcement is not fresh evidence of validity.
@@ -281,7 +285,9 @@ class EndfieldAdapter(BaseGameAdapter):
         return await self._official_codes(articles, "global")
 
     async def _fetch_prydwen_codes(self) -> tuple[list[RedeemCode], set[str]]:
-        parsed, expired_codes = await fetch_prydwen_codes(self.client, EF_PRYDWEN_CODES_URL)
+        parsed, expired_codes = await fetch_prydwen_codes(
+            self.client, EF_PRYDWEN_CODES_URL, now=self.now
+        )
         results: list[RedeemCode] = []
         for code, reward, channel, tags, expire_at, card_text in parsed:
             results.extend(
@@ -298,22 +304,9 @@ class EndfieldAdapter(BaseGameAdapter):
         return results, expired_codes
 
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
-        page_html = await request_text(self.client, "GET", EF_POCKETTACTICS_CODES_URL)
-        results: list[RedeemCode] = []
-        rows = parse_pockettactics_codes(page_html, now=self.now)
-        for code, reward, channel, tags, li_text in rows:
-            results.extend(
-                await self.build_codes_from_text(
-                    title="PocketTactics Arknights: Endfield Codes",
-                    text=li_text,
-                    source_url=EF_POCKETTACTICS_CODES_URL,
-                    server="global",
-                    channel=channel,
-                    tags=tags,
-                    structured_codes=[(code, reward, None)],
-                )
-            )
-        return results
+        return await fetch_pockettactics_codes(
+            self, EF_POCKETTACTICS_CODES_URL, "Arknights: Endfield"
+        )
 
     async def _fetch_cn_maintenance(self) -> list[MaintenanceInfo]:
         articles = await self._get_cn_articles(maintenance=True)
@@ -341,33 +334,12 @@ class EndfieldAdapter(BaseGameAdapter):
         articles = await self._fetch_site_articles("global", is_en_maintenance_title)
         results: list[MaintenanceInfo] = []
         for title, url, text in sorted(articles, key=lambda row: "pre-download" in row[0].lower()):
-            if re.search(
-                r"without (?:server )?maintenance|no (?:server )?downtime", text[:350], re.I
-            ):
-                continue
-            start, end = parse_english_maintenance_range(
-                text, self.now, default_tz=CN_TZ, require_context=True
+            info = build_english_maintenance(
+                game_id=self.game_id, now=self.now, title=title, text=text, source_url=url,
+                default_tz=CN_TZ, default_hours=6,
             )
-            if start is None:
-                continue
-            end_estimated = end is None
-            if end is None:
-                end = start + timedelta(hours=6)
-            results.append(
-                MaintenanceInfo(
-                    game_id=self.game_id,
-                    server="global",
-                    version=None,
-                    title=title,
-                    start_time=start,
-                    end_time=end,
-                    end_time_estimated=end_estimated,
-                    compensation=extract_en_compensation(text),
-                    status=compute_maintenance_status(self.now, start, end),
-                    source_url=url,
-                    updated_at=self.now,
-                )
-            )
+            if info:
+                results.append(info)
         return results
 
     async def fetch_codes(self) -> list[RedeemCode]:
@@ -393,6 +365,9 @@ class EndfieldAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
+                region = "cn" if fetcher == self._fetch_cn_codes else "global"
+                if not any(issue.startswith(f"{region}/") for issue in self.source_issues):
+                    self.note_issue(f"{region}/兑换码解析")
                 logger.debug(
                     "Endfield code source %s failed: %s",
                     fetcher.__name__,
@@ -409,7 +384,7 @@ class EndfieldAdapter(BaseGameAdapter):
             _append_unique(prydwen_codes, exclude_expired=True)
             succeeded += 1
             prydwen_succeeded = True
-            self.mark_authoritative_code_scope(EF_PRYDWEN_CODES_URL, "global")
+            self.mark_authoritative_code_scope(EF_PRYDWEN_CODES_URL, "global", codes=prydwen_codes)
         except Exception as exc:
             last_exc = exc
             self.note_issue("global/Prydwen")
@@ -430,9 +405,12 @@ class EndfieldAdapter(BaseGameAdapter):
         # Fallback aggregator: PocketTactics (only when Prydwen fails or yields 0 active codes)
         if not prydwen_succeeded or not prydwen_codes:
             try:
-                _append_unique(await self._fetch_pockettactics_codes(), exclude_expired=True)
+                pt_codes = await self._fetch_pockettactics_codes()
+                _append_unique(pt_codes, exclude_expired=True)
                 succeeded += 1
-                self.mark_authoritative_code_scope(EF_POCKETTACTICS_CODES_URL, "global")
+                self.mark_authoritative_code_scope(
+                    EF_POCKETTACTICS_CODES_URL, "global", codes=pt_codes
+                )
             except Exception as exc:
                 last_exc = exc
                 self.note_issue("global/PocketTactics")
@@ -451,7 +429,9 @@ class EndfieldAdapter(BaseGameAdapter):
                     )
 
         if succeeded == 0 and last_exc is not None:
-            raise RuntimeError(f"All Endfield code sources failed: {last_exc}") from last_exc
+            raise RuntimeError(
+                f"All Endfield code sources failed: {format_http_error(last_exc)}"
+            ) from last_exc
         return all_codes
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
@@ -470,6 +450,9 @@ class EndfieldAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
+                region = "cn" if fetcher == self._fetch_cn_maintenance else "global"
+                if not any(issue.startswith(f"{region}/") for issue in self.source_issues):
+                    self.note_issue(f"{region}/维护解析")
                 logger.debug(
                     "Endfield maintenance source %s failed: %s",
                     fetcher.__name__,
@@ -477,5 +460,7 @@ class EndfieldAdapter(BaseGameAdapter):
                 )
 
         if succeeded == 0 and last_exc is not None:
-            raise RuntimeError(f"All Endfield maintenance sources failed: {last_exc}") from last_exc
+            raise RuntimeError(
+                f"All Endfield maintenance sources failed: {format_http_error(last_exc)}"
+            ) from last_exc
         return all_maint

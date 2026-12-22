@@ -5,10 +5,13 @@ import base64
 import importlib.util
 import re
 import struct
+import subprocess
 import sys
 import types
 from datetime import datetime, timedelta
 from pathlib import Path
+from textwrap import dedent
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -89,8 +92,10 @@ def test_visual_assets_exist_and_within_budget() -> None:
     assert "<svg" in svg_text
     assert 'viewBox="0 0 128 128"' in svg_text
 
-    assert logo_png.is_file()
-    assert _read_png_dimensions(logo_png) == (256, 256)
+    for path in (logo_png, ROOT_DIR / "logo.png"):
+        assert path.is_file()
+        assert _read_png_dimensions(path) == (256, 256)
+        assert path.read_bytes()[25] == 6  # PNG IHDR color type 6 supports RGBA.
 
     total_bytes = 0
     for gid in EXPECTED_GAME_IDS:
@@ -299,6 +304,51 @@ def test_build_subs_card_html_active_and_empty() -> None:
     assert "定时推送未开启" in empty_html
 
 
+def test_subscriptions_only_count_visible_codes_on_subscribed_servers() -> None:
+    game = _DummyAdapterA.game_id
+    codes = [
+        {"server": "global", "code": "GLOBAL1", "status": "active"},
+        {"server": "cn", "code": "EXPIRED1", "status": "expired"},
+        {"server": "cn", "code": "HISTORY1", "status": "active", "tags": ["往期"]},
+    ]
+    data = {"games": {game: {"codes": codes}}}
+    cn = build_subs_card_html({game: ["cn"]}, radar_data=data, adapters=[_DummyAdapterA])
+    assert cn.count("暂无有效码") == 2  # Game header and the only subscribed server row.
+    assert "1 个有效码" not in cn
+    both = build_subs_card_html(
+        {game: ["cn", "global"]}, radar_data=data, adapters=[_DummyAdapterA]
+    )
+    assert both.count("1 个有效码") == 2
+    assert both.count("暂无有效码") == 1
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_maintenance_unconfirmed_delay_has_neutral_status(theme: str) -> None:
+    delayed = {
+        "server": "cn",
+        "title": "延迟开服公告",
+        "status": "completed",
+        "start_time": "2026-12-17T06:00:00+08:00",
+        "end_time": None,
+        "end_time_estimated": True,
+    }
+    doc = build_maintenance_card_html(
+        maint_by_game=[("nte", "异环", [delayed])],
+        theme=theme,
+        now=datetime(2026, 12, 19, 8, tzinfo=CN_TZ),
+    )
+    assert "延期，开服时间未确认" in doc
+    assert "维护已完成" not in doc
+    for cls in ("maint-game-block", "maint-item-row", "maint-countdown"):
+        assert f'class="{cls} status-unknown"' in doc
+        style = doc.split(f".{cls}.status-unknown {{", 1)[1].split("}", 1)[0]
+        if cls == "maint-countdown":
+            assert "var(--status-unknown-bg)" in style
+            assert "var(--status-unknown-text)" in style
+        else:
+            assert "var(--status-unknown-dot)" in style
+
+
 def test_load_game_icon_fallback_badge(tmp_path: Path) -> None:
     # Existing icon loads as PNG data URI
     existing_uri = load_game_icon_data_uri("wuthering_waves", "鸣潮")
@@ -315,6 +365,38 @@ def test_load_game_icon_fallback_badge(tmp_path: Path) -> None:
     decoded_svg = base64.b64decode(payload).decode("utf-8")
     assert "<svg" in decoded_svg
     assert ">星</text>" in decoded_svg
+
+
+def test_game_icon_rejects_outside_paths_and_non_images(tmp_path: Path) -> None:
+    icons = tmp_path / "icons"
+    icons.mkdir()
+    outside = tmp_path / "other.png"
+    outside.write_bytes(b"outside")
+    (icons / "other.png").write_bytes(b"inside")
+    (icons / "data.txt").write_text("private", encoding="utf-8")
+    for gid, filename in [
+        ("../other", ""),
+        (r"..\other", ""),
+        (str(outside.with_suffix("")), ""),
+        ("other", "../other.png"),
+        ("other", str(outside)),
+        ("other", "data.txt"),
+    ]:
+        uri = load_game_icon_data_uri(gid, "演示", filename, tmp_path)
+        assert uri.startswith("data:image/svg+xml;base64,")
+
+
+def test_game_icon_rejects_links_outside_icon_directory(tmp_path: Path) -> None:
+    icons = tmp_path / "icons"
+    icons.mkdir()
+    outside = tmp_path / "other.png"
+    outside.write_bytes(b"outside")
+    try:
+        (icons / "link.png").symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"Cannot create symlinks in this environment: {exc}")
+    uri = load_game_icon_data_uri("link", "演示", assets_dir=tmp_path)
+    assert uri.startswith("data:image/svg+xml;base64,")
 
 
 def test_build_help_text_contains_commands_and_games() -> None:
@@ -337,7 +419,8 @@ def test_build_help_text_contains_commands_and_games() -> None:
         assert expected in text
 
 
-def test_cli_export_help_and_subs_html(tmp_path: Path) -> None:
+def test_cli_export_help_and_subs_html(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "missing.json")
     help_file = tmp_path / "help_preview.html"
     rc = cli_main(["--export-help-html", str(help_file), "--card-theme", "light"])
     assert rc == 0
@@ -346,6 +429,8 @@ def test_cli_export_help_and_subs_html(tmp_path: Path) -> None:
     assert "<!DOCTYPE html>" in content
     assert 'class="theme-light"' in content
     assert "游戏前瞻雷达 · Game Pulse Radar" in content
+    assert "实时状态暂未同步" in content
+    assert f"{len(EXPECTED_GAME_IDS)} 款游戏支持" in content
 
     subs_file = tmp_path / "subs_preview.html"
     rc_subs = cli_main(["--export-subs-html", str(subs_file), "--card-theme", "dark"])
@@ -375,7 +460,41 @@ def test_render_card_pure_stdlib_no_astrbot_or_logging() -> None:
         assert "pydantic" not in imported
 
 
-def test_build_codes_maint_and_games_cards_html_and_filtering(tmp_path: Path) -> None:
+def test_all_card_templates_work_without_site_packages() -> None:
+    # A fresh interpreter also catches transitive imports hidden by the pytest process.
+    script = dedent("""
+        import sys
+        from types import SimpleNamespace
+        sys.path.insert(0, sys.argv[1])
+        from src import render_card as card
+
+        assert 'src.adapters' not in sys.modules
+        game = SimpleNamespace(game_id='sample', display_name='Injected')
+        assert 'Injected' in card.build_help_text(adapters=[game])
+        assert 'Injected' in card.build_games_card_html(adapters=[game])
+        data = {'games': {'sample': {
+            'name': 'Snapshot',
+            'codes': [{'code': 'DEMO1234', 'server': 'global', 'status': 'active'}],
+            'maintenance': [{'title': 'Update', 'server': 'cn', 'status': 'ongoing'}],
+        }}}
+        for builder in (
+            card.build_help_card_html, card.build_games_card_html, card.build_codes_card_html,
+            card.build_maintenance_card_html,
+        ):
+            assert 'Snapshot' in builder(radar_data=data)
+        subs = card.build_subs_card_html({'sample': ['cn']}, radar_data=data)
+        assert 'Snapshot' in subs and '1 个有效码' not in subs
+        assert not {'src.models', 'src.llm_parser', 'httpx', 'pydantic'} & sys.modules.keys()
+    """)
+    subprocess.run(
+        [sys.executable, "-I", "-B", "-S", "-X", "utf8", "-c", script, str(ROOT_DIR)],
+        check=True,
+    )
+
+
+def test_build_codes_maint_and_games_cards_html_and_filtering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     now = now_cn()
     data = RadarData(
         generated_at=now,
@@ -473,6 +592,9 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(tmp_path: Path) ->
     assert "游戏前瞻雷达" in help_html
 
     # 4. CLI export commands for codes / maint / games
+    history = tmp_path / "sample.json"
+    history.write_text(data.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr("src.main.LATEST_PATH", history)
     codes_out = tmp_path / "codes.html"
     maint_out = tmp_path / "maint.html"
     games_out = tmp_path / "games.html"
@@ -480,6 +602,9 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(tmp_path: Path) ->
     assert cli_main(["--export-maint-html", str(maint_out), "--card-theme", "light"]) == 0
     assert cli_main(["--export-games-html", str(games_out)]) == 0
     assert codes_out.is_file() and maint_out.is_file() and games_out.is_file()
+    assert "ZZZTOP" in codes_out.read_text(encoding="utf-8")
+    assert "3.5版本停服维护" in maint_out.read_text(encoding="utf-8")
+    assert "绝区零" in games_out.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio
@@ -540,6 +665,58 @@ async def test_card_renderer_adapter_backend_and_fallback(tmp_path: Path) -> Non
     )
     assert res_text.mode == "text"
     assert res_text.text == "plain text output"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "image_type"),
+    [
+        ("preview.html", "preview.jpg", "jpeg"),
+        ("preview.HTM", "preview.jpg", "jpeg"),
+        ("preview.PNG", "preview.PNG", "png"),
+        ("preview.jpeg", "preview.jpeg", "jpeg"),
+    ],
+)
+def test_cli_image_export_uses_correct_extension_and_playwright_options(
+    name: str, expected: str, image_type: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "missing.json")
+    monkeypatch.setattr("src.card_renderer.detect_local_image_backend", lambda: "playwright")
+    page = AsyncMock()
+    browser = AsyncMock()
+    browser.new_page.return_value = page
+    driver = MagicMock()
+    driver.__aenter__.return_value.chromium.launch = AsyncMock(return_value=browser)
+    api = types.ModuleType("playwright.async_api")
+    api.async_playwright = lambda: driver
+    monkeypatch.setitem(sys.modules, "playwright.async_api", api)
+
+    requested = tmp_path / name
+    if name != expected:
+        requested.write_text("existing HTML", encoding="utf-8")
+    assert cli_main(["--export-help-html", str(requested), "--render-image"]) == 0
+    if name != expected:
+        assert requested.read_text(encoding="utf-8") == "existing HTML"
+    browser.new_page.assert_awaited_once_with(
+        viewport={"width": 860, "height": 1}, device_scale_factor=2
+    )
+    page.set_content.assert_awaited_once()
+    assert "<!DOCTYPE html>" in page.set_content.await_args.args[0]
+    page.screenshot.assert_awaited_once_with(
+        path=str(tmp_path / expected),
+        type=image_type,
+        full_page=True,
+        **({"quality": 92} if image_type == "jpeg" else {}),
+    )
+    browser.close.assert_awaited_once()
+
+
+def test_cli_missing_renderer_exports_html(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "missing.json")
+    monkeypatch.setattr("src.card_renderer.detect_local_image_backend", lambda: None)
+    requested = tmp_path / "preview.html"
+    assert cli_main(["--export-help-html", str(requested), "--render-image"]) == 0
+    assert "<!DOCTYPE html>" in requested.read_text(encoding="utf-8")
+    assert not requested.with_suffix(".jpg").exists()
 
 
 def _install_local_astrbot_stubs(

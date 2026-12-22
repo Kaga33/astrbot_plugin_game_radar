@@ -349,7 +349,9 @@ async def test_pgr_find_event_list_primary_and_pockettactics_global_codes() -> N
     assert ("C2B83FM30G", "global") not in by_key
 
 
-async def test_ww_ali213_generic_guide_and_inline_mixed_isolation() -> None:
+async def test_ww_ali213_generic_guide_and_inline_mixed_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from src.adapters import _web_utils as web_utils_mod
     from src.adapters.wuthering_waves import (
         WW_ALI213_SEARCH_URL,
@@ -360,7 +362,7 @@ async def test_ww_ali213_generic_guide_and_inline_mixed_isolation() -> None:
     ww_menu_url = WutheringWavesAdapter.article_menu_url
 
     now = datetime(2026, 12, 15, 12, 0, tzinfo=CN_TZ)
-    web_utils_mod._ALI213_NEXT_ALLOWED_MONO = 0.0
+    monkeypatch.setattr(web_utils_mod, "_ALI213_NEXT_ALLOWED_MONO", 0.0)
 
     # Case 1: Generic non-livestream guide with untagged WUTHERINGGIFT -> CN must be EMPTY!
     search_generic = (
@@ -399,7 +401,7 @@ async def test_ww_ali213_generic_guide_and_inline_mixed_isolation() -> None:
     assert cn_generic == []
 
     # Case 2: Livestream guide with 、/。 mixed inline codes -> only universal kept, global excluded
-    web_utils_mod._ALI213_NEXT_ALLOWED_MONO = 0.0
+    monkeypatch.setattr(web_utils_mod, "_ALI213_NEXT_ALLOWED_MONO", 0.0)
     search_live = (
         '<ul class="glList"><li>'
         '<a href="https://m.ali213.net/news/gl2612/1839002.html" class="glTitle">'
@@ -438,7 +440,7 @@ async def test_ww_ali213_generic_guide_and_inline_mixed_isolation() -> None:
     assert "GLOBALONLY99" not in cn_live_codes
 
     # Case 3: Partially tagged inline list WITHOUT any "国际服" keyword anywhere
-    web_utils_mod._ALI213_NEXT_ALLOWED_MONO = 0.0
+    monkeypatch.setattr(web_utils_mod, "_ALI213_NEXT_ALLOWED_MONO", 0.0)
     search_partial = (
         '<ul class="glList"><li>'
         '<a href="https://m.ali213.net/news/gl2612/1839003.html" class="glTitle">'

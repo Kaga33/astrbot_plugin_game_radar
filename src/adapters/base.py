@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
@@ -7,6 +8,7 @@ from typing import ClassVar, Literal
 
 import httpx
 
+from ..code_ranking import is_valid_active_code
 from ..config import get_code_ttl_days, get_default_maintenance_hours
 from ..extractors import (
     extract_code_expire_at,
@@ -54,6 +56,7 @@ class BaseGameAdapter(ABC):
         self.now = now
         self._llm_cache: dict[str, LLMAnnouncement | None] = {}
         self._succeeded_authoritative_code_scopes: set[tuple[str, ServerRegion]] = set()
+        self.listed_codes: set[tuple[str, ServerRegion, str]] = set()
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
         self.source_issues: set[str] = set()
@@ -65,6 +68,7 @@ class BaseGameAdapter(ABC):
     def reset_authoritative_code_scopes(self) -> None:
         """Clear runtime tracking of authoritative (source_prefix, server) scopes."""
         self._succeeded_authoritative_code_scopes.clear()
+        self.listed_codes.clear()
         self.expired_code_keys.clear()
         self.hold_undated_keys.clear()
 
@@ -72,14 +76,36 @@ class BaseGameAdapter(ABC):
         """Keep explicit archive evidence separate from absence in a listing."""
         self.expired_code_keys.update((code.strip().upper(), server) for code in codes)
 
+    def fill_code_deadline(self, original: RedeemCode, evidence: RedeemCode) -> RedeemCode:
+        """Keep the original post and fill a missing deadline for the same regional code."""
+        if (
+            original.expire_at is not None or evidence.expire_at is None
+            or (original.game_id, original.server, original.code)
+            != (evidence.game_id, evidence.server, evidence.code)
+        ):
+            return original
+        tags = original.tags
+        if evidence.expire_at > self.now and is_valid_active_code(evidence):
+            tags = [tag for tag in tags if "往期" not in tag]
+        return original.model_copy(update={
+            "expire_at": evidence.expire_at, "status": evidence.status, "tags": tags,
+        })
+
     def mark_authoritative_code_scope(
-        self, source_prefix: str, *servers: ServerRegion
+        self, source_prefix: str, *servers: ServerRegion, codes: Iterable[RedeemCode] = ()
     ) -> None:
         """Record that an authoritative code source succeeded for the given server(s)."""
         if not source_prefix:
             return
         for srv in servers:
             self._succeeded_authoritative_code_scopes.add((source_prefix, srv))
+        # Retain positive evidence before deduplication selects one display URL.
+        for item in codes:
+            if (
+                item.server in servers and item.source_url.startswith(source_prefix)
+                and is_valid_active_code(item)
+            ):
+                self.listed_codes.add((item.code, item.server, item.source_url))
 
     def get_succeeded_authoritative_code_scopes(
         self,
@@ -113,6 +139,13 @@ class BaseGameAdapter(ABC):
         version_hint: str | None = None,
     ) -> MaintenanceInfo | None:
         """Extract MaintenanceInfo using regex first, supplemented by optional LLM."""
+        no_outage = r"(?:不|无须|无需|無須|無需|不需要)\s*停(?:服|机|機)|(?:热|熱)更新"
+        if not text.strip() or re.search(no_outage, title):
+            return None
+        if re.search(no_outage, text[:600]) and not re.search(
+            r"停[服机機](?:维护|更新|維護)|闪断更新", re.sub(no_outage, "", text[:600])
+        ):
+            return None
         start, end = extract_time_range(text, self.now)
         duration = extract_duration_hours(text)
         version = version_hint or extract_version(title) or extract_version(text)
@@ -140,14 +173,15 @@ class BaseGameAdapter(ABC):
         end_estimated = False
         if end is None:
             if duration is not None:
+                if not 0 < duration <= 24:
+                    return None
                 end = start + timedelta(hours=duration)
             else:
                 end = start + timedelta(hours=get_default_maintenance_hours())
                 end_estimated = True
 
-        if end <= start:
-            end = start + timedelta(hours=get_default_maintenance_hours())
-            end_estimated = True
+        if not timedelta(0) < end - start <= timedelta(days=1):
+            return None
 
         status = compute_maintenance_status(self.now, start, end)
         return MaintenanceInfo(
@@ -190,6 +224,7 @@ class BaseGameAdapter(ABC):
 
         llm_res: LLMAnnouncement | None = None
         llm_checked = False
+        date_ref = published_at or self.now
 
         results: list[RedeemCode] = []
         for raw_code, reward, api_expiry in items:
@@ -202,7 +237,7 @@ class BaseGameAdapter(ABC):
             if expire_at is None and text:
                 expire_at = extract_code_expire_at(
                     text,
-                    self.now,
+                    date_ref,
                     code=code,
                     require_code_context=False,
                 )
@@ -210,10 +245,10 @@ class BaseGameAdapter(ABC):
             if expire_at is None and extra_expiry_texts:
                 # 3a: prefer related posts that explicitly mention this code
                 for extra in extra_expiry_texts:
-                    if code in extra.upper():
+                    if re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", extra.upper()):
                         expire_at = extract_code_expire_at(
                             extra,
-                            self.now,
+                            date_ref,
                             code=code,
                             require_code_context=False,
                         )
@@ -226,7 +261,7 @@ class BaseGameAdapter(ABC):
                     for extra in extra_expiry_texts:
                         cand = extract_code_expire_at(
                             extra,
-                            self.now,
+                            date_ref,
                             code=None,
                             require_code_context=True,
                         )

@@ -67,6 +67,9 @@ _GITHUB_RAW_RE = re.compile(
 
 def derive_jsdelivr_mirror(url: str) -> str | None:
     """Derive a jsDelivr CDN mirror URL from a raw.githubusercontent.com URL."""
+    # A configured query can contain credentials intended only for the original host.
+    if "?" in url or "#" in url:
+        return None
     match = _GITHUB_RAW_RE.match(url.strip())
     if not match:
         return None
@@ -81,7 +84,10 @@ def derive_v2_data_url(url: str) -> str | None:
     cleaned = url.strip()
     if not cleaned:
         return None
-    parts = urlsplit(cleaned)
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return None
     if not parts.path.endswith("/latest.json"):
         return None
     v2_path = f"{parts.path[:-len('/latest.json')]}/latest_v2.json"
@@ -106,7 +112,10 @@ def _expand_remote_fetch_urls(urls: Sequence[str]) -> list[str]:
 
 def _is_project_snapshot(url: str) -> bool:
     """Only our own data branch, with either snapshot filename and optional raw ref."""
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
     clean = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
     return clean in _expand_remote_fetch_urls((
         DEFAULT_DATA_URL,
@@ -181,8 +190,6 @@ GAME_ALIASES: dict[str, str] = {
     "neverness_to_everness": "nte",
 }
 
-_ALL_TOKENS = {"", "all", "全部", "全服", "所有", "双服", "全区服"}
-
 SERVER_ALIASES: dict[str, ServerRegion | None] = {
     "": None,
     "all": None,
@@ -212,6 +219,8 @@ SERVER_ALIASES: dict[str, ServerRegion | None] = {
     "美服": "global",
     "亚服": "global",
 }
+
+ALL_TARGET_TOKENS = frozenset(key for key, value in SERVER_ALIASES.items() if value is None)
 
 _SERVER_SUFFIXES: tuple[str, ...] = tuple(
     sorted((k for k in SERVER_ALIASES if k), key=len, reverse=True)
@@ -269,7 +278,7 @@ def resolve_game_id(
     """Resolve user-provided game name or alias to canonical game_id, or None for all."""
     raw = (query or "").strip()
     lowered = raw.lower()
-    if lowered in _ALL_TOKENS:
+    if lowered in ALL_TARGET_TOKENS:
         return None
 
     adapter_list = list(adapters) if adapters is not None else discover_adapters()
@@ -311,18 +320,16 @@ def _parse_single_token(
             if prefix in alias_map:
                 return alias_map[prefix], SERVER_ALIASES[suffix], True
 
-    for sep in (":", "：", "/"):
-        if sep in raw:
-            left, right = raw.rsplit(sep, 1)
-            left_s = left.strip()
-            right_s = right.strip()
-            if not left_s:
-                raise ValueError(f"无法解析的订阅/查询条目：{raw}")
-            gid = resolve_game_id(left_s, adapters=adapter_list)
-            if gid is None:
-                raise ValueError(f"无法解析的游戏名称：{left_s}")
-            srv = resolve_server(right_s)
-            return gid, srv, True
+    # Only the last separator can delimit the region in e.g. 崩坏：星穹铁道/global.
+    last_sep = max(raw.rfind(sep) for sep in (":", "：", "/"))
+    if last_sep >= 0:
+        left, right = raw.rsplit(raw[last_sep], 1)
+        if not left.strip() or not right.strip():
+            raise ValueError(f"无法解析的订阅/查询条目：{raw}")
+        gid = resolve_game_id(left, adapters=adapter_list)
+        if gid is None:
+            raise ValueError(f"无法解析的游戏名称：{left}")
+        return gid, resolve_server(right), True
 
     supported = "、".join(f"{a.display_name}({a.game_id})" for a in adapter_list)
     raise ValueError(f"未识别的游戏或区服：{raw}。当前支持：{supported}")
@@ -340,10 +347,14 @@ def parse_game_and_server(
 
     if raw_server:
         srv = resolve_server(raw_server)
-        gid = resolve_game_id(raw_query, adapters=adapter_list) if raw_query else None
+        if raw_query.lower() in ALL_TARGET_TOKENS:
+            return None, srv
+        gid, embedded, explicit = _parse_single_token(raw_query, adapter_list)
+        if explicit and embedded != srv:
+            raise ValueError(f"区服参数冲突：{raw_query} 与 {raw_server}。")
         return gid, srv
 
-    if not raw_query or raw_query.lower() in _ALL_TOKENS:
+    if raw_query.lower() in ALL_TARGET_TOKENS:
         return None, None
 
     tokens = [tok for tok in re.split(r"[\s,，、]+", raw_query) if tok]
@@ -354,9 +365,9 @@ def parse_game_and_server(
     if len(tokens) == 2:
         g0, s0, exp0 = _parse_single_token(tokens[0], adapter_list)
         g1, s1, exp1 = _parse_single_token(tokens[1], adapter_list)
-        if g0 is not None and g1 is None and not exp0:
+        if g0 is not None and g1 is None and (not exp0 or s0 == s1):
             return g0, s1
-        if g1 is not None and g0 is None and not exp1:
+        if g1 is not None and g0 is None and (not exp1 or s1 == s0):
             return g1, s0
         raise ValueError(
             f"无法同时解析两个游戏或冲突参数：{raw_query}。"
@@ -376,7 +387,7 @@ def parse_subscription_targets(
     adapter_list = list(adapters) if adapters is not None else discover_adapters()
     cleaned = (raw or "").strip()
 
-    if not cleaned or cleaned.lower() in _ALL_TOKENS:
+    if cleaned.lower() in ALL_TARGET_TOKENS:
         defaults: dict[str, list[ServerRegion]] = {}
         for item in default_games:
             gid = resolve_game_id(item, adapters=adapter_list)
@@ -457,7 +468,6 @@ class RadarService:
         self._memory_fetched_at: datetime | None = None
         self._remote_failed_at: datetime | None = None
         self._fallback_served_at: datetime | None = None
-        self._fallback_source: str | None = None
         self._use_shipped_rules = self.fetch_mode == "direct" or all(
             _is_project_snapshot(url) for url in self.data_urls
         )
@@ -528,12 +538,11 @@ class RadarService:
             logger.warning("写入缓存 %s 失败：%s", self.cache_path, exc)
 
     async def _fetch_remote(self, now: datetime) -> RadarData:
-        last_exc: Exception | None = None
         errors: list[str] = []
         remote_data: RadarData | None = None
         candidate_urls = _expand_remote_fetch_urls(self.data_urls)
         async with build_client() as client:
-            for url in candidate_urls:
+            for index, url in enumerate(candidate_urls, start=1):
                 try:
                     raw = await request_json(
                         client,
@@ -545,14 +554,17 @@ class RadarService:
                     remote_data = RadarData.model_validate(raw)
                     break
                 except Exception as exc:
-                    last_exc = exc
-                    err_summary = format_http_error(exc)
-                    errors.append(f"{url}: {err_summary}")
-                    logger.debug("远程地址 %s 拉取失败：%s", url, err_summary)
+                    # URLs and validation errors can contain private config or response bodies.
+                    reason = (
+                        f"HTTP {exc.response.status_code}"
+                        if isinstance(exc, httpx.HTTPStatusError)
+                        else type(exc).__name__
+                    )
+                    logger.debug("远程快照候选 %d 读取失败：%s", index, reason)
+                    errors.append(f"候选 {index} ({reason})")
 
         if remote_data is None:
-            assert last_exc is not None
-            raise RuntimeError(" | ".join(errors)) from last_exc
+            raise RuntimeError("远程快照不可用：" + "、".join(errors))
 
         self._remote_failed_at = None
         self._use_shipped_rules = _is_project_snapshot(url)
@@ -641,28 +653,25 @@ class RadarService:
                 try:
                     data = await self._fetch_remote(now)
                     self._fallback_served_at = None
-                    self._fallback_source = None
                     self._save_cache(data, now)
                     return data, "remote"
                 except Exception as exc:
                     last_exc = exc
                     self._remote_failed_at = now
-                    logger.warning("远程拉取 latest.json 失败：%s", exc)
+                    logger.warning("远程拉取最新快照失败：%s", format_http_error(exc))
 
             if self.fetch_mode in {"direct", "auto"}:
                 try:
                     data = await self._fetch_direct(existing, now)
                     self._fallback_served_at = None
-                    self._fallback_source = None
                     self._save_cache(data, now)
                     return data, "direct"
                 except Exception as exc:
                     last_exc = exc
-                    logger.warning("直连抓取失败：%s", exc)
+                    logger.warning("直连抓取失败：%s", format_http_error(exc))
 
             if existing is not None:
                 self._fallback_served_at = now
-                self._fallback_source = "stale"
                 fallback = merge(
                     history=existing,
                     scraped={},
@@ -676,7 +685,6 @@ class RadarService:
                 bundled = load_history(self.bundled_latest_path)
                 if bundled is not None:
                     self._fallback_served_at = now
-                    self._fallback_source = "bundled"
                     fallback = merge(
                         history=bundled,
                         scraped={},
@@ -725,22 +733,6 @@ def _format_code_expiry_part(code: RedeemCode) -> str:
     if any("常驻" in t for t in code.tags):
         return " | 常驻有效"
     return ""
-
-
-def _format_single_code_card(code: RedeemCode) -> str:
-    srv_meta = _code_server_meta(code)
-    tags_str = f" [{'、'.join(code.tags)}]" if code.tags else ""
-    tag = "[已过期] " if code.status == "expired" else ""
-    reward = code.rewards or "详见公告"
-    exp_line = f"\n过期：{_fmt_dt(code.expire_at)}" if code.expire_at is not None else ""
-    if code.source_title:
-        return (
-            f"{tag}{code.code}\n"
-            f"奖励：{reward}\n"
-            f"来源：{code.source_title}{tags_str}"
-            f"{exp_line}"
-        )
-    return f"{tag}{code.code}\n区服：{srv_meta}{tags_str}\n奖励：{reward}{exp_line}"
 
 
 def _format_code_lines(
@@ -1331,7 +1323,7 @@ def _normalize_loaded_servers(raw_servers: object) -> list[ServerRegion]:
     collected: list[ServerRegion] = []
     for item in raw_servers:
         token = str(item).strip().lower()
-        if token in {"all", "全部", "全服"}:
+        if token and token in ALL_TARGET_TOKENS:
             return list(ALL_SERVERS)
         if token in {"cn", "global"}:
             collected.append(token)  # type: ignore[arg-type]
@@ -1351,13 +1343,21 @@ class SubscriptionStore:
         self.pushed_last_seen: dict[str, str] = {}
         self._load()
 
+    def _load_pushed_keys(self, raw: object, field: str) -> set[str]:
+        if isinstance(raw, list) and all(isinstance(key, str) and key for key in raw):
+            return set(raw)
+        # A broken dedup list must never replay the entire snapshot to valid targets.
+        logger.warning("订阅文件中的 %s 格式异常，将在下次检查时重新建立基线", field)
+        self.initialized = False
+        return set()
+
     def _load(self) -> None:
         if not self.path.exists():
             return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
-                self.initialized = bool(raw.get("initialized", False))
+                self.initialized = raw.get("initialized") is True
                 targets = raw.get("targets") or {}
                 parsed_targets: dict[str, dict[str, list[ServerRegion]]] = {}
                 if isinstance(targets, dict):
@@ -1367,7 +1367,7 @@ class SubscriptionStore:
                             # Legacy format: list[game_id] -> subscribe all servers
                             game_map: dict[str, list[ServerRegion]] = {}
                             for g in val:
-                                gid = str(g).strip()
+                                gid = g.strip() if isinstance(g, str) else ""
                                 if gid and gid not in game_map:
                                     game_map[gid] = list(ALL_SERVERS)
                             if game_map:
@@ -1382,6 +1382,8 @@ class SubscriptionStore:
                             if game_map:
                                 parsed_targets[umo_key] = game_map
                 self.targets = parsed_targets
+                if not self.targets:
+                    self.initialized = False
                 raw_meta = raw.get("session_meta") or {}
                 parsed_meta: dict[str, dict[str, str]] = {}
                 if isinstance(raw_meta, dict):
@@ -1389,8 +1391,8 @@ class SubscriptionStore:
                         if not isinstance(val, dict):
                             continue
                         entry: dict[str, str] = {}
-                        plat = str(val.get("platform", "")).strip().lower()
-                        sid = str(val.get("self_id", "")).strip()
+                        plat = str(val.get("platform") or "").strip().lower()
+                        sid = str(val.get("self_id") or "").strip()
                         if plat:
                             entry["platform"] = plat
                         if sid:
@@ -1398,10 +1400,12 @@ class SubscriptionStore:
                         if entry:
                             parsed_meta[str(umo)] = entry
                 self.session_meta = parsed_meta
-                self.pushed_codes = {str(x) for x in (raw.get("pushed_codes") or [])}
-                self.pushed_maintenance = {
-                    str(x) for x in (raw.get("pushed_maintenance") or [])
-                }
+                self.pushed_codes = self._load_pushed_keys(
+                    raw.get("pushed_codes"), "pushed_codes"
+                )
+                self.pushed_maintenance = self._load_pushed_keys(
+                    raw.get("pushed_maintenance"), "pushed_maintenance"
+                )
                 last_seen = raw.get("pushed_last_seen") or {}
                 if isinstance(last_seen, dict):
                     self.pushed_last_seen = {
@@ -1458,13 +1462,8 @@ class SubscriptionStore:
         umo: str,
         game_servers: Mapping[str, Sequence[ServerRegion]] | None = None,
     ) -> dict[str, list[ServerRegion]]:
-        if game_servers is None:
-            self.targets.pop(umo, None)
-            self.session_meta.pop(umo, None)
-            self._save()
-            return {}
-        current = {k: list(v) for k, v in self.targets.get(umo, {}).items()}
-        for gid, srvs in game_servers.items():
+        current = self.get_subscription_details(umo) if game_servers is not None else {}
+        for gid, srvs in (game_servers or {}).items():
             if gid not in current:
                 continue
             remove_set = set(srvs)
@@ -1478,6 +1477,9 @@ class SubscriptionStore:
         else:
             self.targets.pop(umo, None)
             self.session_meta.pop(umo, None)
+            if not self.targets:
+                # Polling stops without targets. Start from the next successful snapshot.
+                self.initialized = False
         self._save()
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
 

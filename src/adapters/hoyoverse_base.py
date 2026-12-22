@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import unicodedata
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -88,7 +89,10 @@ class _CNArticle(NamedTuple):
 
 
 def _program_version(title: str) -> str | None:
-    if not re.search(r"前瞻特别节目|情报总览|前瞻直播|版本前瞻|直播兑换码", title):
+    if not re.search(
+        r"前瞻特别节目|情报总览|前瞻直播|版本前瞻|直播兑换码|\d+\.\d+\s*前瞻|special program",
+        title, re.I,
+    ):
         return None
     match = re.search(r"(?<![\d.])(\d+\.\d+)(?![\d.])", title)
     return match[1] if match else None
@@ -191,9 +195,8 @@ def _published(post: dict[str, Any], now: datetime) -> datetime | None:
 
 
 def _same_program(first: str, second: str) -> bool:
-    left = re.search(r"\d+\.\d+", first)
-    right = re.search(r"\d+\.\d+", second)
-    return not (left and right and left[0] != right[0])
+    version = _program_version(first)
+    return version is not None and version == _program_version(second)
 
 
 def _is_hoyoverse_maintenance_title(title: str) -> bool:
@@ -206,12 +209,19 @@ def _is_hoyoverse_maintenance_title(title: str) -> bool:
     )
 
 
-def _trim_maintenance_patch_notes(text: str) -> str:
+def _trim_maintenance_patch_notes(text: str, title: str = "") -> str:
     """Keep the maintenance schedule/compensation header before long patch notes."""
     if m := _PATCH_NOTES_BODY_RE.search(text):
         prefix = text[: m.start()]
         if "更新时间" in prefix or "更新开始时间" in prefix:
-            return prefix
+            text = prefix
+    if "预下载" in title or "预下载时间" in text:
+        # A multi-day download period is not the outage. This also applies to
+        # in-game announcements and community copies of the website's notice.
+        heading = re.search(r"更新时间|更新开始时间|维护时间|更新维护信息", text)
+        if not heading:
+            return ""
+        text = re.split(r"预下载时间|停服更新补偿范围", text[heading.start():], maxsplit=1)[0]
     return text
 
 
@@ -220,18 +230,27 @@ def _cms_maintenance_text(article: _CNArticle) -> str:
         r"预下载.*更新(?:通知|预告)", article.title
     ):
         return ""
-    text = _trim_maintenance_patch_notes(article.text)
+    text = article.text
     if _EXCLUDED_NEWS.search(text[:400]) or _FOREIGN_SERVER.search(text[:400]) or not re.search(
         r"停服更新|更新维护|停服维护|维护时间|维护期间|更新开始时间", text[:1800]
     ):
         return ""
-    # ZZZ publishes a download window ending ten minutes before the actual outage.
-    if "预下载" in article.title or "预下载时间" in text:
-        heading = re.search(r"更新时间|更新开始时间|维护时间|更新维护信息", text)
-        if not heading:
-            return ""
-        text = text[heading.start():].split("停服更新补偿范围", 1)[0]
-    return text
+    return _trim_maintenance_patch_notes(text, article.title)
+
+
+def _gachage_cards(panel: str) -> Iterator[str]:
+    """Bound each card to its own closing div, including nested reward blocks."""
+    start = depth = 0
+    for token in re.finditer(r"</?div\b[^>]*>", panel, re.I):
+        if depth:
+            depth += -1 if token[0].startswith("</") else 1
+            if not depth:
+                yield panel[start:token.start()]
+        elif opening := re.match(r'<div\b[^>]*class="card code-row\b', token[0]):
+            start = token.start() + opening.end()
+            depth = 1
+    if depth:
+        raise ValueError("Gachage 码卡片内容不完整")
 
 
 def _extract_post_text(post: dict[str, Any]) -> str:
@@ -411,13 +430,13 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 headers=MIYOUSHE_HEADERS,
             )
             rows = _news_list(resp)
-            ok_calls += 1
             for item in rows:
                 post = item.get("post") or {}
                 pid = str(post.get("post_id", ""))
                 created = float(post.get("created_at") or 0)
                 if pid and (created == 0 or created >= cutoff_ts):
                     posts_by_id[pid] = post
+            ok_calls += 1
         except Exception as exc:
             last_exc = exc
             self.note_issue("cn/米游社官号")
@@ -426,13 +445,13 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         for news_type in (1, 2, 3):
             try:
                 items = await self._get_miyoushe_news(news_type)
-                ok_calls += 1
                 for item in items:
                     post = item.get("post") or {}
                     pid = str(post.get("post_id", ""))
                     created = float(post.get("created_at") or 0)
                     if pid and pid not in posts_by_id and (created == 0 or created >= cutoff_ts):
                         posts_by_id[pid] = post
+                ok_calls += 1
             except Exception as exc:
                 last_exc = exc
                 self.note_issue(f"cn/米游社-{news_type}")
@@ -529,7 +548,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if not verified or not timedelta(0) <= self.now - verified < timedelta(days=30):
             raise ValueError(f"Gachage {region}清单检查日期缺失或过旧")
 
-        cards = re.split(r'<div\b[^>]*class="card code-row\b', section[1])[1:]
+        cards = list(_gachage_cards(section[1]))
         if not cards:
             raise ValueError(f"Gachage {region}码清单缺失")
         results: list[tuple[str, str, datetime | None]] = []
@@ -570,8 +589,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 logger.info("[%s] 国际服交叉核验已跳过：%s", self.game_id, exc)
 
         rows, expired = self._community_panel(page, "国服")
-        self.record_expired(expired, "cn")
-        return [
+        listing = [
             RedeemCode(
                 code=code, server="cn", game_id=self.game_id, expire_at=expiry,
                 rewards=rewards, source_url=self.cn_codes_url,
@@ -580,6 +598,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             )
             for code, rewards, expiry in rows
         ]
+        self.record_expired(expired, "cn")
+        return listing
 
     async def fetch_codes(self) -> list[RedeemCode]:
         self.reset_authoritative_code_scopes()
@@ -596,7 +616,6 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         # Source 1 (CN): Miyoushe posts + miyolive structured endpoint
         try:
             posts = await self._collect_miyoushe_posts()
-            source_success += 1
             candidates = [p for p in posts if _code_candidate(str(p.get("subject", "")))]
             candidates.sort(key=lambda p: _post_priority(str(p.get("subject") or "")))
             candidates = candidates[:10]
@@ -687,6 +706,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 )
                 for item in parsed:
                     codes_by_key.setdefault(item.code, item)
+            source_success += 1
         except Exception as exc:
             last_exc = exc
             self.note_issue("cn/米游社")
@@ -694,7 +714,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
 
         # Mainland website articles are independent of Miyoushe detail availability.
         if articles is not None:
-            source_success += 1
+            cms_ok = True
             for article in articles:
                 text = _cms_code_text(article)
                 tokens = _cms_codes(text)
@@ -708,6 +728,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                         published_at=article.published,
                     )
                 except Exception as exc:
+                    cms_ok = False
+                    last_exc = exc
                     self.note_issue("cn/官网兑换码")
                     logger.warning(
                         "[%s] 官网兑换码解析失败：%s", self.game_id, format_http_error(exc)
@@ -721,13 +743,11 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     existing = codes_by_key.setdefault(item.code, item)
                     if (
                         existing.expire_at is None and item.expire_at
-                        and _program_version(existing.source_title)
-                        == _program_version(article.title)
                         and _same_program(existing.source_title, article.title)
                     ):
-                        codes_by_key[item.code] = existing.model_copy(
-                            update={"expire_at": item.expire_at, "status": item.status}
-                        )
+                        codes_by_key[item.code] = self.fill_code_deadline(existing, item)
+            if cms_ok or codes_by_key:
+                source_success += 1
 
         # Source 2 (Global): HoYoLAB news list
         try:
@@ -738,7 +758,6 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             for news_type in (1, 2, 3):
                 try:
                     items = await self._get_hoyolab_news(news_type)
-                    gl_ok += 1
                     for item in items:
                         post = item.get("post") or {}
                         pid = str(post.get("post_id", ""))
@@ -750,6 +769,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                             and _code_candidate(subj)
                         ):
                             gl_posts[pid] = post
+                    gl_ok += 1
                 except Exception as exc:
                     gl_exc = exc
                     self.note_issue(f"global/HoYoLAB-{news_type}")
@@ -770,8 +790,6 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
 
             if gl_ok == 0:
                 raise gl_exc or RuntimeError("HoYoLAB news list failed")
-            source_success += 1
-
             gl_fetched = await asyncio.gather(
                 *(self._fetch_hoyolab_post_detail(p) for p in sorted(
                     gl_posts.values(), key=lambda p: _post_priority(str(p.get("subject") or ""))
@@ -792,8 +810,10 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 )
                 for item in parsed:
                     codes_by_key.setdefault(f"global:{item.code}", item)
+            source_success += 1
         except Exception as exc:
             last_exc = exc
+            self.note_issue("global/HoYoLAB")
             if not is_http_status(exc, 403):
                 logger.warning(
                     "[%s] HoYoLAB 国际服兑换码抓取失败：%s",
@@ -805,11 +825,9 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if self.prydwen_codes_url:
             try:
                 parsed_pw, pw_expired = await fetch_prydwen_codes(
-                    self.client, self.prydwen_codes_url
+                    self.client, self.prydwen_codes_url, now=self.now
                 )
-                source_success += 1
-                self.mark_authoritative_code_scope(self.prydwen_codes_url, "global")
-                self.record_expired(pw_expired, "global")
+                listing = []
                 for code, reward, channel, tags, expire_at, card_text in parsed_pw:
                     built = await self.build_codes_from_text(
                         title=f"Prydwen {self.display_name} Codes",
@@ -820,8 +838,16 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                         tags=tags,
                         structured_codes=[(code, reward, expire_at)],
                     )
-                    for item in built:
-                        codes_by_key.setdefault(f"global:{item.code}", item)
+                    listing.extend(built)
+                self.mark_authoritative_code_scope(self.prydwen_codes_url, "global", codes=listing)
+                self.record_expired(pw_expired, "global")
+                for item in listing:
+                    key = f"global:{item.code}"
+                    existing = codes_by_key.get(key)
+                    codes_by_key[key] = (
+                        self.fill_code_deadline(existing, item) if existing else item
+                    )
+                source_success += 1
             except Exception as exc:
                 last_exc = exc
                 self.note_issue("global/Prydwen")
@@ -844,7 +870,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 additional = await self._cn_community_codes()
                 for item in additional:
                     codes_by_key.setdefault(item.code, item)
-                self.mark_authoritative_code_scope(self.cn_codes_url, "cn")
+                self.mark_authoritative_code_scope(self.cn_codes_url, "cn", codes=additional)
                 source_success += 1
             except Exception as exc:
                 last_exc = exc
@@ -864,18 +890,10 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
     def _add_cn_maintenance(
         self, results: dict[str, MaintenanceInfo], info: MaintenanceInfo
     ) -> None:
-        key = info.version or info.start_time.isoformat()
-        if key not in results:
-            key = next((
-                k for k, existing in results.items()
-                if existing.server == "cn" and existing.start_time == info.start_time
-                and not (info.version and existing.version and info.version != existing.version)
-            ), key)
+        key = info.start_time.isoformat()
         existing = results.get(key)
         if existing is None:
             results[key] = info
-            return
-        if existing.start_time != info.start_time:
             return
         updates: dict[str, Any] = {}
         if existing.source_url == self.official_site_url and info.source_url:
@@ -903,7 +921,6 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 params=self.ann_params,
             )
             ann_list = _news_list(resp)
-            source_success += 1
             for ann in ann_list:
                 title = html_to_text(str(ann.get("title", "")))
                 text = html_to_text(str(ann.get("content", "")))
@@ -913,12 +930,12 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     continue
                 info = await self.build_maintenance_from_text(
                     title=title,
-                    text=_trim_maintenance_patch_notes(text),
+                    text=_trim_maintenance_patch_notes(text, title),
                     source_url=self.official_site_url,
                 )
                 if info is not None:
-                    key = info.version or info.start_time.isoformat()
-                    results_by_key.setdefault(key, info)
+                    self._add_cn_maintenance(results_by_key, info)
+            source_success += 1
         except Exception as exc:
             last_exc = exc
             self.note_issue("cn/游戏内公告")
@@ -928,7 +945,6 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         try:
             cutoff_ts = (self.now - timedelta(days=60)).timestamp()
             items = await self._get_miyoushe_news(1)
-            source_success += 1
             maint_posts: list[dict[str, Any]] = []
             for item in items:
                 post = item.get("post") or {}
@@ -941,13 +957,17 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 # The CN game API has the full content. The matching public list
                 # already supplies a direct link even when details are restricted.
                 version = extract_version(subj)
-                existing = results_by_key.get(version) if version else None
-                if version and existing and _compact_text(existing.title) == _compact_text(subj):
+                existing = next((
+                    m for m in results_by_key.values() if m.server == "cn" and version
+                    and m.version == version and _compact_text(m.title) == _compact_text(subj)
+                ), None)
+                if existing:
                     if existing.source_url == self.official_site_url:
                         link = MIYOUSHE_POST_WEB_URL.format(
                             slug=self.miyoushe_board_slug, pid=post["post_id"]
                         )
-                        results_by_key[version] = existing.model_copy(update={"source_url": link})
+                        key = existing.start_time.isoformat()
+                        results_by_key[key] = existing.model_copy(update={"source_url": link})
                     if existing.compensation and not existing.end_time_estimated:
                         continue
                 maint_posts.append(post)
@@ -958,11 +978,12 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             for _pid, subj, text, url, _ in details:
                 info = await self.build_maintenance_from_text(
                     title=subj,
-                    text=_trim_maintenance_patch_notes(text),
+                    text=_trim_maintenance_patch_notes(text, subj),
                     source_url=url,
                 )
                 if info is not None:
                     self._add_cn_maintenance(results_by_key, info)
+            source_success += 1
         except Exception as exc:
             last_exc = exc
             self.note_issue("cn/米游社")
@@ -970,22 +991,18 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
 
         articles = await self._cn_cms()
         if articles is not None:
-            source_success += 1
+            cms_ok = True
             for article in articles:
                 text = _cms_maintenance_text(article)
                 if not text:
-                    continue
-                existing = results_by_key.get(extract_version(article.title) or "")
-                if (
-                    existing and existing.source_url != self.official_site_url
-                    and existing.compensation and not existing.end_time_estimated
-                ):
                     continue
                 try:
                     info = await self.build_maintenance_from_text(
                         title=article.title, text=text, source_url=article.url,
                     )
                 except Exception as exc:
+                    cms_ok = False
+                    last_exc = exc
                     self.note_issue("cn/官网维护")
                     logger.warning(
                         "[%s] 官网维护解析失败：%s", self.game_id, format_http_error(exc)
@@ -993,6 +1010,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     continue
                 if info is not None:
                     self._add_cn_maintenance(results_by_key, info)
+            if cms_ok or results_by_key:
+                source_success += 1
 
         # HoYoLAB's zh-cn feed is localized international content. A CN announcement
         # with the same version or time must never overwrite these rows.
@@ -1012,11 +1031,11 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 if not re.search(r"更新维护|停服|维护时间|更新开始时间|维护期间", text[:1800]):
                     continue
                 info = await self.build_maintenance_from_text(
-                    title=title, text=_trim_maintenance_patch_notes(text),
+                    title=title, text=_trim_maintenance_patch_notes(text, title),
                     source_url=HOYOLAB_POST_WEB_URL.format(pid=pid), server="global",
                 )
                 if info:
-                    key = "global:" + (info.version or info.start_time.isoformat())
+                    key = "global:" + info.start_time.isoformat()
                     results_by_key.setdefault(key, info)
             source_success += 1
         except Exception as exc:

@@ -83,6 +83,19 @@ async def run_radar(
 
     latest_path = output_path if output_path is not None else LATEST_PATH
     full_path = _resolve_full_snapshot_path(latest_path, full_out)
+    if not dry_run:
+        snapshots = {latest_path.resolve(), full_path.resolve()}
+        reserved = {README_PATH.resolve(), MANUAL_PATH.resolve()}
+        if len(snapshots) != 2 or snapshots & reserved:
+            logger.error("请为兼容快照、完整快照、主 README 和人工规则指定不同路径")
+            return 2
+        if not no_readme and readme_out is not None:
+            target = readme_out.resolve()
+            if target in snapshots or target == MANUAL_PATH.resolve() or (
+                target == README_PATH.resolve() and not has_radar_markers(README_PATH)
+            ):
+                logger.error("看板路径与已有数据或无占位符的主 README 冲突")
+                return 2
     history = _load_best_history(latest_path, full_path)
     llm = LLMParser.from_env()
 
@@ -92,6 +105,10 @@ async def run_radar(
         results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
         for gid, res in results:
             scraped[gid] = res
+
+    if not any(r.codes is not None or r.maintenance is not None for r in scraped.values()):
+        logger.error("所有选定游戏均抓取失败，保留原快照和看板")
+        return 1
 
     merged = merge(
         history=history,

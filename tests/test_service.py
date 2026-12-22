@@ -120,12 +120,17 @@ async def test_radar_service_remote_cache_and_manual_override(tmp_path: Path) ->
     assert {"wuthering_waves", "zzz"}.issubset(data2.games)
 
 
-async def test_radar_service_auto_fallbacks_to_direct(
+@pytest.fixture
+def auto_fallback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+):
+    """Keep the dated CDN fixtures inside both adapter windows, without shipped rules."""
     from src.adapters.wuthering_waves import WutheringWavesAdapter
     from src.adapters.zzz import ZZZAdapter
 
+    now = datetime(2026, 11, 28, 12, 0, tzinfo=CN_TZ)
+    monkeypatch.setattr("src.service.now_cn", lambda: now)
+    monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "shipped.json")
     monkeypatch.setattr(
         "src.service.discover_adapters",
         lambda: [WutheringWavesAdapter, ZZZAdapter],
@@ -138,10 +143,13 @@ async def test_radar_service_auto_fallbacks_to_direct(
     service = RadarService(data_dir=tmp_path, fetch_mode="auto", cache_ttl_minutes=0)
 
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(500, text="gh down"))
-        mock.get(DEFAULT_FALLBACK_DATA_URL).mock(
-            return_value=httpx.Response(500, text="jsdelivr down")
-        )
+        remote_routes = [
+            mock.get(base.replace("latest.json", filename)).mock(
+                return_value=httpx.Response(500)
+            )
+            for base in (DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL)
+            for filename in ("latest_v2.json", "latest.json")
+        ]
         mock.get(
             "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/ArticleMenu.json"
         ).mock(return_value=httpx.Response(200, json=menu))
@@ -167,7 +175,12 @@ async def test_radar_service_auto_fallbacks_to_direct(
             return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
         )
 
-        data, source = await service.get_data()
+        yield service, remote_routes
+
+
+async def test_radar_service_auto_fallbacks_to_direct(auto_fallback) -> None:
+    service, _ = auto_fallback
+    data, source = await service.get_data()
 
     assert source == "direct"
     assert len(data.games["wuthering_waves"].maintenance) == 1
@@ -393,57 +406,92 @@ async def test_radar_service_mirror_fallback_and_negative_cache(
         assert ww_menu.call_count > calls_after_first
 
 
-async def test_radar_service_auto_skips_remote_during_cooldown(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from src.adapters.wuthering_waves import WutheringWavesAdapter
-    from src.adapters.zzz import ZZZAdapter
-
-    monkeypatch.setattr(
-        "src.service.discover_adapters",
-        lambda: [WutheringWavesAdapter, ZZZAdapter],
-    )
-    menu = json.loads((FIXTURES / "ww_article_menu.json").read_text(encoding="utf-8"))
-    maint_art = json.loads((FIXTURES / "ww_maint_article.json").read_text(encoding="utf-8"))
-    code_art = json.loads((FIXTURES / "ww_code_article.json").read_text(encoding="utf-8"))
-    zzz_ann = json.loads((FIXTURES / "zzz_ann_content.json").read_text(encoding="utf-8"))
-
-    service = RadarService(data_dir=tmp_path, fetch_mode="auto", cache_ttl_minutes=0)
-    with respx.mock() as mock:
-        raw_route = mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(500))
-        mirror_route = mock.get(DEFAULT_FALLBACK_DATA_URL).mock(return_value=httpx.Response(500))
-        mock.get(
-            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/ArticleMenu.json"
-        ).mock(return_value=httpx.Response(200, json=menu))
-        mock.get(
-            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/article/5723.json"
-        ).mock(return_value=httpx.Response(200, json=maint_art))
-        mock.get(
-            "https://media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/zh/article/5730.json"
-        ).mock(return_value=httpx.Response(200, json=code_art))
-        mock.post("https://api.kurobbs.com/forum/list").mock(
-            return_value=httpx.Response(200, json={"code": 200, "data": {"postList": []}})
-        )
-        mock.get(
-            "https://announcement-api.mihoyo.com/common/nap_cn/announcement/api/getAnnContent"
-        ).mock(return_value=httpx.Response(200, json=zzz_ann))
-        mock.get("https://bbs-api.miyoushe.com/post/wapi/userPost").mock(
-            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
-        )
-        mock.get("https://bbs-api.miyoushe.com/painter/wapi/getNewsList").mock(
-            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
-        )
-        mock.get("https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList").mock(
-            return_value=httpx.Response(200, json={"retcode": 0, "data": {"list": []}})
-        )
-
-        _, s1 = await service.get_data()
-        _, s2 = await service.get_data()
+async def test_radar_service_auto_skips_remote_during_cooldown(auto_fallback) -> None:
+    service, remote_routes = auto_fallback
+    _, s1 = await service.get_data()
+    _, s2 = await service.get_data()
 
     assert s1 == "direct"
     assert s2 == "direct"
-    assert raw_route.call_count == 1
-    assert mirror_route.call_count == 1
+    assert all(route.call_count == 1 for route in remote_routes)
+
+
+async def test_malformed_remote_does_not_prevent_startup_or_block_healthy_mirror(tmp_path):
+    service = RadarService(
+        tmp_path, fetch_mode="remote", data_url=f"https://[invalid, {DEFAULT_DATA_URL}"
+    )
+    now = now_cn()
+    with respx.mock() as mock:
+        mock.get(DEFAULT_DATA_URL.replace("latest.json", "latest_v2.json")).respond(
+            json=RadarData(generated_at=now).model_dump(mode="json")
+        )
+        result, source = await service.get_data()
+    assert source == "remote" and result.games
+    assert service._use_shipped_rules
+
+
+async def test_remote_failure_hides_config_and_validation_details(tmp_path, monkeypatch):
+    url = "https://demo:fake-pass@example.invalid/private/latest.json?token=fake-key"
+    service = RadarService(data_dir=tmp_path, fetch_mode="remote", data_url=url)
+    warnings = []
+
+    async def unavailable(client, method, url, **kwargs):
+        if "latest_v2.json" in url:
+            return {"invalid": "private-response"}
+        request = httpx.Request(method, url)
+        httpx.Response(503, request=request).raise_for_status()
+
+    monkeypatch.setattr("src.service.request_json", unavailable)
+    monkeypatch.setattr(
+        "src.service.logger.warning", lambda fmt, *args: warnings.append(fmt % args)
+    )
+    with pytest.raises(RuntimeError, match="HTTP 503") as err:
+        await service.get_data()
+    diagnostic = str(err.value) + " ".join(warnings)
+    assert "ValidationError" in diagnostic
+    for token in ("fake-pass", "fake-key", "example.invalid", "private-response"):
+        assert token not in diagnostic
+
+
+@pytest.mark.parametrize("broken", [True, 123, "bad", {"bad": "value"}, [None], None])
+def test_subscription_malformed_dedup_rebuilds_baseline_without_replaying(tmp_path, broken):
+    now = datetime(2026, 12, 1, tzinfo=CN_TZ)
+    raw = {
+        "initialized": True,
+        "targets": {"qq:group:test": {"zzz": ["cn"]}},
+        "pushed_codes": broken,
+        "pushed_maintenance": 1,
+    }
+    (tmp_path / "subscriptions.json").write_text(json.dumps(raw), encoding="utf-8")
+    store = SubscriptionStore(tmp_path)
+    assert store.list_targets() == {"qq:group:test": ["zzz"]}
+    assert not store.initialized and not store.pushed_codes and not store.pushed_maintenance
+    code = RedeemCode(game_id="zzz", code="KNOWN", first_seen_at=now, updated_at=now)
+    current = RadarData(generated_at=now, games={"zzz": GameData(name="绝区零", codes=[code])})
+    assert store.compute_push_payloads(current) == {}
+    restored = SubscriptionStore(tmp_path)
+    assert restored.initialized and restored.pushed_codes == {"zzz:cn:KNOWN"}
+
+
+@pytest.mark.parametrize("remove", [None, {"zzz": ["cn"]}])
+def test_last_unsubscribe_only_resets_baseline_when_every_session_is_gone(tmp_path, remove):
+    now = datetime(2026, 12, 1, tzinfo=CN_TZ)
+    store = SubscriptionStore(tmp_path)
+    for target in ("alpha", "beta"):
+        store.subscribe_targets(target, {"zzz": ["cn"]}, platform_name="aiocqhttp")
+    store.compute_push_payloads(RadarData(generated_at=now))
+    store.unsubscribe_targets("alpha", remove)
+    assert store.initialized and not store.get_session_meta("alpha")
+    store.unsubscribe_targets("beta", remove)
+    assert not store.initialized
+    restored = SubscriptionStore(tmp_path)
+    restored.subscribe("beta", ["zzz"])
+    code = RedeemCode(game_id="zzz", code="BACKLOG", first_seen_at=now, updated_at=now)
+    data = RadarData(generated_at=now, games={"zzz": GameData(name="绝区零", codes=[code])})
+    assert restored.compute_push_notifications(data) == {}
+    data.games["zzz"].codes.append(code.model_copy(update={"code": "NEWCODE"}))
+    message = restored.compute_push_notifications(data)["beta"]
+    assert "NEWCODE" in message and "BACKLOG" not in message
 
 
 def test_subscription_store_maint_dedup_across_version_and_key_pruning(tmp_path: Path) -> None:
@@ -542,6 +590,15 @@ def test_resolve_server_and_parse_game_and_server() -> None:
     assert parse_game_and_server("胜利女神：妮姬国服") == ("nikke", "cn")
     assert parse_game_and_server("崩坏：星穹铁道：国际服") == ("hsr", "global")
     assert parse_game_and_server("明日方舟：终末地:cn") == ("endfield", "cn")
+    assert parse_game_and_server("崩坏：星穹铁道/global") == ("hsr", "global")
+    assert parse_game_and_server("明日方舟：终末地/cn") == ("endfield", "cn")
+    assert parse_game_and_server("胜利女神：妮姬/cn") == ("nikke", "cn")
+    assert parse_game_and_server("鸣潮国服", "cn") == ("wuthering_waves", "cn")
+    assert parse_game_and_server("鸣潮国服 cn") == ("wuthering_waves", "cn")
+    with pytest.raises(ValueError, match="区服参数冲突"):
+        parse_game_and_server("鸣潮国服", "global")
+    with pytest.raises(ValueError):
+        parse_game_and_server("鸣潮国服 global")
     assert parse_game_and_server("异环") == ("nte", None)
     assert parse_game_and_server("yh") == ("nte", None)
     assert parse_game_and_server("异环国服") == ("nte", "cn")
@@ -579,6 +636,10 @@ def test_parse_subscription_targets_batch_and_errors() -> None:
     }
     assert parse_subscription_targets("胜利女神：妮姬国服") == {
         "nikke": ["cn"],
+    }
+    assert parse_subscription_targets("胜利女神：妮姬/cn 崩坏：星穹铁道/global") == {
+        "nikke": ["cn"],
+        "hsr": ["global"],
     }
     assert parse_subscription_targets("异环 异环国服 nte:global") == {
         "nte": ["cn", "global"],
@@ -771,6 +832,8 @@ def test_default_data_urls_and_jsdelivr_mirror_derivation() -> None:
         == "https://cdn.jsdelivr.net/gh/foo/bar@main/path/file.json"
     )
     assert derive_jsdelivr_mirror("https://example.com/latest.json") is None
+    signed = DEFAULT_DATA_URL + "?token=private"
+    assert _parse_data_urls(signed) == [signed]
 
     assert _parse_data_urls("") == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]
     assert _parse_data_urls(DEFAULT_DATA_URL) == [DEFAULT_DATA_URL, DEFAULT_FALLBACK_DATA_URL]

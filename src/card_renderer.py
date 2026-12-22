@@ -63,8 +63,10 @@ class PlaywrightCardBackend:
         async with async_playwright() as p:
             browser = await p.chromium.launch()
             try:
+                # full_page captures at least the viewport height. Let short cards
+                # use their content height as well as allowing long cards to grow.
                 page = await browser.new_page(
-                    viewport={"width": viewport_width, "height": 600},
+                    viewport={"width": viewport_width, "height": 1},
                     device_scale_factor=2,
                 )
                 await page.set_content(html, wait_until="load")
@@ -105,10 +107,15 @@ async def export_card_artifact(
         if chosen_backend is not None:
             suffix = output_path.suffix.lower()
             img_type: Literal["jpeg", "png"] = "png" if suffix == ".png" else "jpeg"
+            image_path = (
+                output_path
+                if suffix in {".jpg", ".jpeg", ".png"}
+                else output_path.with_suffix(".jpg")
+            )
             try:
                 rendered_path = await chosen_backend.render(
                     html,
-                    output_path,
+                    image_path,
                     viewport_width=viewport_width,
                     image_type=img_type,
                     quality=quality,

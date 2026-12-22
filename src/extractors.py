@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from bisect import bisect_right
 from datetime import UTC, datetime, timedelta, timezone
 
 from .config import CN_TZ
@@ -89,20 +90,21 @@ _STRONG_CODE_ANCHOR_RE = re.compile(
 )
 _CODE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z0-9]{6,20}(?![A-Za-z0-9])")
 _ANCHORED_FIRST_TOKEN_RE = re.compile(
-    r"^\s*[\[\]【】「」『』\"'`]?\s*([A-Za-z0-9]{6,20})(?![A-Za-z0-9])"
+    r"\s*[\[\]【】「」『』\"'`]?\s*([A-Za-z0-9]{6,20})(?![A-Za-z0-9])"
 )
 _ANCHORED_NEXT_TOKEN_RE = re.compile(
-    r"^\s*[\[\]【】「」『』\"'`]?\s*[,，、/|]\s*[\[\]【】「」『』\"'`]?\s*"
+    r"\s*[\[\]【】「」『』\"'`]?\s*[,，、/|]\s*[\[\]【】「」『』\"'`]?\s*"
     r"([A-Za-z0-9]{6,20})(?![A-Za-z0-9])"
 )
 _TITLECASE_ALPHA_RE = re.compile(r"^[A-Z][a-z]+$")
 _CONSECUTIVE_UPPER_RE = re.compile(r"[A-Z]{2,}")
 _URL_SPAN_RE = re.compile(
     r"(?:https?://|ftp://|www\.)\S+"
-    r"|(?:[a-z0-9-]+\.)+(?:com|cn|net|org|gg|io|jp|kr|tw|hk|gov|edu|app|dev|xyz|tv|me|co|uk)"
+    r"|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+"
+    r"(?:com|cn|net|org|gg|io|jp|kr|tw|hk|gov|edu|app|dev|xyz|tv|me|co|uk)\b"
     r"(?:/\S*)?"
     r"|(?<![A-Za-z0-9])/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]*"
-    r"|[A-Za-z0-9._/-]+\."
+    r"|(?<![A-Za-z0-9._/-])[A-Za-z0-9._/-]+\."
     r"(?:html?|php|aspx?|jsp|json|xml|css|js|png|jpe?g|webp|gif|svg|ico|pdf|zip)\b",
     re.IGNORECASE,
 )
@@ -222,6 +224,11 @@ _DATE_OR_DT_EXPR = (
     + _WEEKDAY_OPT
     + r"(?:\s*(?:凌晨|上午|中午|下午|晚上|晚间)?\s*\d{1,2}\s*[:：]\s*\d{2}(?:\s*[:：]\s*\d{2})?)?"
 )
+_EXPIRE_RANGE_RE = re.compile(
+    rf"(?:有效期|兑换期限|兑换期间)\s*[:：]?\s*(?:从|自)?\s*(?P<start>{_DATE_OR_DT_EXPR})"
+    rf"(?:\s*\((?P<start_tz>[^)\n]{{1,20}})\))?\s*(?:至|到|~|～|-|—|–)\s*"
+    rf"(?P<end>{_DATE_OR_DT_EXPR}|{_TIME_ONLY_RE.pattern}){_OPT_TZ_PAREN}"
+)
 _EXPIRE_PATTERNS = [
     re.compile(
         rf"有效期(?:至|到|截止|截至)?\s*[：:]?\s*(?:即日起)?\s*(?:至|到|~|～|-|—)?\s*({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}"
@@ -230,7 +237,8 @@ _EXPIRE_PATTERNS = [
         rf"(?:截止|截至|过期|失效)(?:时间|日期)?\s*[：:]?\s*({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}"
     ),
     re.compile(
-        rf"({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}\s*(?:(?:前|之前)\s*(?:兑换|领取|使用|失效|过期|截止)|(?:失效|过期|截止))"
+        rf"({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}\s*"
+        r"(?:(?:前|之前)\s*(?:兑换|领取|使用|失效|过期|截止|有效)|(?:失效|过期|截止))"
     ),
     re.compile(
         rf"兑换(?:有效)?期[限间]?\s*[：:]?[^\n]{{0,25}}?(?:至|到|~|～|-|—)\s*({_DATE_OR_DT_EXPR}){_OPT_TZ_PAREN}"
@@ -256,7 +264,9 @@ def _apply_period(hour: int, period: str | None) -> int:
         return 24
     if period in {"下午", "晚上", "晚间"} and hour < 12:
         return hour + 12
-    if period == "中午" and 1 <= hour <= 11:
+    if period in {"晚上", "晚间"} and hour == 12:
+        return 24
+    if period == "中午" and 1 <= hour <= 2:
         return hour + 12
     if period == "凌晨" and hour == 12:
         return 0
@@ -339,13 +349,28 @@ def parse_cn_datetime(
     return None
 
 
+def _time_only_end(raw: str, start: datetime) -> datetime | None:
+    if not (match := _TIME_ONLY_RE.fullmatch(raw.strip())):
+        return None
+    hour = _apply_period(int(match["hour"]), match["period"])
+    minute = int(match["minute"])
+    second = int(match["second"] or 0)
+    if hour == 24 and minute == second == 0:
+        return start.replace(hour=0, minute=0, second=0) + timedelta(days=1)
+    try:
+        end = start.replace(hour=hour, minute=minute, second=second)
+    except ValueError:
+        return None
+    return end + timedelta(days=1) if end < start else end
+
+
 def extract_time_range(text: str, ref: datetime) -> tuple[datetime | None, datetime | None]:
     """Extract maintenance start and optional end datetime from announcement text."""
     normalized = unicodedata.normalize("NFKC", text)
     matches = list(_RANGE_RE.finditer(normalized))
     if not matches:
         # Fallback: single datetime near maintenance keyword
-        if kw := _MAINT_CONTEXT_RE.search(normalized):
+        for kw in _MAINT_CONTEXT_RE.finditer(normalized):
             window = normalized[kw.start() : kw.start() + 120]
             dt = parse_cn_datetime(window, ref)
             if dt is not None:
@@ -365,23 +390,9 @@ def extract_time_range(text: str, ref: datetime) -> tuple[datetime | None, datet
         return None, None
 
     end_raw = chosen.group("end")
-    end = parse_cn_datetime(end_raw, start)
-    if end is None:
-        if tm := _TIME_ONLY_RE.fullmatch(end_raw.strip()):
-            hour = _apply_period(int(tm.group("hour")), tm.group("period"))
-            minute = int(tm.group("minute"))
-            second = int(tm.group("second") or 0)
-            if hour == 24 and minute == 0 and second == 0:
-                end = start.replace(hour=0, minute=0, second=0) + timedelta(days=1)
-                if end <= start:
-                    end += timedelta(days=1)
-            else:
-                try:
-                    end = start.replace(hour=hour, minute=minute, second=second)
-                    if end <= start:
-                        end += timedelta(days=1)
-                except ValueError:
-                    end = None
+    end = parse_cn_datetime(end_raw, start) or _time_only_end(end_raw, start)
+    if end is None or end <= start:
+        return None, None
     return start, end
 
 
@@ -436,20 +447,23 @@ def extract_compensation(text: str) -> str:
         return reward[1]
     if m := _COMPENSATION_RE.search(normalized):
         return _truncate_compensation(m.group(1))
-    for line in normalized.splitlines():
+    lines = normalized.splitlines()
+    for index, line in enumerate(lines):
         stripped = line.strip()
+        if re.fullmatch(
+            r"[【■◆●✦]?(?:停服|更新)?(?:维护|維護)?(?:补偿|補償)(?:说明|内容)?】?:?", stripped
+        ):
+            following = next((s.strip() for s in lines[index + 1:] if s.strip()), "")
+            if following and not re.match(r"[【■◆●✦]", following) and not (
+                _COMPENSATION_STOP_RE.match(following)
+            ):
+                return _truncate_compensation(following)
+            continue
         if ("补偿" in stripped or "補償" in stripped) and len(stripped) > 4:
             if _COMPENSATION_STOP_RE.match(stripped):
                 continue
             return _truncate_compensation(stripped)
     return ""
-
-
-def _is_inside_url_or_path(line: str, start: int, end: int) -> bool:
-    for m in _URL_SPAN_RE.finditer(line):
-        if m.start() <= start and end <= m.end():
-            return True
-    return False
 
 
 def _is_valid_code_token(
@@ -458,6 +472,7 @@ def _is_valid_code_token(
     start: int,
     end: int,
     *,
+    urls: list[tuple[int, int]],
     allow_mixed_case: bool = False,
     strict_bare_code_anchor: bool = False,
     allow_leading_slash: bool = False,
@@ -482,7 +497,8 @@ def _is_valid_code_token(
                 return False
     elif token != upper:
         return False
-    if _is_inside_url_or_path(line, start, end):
+    index = bisect_right(urls, (start, len(line)))
+    if index and urls[index - 1][1] >= end:
         return False
     # Exclude tokens that are part of URLs, file names, version strings, or HTML attributes/tags
     prefix = line[max(0, start - 10) : start].lower()
@@ -499,23 +515,25 @@ def _is_valid_code_token(
     return True
 
 
-def _extract_anchored_tokens(line: str) -> list[tuple[int, int, str]]:
+def _extract_anchored_tokens(
+    line: str, urls: list[tuple[int, int]]
+) -> list[tuple[int, int, str]]:
     """Extract mixed-case code tokens immediately following explicit code anchors."""
     matches: list[tuple[int, int, str]] = []
     for anchor in _STRONG_CODE_ANCHOR_RE.finditer(line):
         is_bare_code = bool(anchor.group("bare_code"))
         cursor = anchor.end()
-        first = _ANCHORED_FIRST_TOKEN_RE.match(line[cursor:])
+        first = _ANCHORED_FIRST_TOKEN_RE.match(line, cursor)
         if not first:
             continue
         tok = first.group(1)
-        tok_start = cursor + first.start(1)
-        tok_end = cursor + first.end(1)
+        tok_start, tok_end = first.span(1)
         if not _is_valid_code_token(
             tok,
             line,
             tok_start,
             tok_end,
+            urls=urls,
             allow_mixed_case=True,
             strict_bare_code_anchor=is_bare_code,
             allow_leading_slash=False,
@@ -525,17 +543,17 @@ def _extract_anchored_tokens(line: str) -> list[tuple[int, int, str]]:
         matches.append((tok_start, tok_end, tok))
         cursor = tok_end
         while True:
-            nxt = _ANCHORED_NEXT_TOKEN_RE.match(line[cursor:])
+            nxt = _ANCHORED_NEXT_TOKEN_RE.match(line, cursor)
             if not nxt:
                 break
             ntok = nxt.group(1)
-            nstart = cursor + nxt.start(1)
-            nend = cursor + nxt.end(1)
+            nstart, nend = nxt.span(1)
             if not _is_valid_code_token(
                 ntok,
                 line,
                 nstart,
                 nend,
+                urls=urls,
                 allow_mixed_case=True,
                 strict_bare_code_anchor=is_bare_code,
                 allow_leading_slash=True,
@@ -570,19 +588,17 @@ def extract_codes(text: str) -> list[tuple[str, str | None]]:
             continue
         active_window -= 1
 
-        anchored_spans: list[tuple[int, int, str]] = (
-            _extract_anchored_tokens(line) if has_strong_anchor else []
+        urls = [m.span() for m in _URL_SPAN_RE.finditer(line)]
+        token_spans: list[tuple[int, int, str]] = (
+            _extract_anchored_tokens(line, urls) if has_strong_anchor else []
         )
-        token_spans: list[tuple[int, int, str]] = list(anchored_spans)
+        anchored = {(start, end) for start, end, _ in token_spans}
         for m in _CODE_TOKEN_RE.finditer(line):
             m_start, m_end = m.start(), m.end()
-            if any(
-                not (m_end <= a_start or m_start >= a_end)
-                for a_start, a_end, _ in anchored_spans
-            ):
+            if (m_start, m_end) in anchored:
                 continue
             token = m.group(0)
-            if _is_valid_code_token(token, line, m_start, m_end, allow_mixed_case=False):
+            if _is_valid_code_token(token, line, m_start, m_end, urls=urls):
                 token_spans.append((m_start, m_end, token))
         token_spans.sort(key=lambda item: item[0])
 
@@ -618,6 +634,8 @@ def _parse_paren_tz(tz_raw: str | None) -> timezone | None:
         sign = 1 if m.group("sign") == "+" else -1
         hours = int(m.group("hours"))
         minutes = int(m.group("minutes") or 0)
+        if hours >= 24 or minutes >= 60:
+            return None
         return timezone(sign * timedelta(hours=hours, minutes=minutes))
     if cleaned in {"UTC", "GMT"}:
         return UTC
@@ -631,11 +649,30 @@ def _parse_paren_tz(tz_raw: str | None) -> timezone | None:
 def extract_expire_at(text: str, ref: datetime) -> datetime | None:
     """Extract code expiration datetime from announcement text, or None if not stated."""
     normalized = unicodedata.normalize("NFKC", text)
+    if span := _EXPIRE_RANGE_RE.search(normalized):
+        start = parse_cn_datetime(span["start"], ref, default_end_of_day=True)
+        if start is None:
+            return None
+        if not _TIME_ONLY_RE.search(span["start"]):
+            start = start.replace(hour=0, minute=0, second=0)
+        end = parse_cn_datetime(span["end"], start, default_end_of_day=True)
+        end = end or _time_only_end(span["end"], start)
+        if end is None:
+            return None
+        for zone in (span["start_tz"], span["tz"]):
+            if _TZ_OFFSET_RE.search(zone or "") and _parse_paren_tz(zone) is None:
+                return None
+        start_tz = _parse_paren_tz(span["start_tz"] or span["tz"]) or CN_TZ
+        end_tz = _parse_paren_tz(span["tz"]) or start_tz
+        deadline = end.replace(tzinfo=end_tz).astimezone(CN_TZ)
+        return deadline if deadline > start.replace(tzinfo=start_tz) else None
     for pattern in _EXPIRE_PATTERNS:
         if m := pattern.search(normalized):
             dt = parse_cn_datetime(m.group(1), ref, default_end_of_day=True)
             if dt is not None:
                 explicit_tz = _parse_paren_tz(m.group("tz"))
+                if explicit_tz is None and _TZ_OFFSET_RE.search(m.group("tz") or ""):
+                    return None
                 if explicit_tz is not None and explicit_tz != CN_TZ:
                     dt = dt.replace(tzinfo=explicit_tz).astimezone(CN_TZ)
                 return dt
@@ -656,6 +693,17 @@ def extract_code_expire_at(
     """Extract redeem code expiration datetime with code-proximity & context filtering."""
     normalized = unicodedata.normalize("NFKC", text)
     lines = [ln.strip() for ln in normalized.splitlines() if ln.strip()]
+    # Remove a standalone contest deadline following an unrelated heading
+    # before both the proximity scan and the primary-text fallback.
+    lines = [
+        line for i, line in enumerate(lines)
+        if not (
+            i and _EXPIRE_NON_CODE_RE.search(lines[i - 1])
+            and not _EXPIRE_CODE_CONTEXT_RE.search(line)
+            and re.match(r"^(?:截止|截至|有效期|结束时间|[0-9])", line)
+            and extract_expire_at(line, ref) is not None
+        )
+    ]
     if not lines:
         return None
 
@@ -695,9 +743,6 @@ def extract_code_expire_at(
             if not _EXPIRE_NON_CODE_RE.search(lines[idx - 1]):
                 if dt := extract_expire_at(f"{lines[idx - 1]}\n{ln}", ref):
                     return dt
-            if dt := extract_expire_at(ln, ref):
-                return dt
-
     if require_code_context:
         return None
 

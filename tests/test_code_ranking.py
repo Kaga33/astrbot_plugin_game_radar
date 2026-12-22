@@ -101,6 +101,19 @@ def test_score_reward_value_across_tiers_and_edge_cases() -> None:
     assert combo < score_reward_value("加密母带×5")
 
 
+def test_grouped_numbers_plural_rewards_and_time_boxes():
+    score = score_reward_value
+    assert score("Primogem ×1,600") == score("1,600 Primogems") == 10000
+    assert score("1,000 Pyroxene") == score("Pyroxenes x1000") == 8333.3333
+    assert score("20,000 Fons, Beetle Coin ×12,000") == 32
+    assert score("1,000,000 Mora, Stellar Jades x160") == 1050
+    assert score("5x Core Dust 2H") == score("2H Core Dust ×5") == 300
+    assert score("Advanced Recruit Vouchers ×2") == 2100
+    assert score("2 Star Rail Special Passes, 5 Black Cards") == 2120
+    assert score("Credit ×10,000, Traveler’s Guide ×2") == 14
+    assert score("Primogemstone ×100") == 0
+
+
 def test_sort_codes_by_reward_value_descending_with_stable_tiebreakers() -> None:
     now = now_cn()
     c_low = RedeemCode(

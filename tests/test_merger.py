@@ -430,9 +430,21 @@ def test_merge_retires_missing_authoritative_codes_and_preserves_idempotency() -
     )
     assert {c.code: c.status for c in out_fail.games["nikke"].codes}["PTOLD01"] == "active"
 
+    unscoped = merge(
+        history=history,
+        scraped={"nikke": ScrapeResult(codes=[], maintenance=[])},
+        manual=ManualOverride(),
+        adapters=[_DummyNikke],
+        now=t1,
+    )
+    assert {c.code: c.status for c in unscoped.games["nikke"].codes}["PTOLD01"] == "active"
+
     # 2. Authoritative scrape succeeded without PTOLD01 -> PTOLD01 retires immediately
     scraped_ok = {
         "nikke": ScrapeResult(
+            authoritative_code_scopes=frozenset(
+                (source, "global") for source in _DummyNikke.authoritative_code_sources
+            ),
             codes=[
                 RedeemCode(
                     code="GGACTIVE",

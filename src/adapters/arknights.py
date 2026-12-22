@@ -10,19 +10,20 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ..config import CN_TZ
+from ..config import CN_TZ, get_code_ttl_days
 from ..extractors import extract_codes, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
-from ..models import MaintenanceInfo, RedeemCode
+from ..models import MaintenanceInfo, RedeemCode, ServerRegion
+from ._maintenance import build_english_maintenance
 from ._web_utils import (
-    extract_en_compensation,
     extract_nextjs_article_html,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
     is_valid_promo_code,
     parse_english_maintenance_range,
+    parse_iso_to_cn,
     request_text,
     strip_style_script_html,
 )
@@ -73,6 +74,20 @@ def _is_ak_cn_code_title(title: str) -> bool:
     )
 
 
+def _published_at(row: dict[str, Any]) -> datetime | None:
+    """Official news timestamps use seconds on CN and milliseconds on Global."""
+    stamp = row.get("displayTime") or row.get("publishTime") or row.get("startTime")
+    if not stamp:
+        return None
+    if not str(stamp).isdigit():
+        return parse_iso_to_cn(str(stamp))
+    try:
+        value = int(stamp)
+        return datetime.fromtimestamp(value / 1000 if value >= 10**12 else value, CN_TZ)
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
 class ArknightsAdapter(BaseGameAdapter):
     """Adapter for Arknights (CN Official + Announce Meta + Global Official)."""
 
@@ -93,10 +108,14 @@ class ArknightsAdapter(BaseGameAdapter):
         self._cn_articles_cache: list[tuple[str, str, str, str]] | None = None
         self._meta_articles_cache: list[tuple[str, str, str]] | None = None
         self._global_rows_cache: list[dict[str, Any]] | None = None
+        self._published: dict[str, datetime | None] = {}
+        self._cn_issues: set[str] = set()
+        self._meta_detail_failed = False
 
     async def _get_cn_articles(self) -> list[tuple[str, str, str, str]]:
         """Return recent relevant CN articles as (cid, title, url, clean_text)."""
         if self._cn_articles_cache is not None:
+            self.source_issues.update(self._cn_issues)
             return self._cn_articles_cache
 
         candidates: list[tuple[str, str]] = []
@@ -125,9 +144,11 @@ class ArknightsAdapter(BaseGameAdapter):
                         continue
                     if _is_ak_cn_maint_title(title) or _is_ak_cn_code_title(title):
                         seen_cids.add(cid)
+                        self._published[AK_CN_DETAIL_URL.format(cid=cid)] = _published_at(item)
                         candidates.append((cid, title))
             except Exception as exc:
                 last_exc = exc
+                self._cn_issues.add(f"cn/{cat}")
                 self.note_issue(f"cn/{cat}")
                 logger.warning("AK CN news (%s) failed: %s", cat, format_http_error(exc))
 
@@ -140,6 +161,7 @@ class ArknightsAdapter(BaseGameAdapter):
                 try:
                     raw_html = await request_text(self.client, "GET", url)
                 except Exception as exc:
+                    self._cn_issues.add("cn/detail")
                     self.note_issue("cn/detail")
                     logger.debug("AK CN detail %s failed: %s", cid, format_http_error(exc))
                     return None
@@ -157,6 +179,8 @@ class ArknightsAdapter(BaseGameAdapter):
     async def _get_meta_articles(self) -> list[tuple[str, str, str]]:
         """Return relevant in-game announcement backup items as (title, url, clean_text)."""
         if self._meta_articles_cache is not None:
+            if self._meta_detail_failed:
+                self.note_issue("cn/meta-detail")
             return self._meta_articles_cache
 
         data = await request_json(self.client, "GET", AK_ANNOUNCE_META_URL)
@@ -172,6 +196,7 @@ class ArknightsAdapter(BaseGameAdapter):
             if not url:
                 continue
             if _is_ak_cn_maint_title(title) or _is_ak_cn_code_title(title):
+                self._published[url] = _published_at(item)
                 candidates.append((title, url))
 
         async def _load(title: str, url: str) -> tuple[str, str, str] | None:
@@ -179,6 +204,7 @@ class ArknightsAdapter(BaseGameAdapter):
                 try:
                     raw_html = await request_text(self.client, "GET", url)
                 except Exception as exc:
+                    self._meta_detail_failed = True
                     self.note_issue("cn/meta-detail")
                     logger.debug("AK meta detail %s failed: %s", url, format_http_error(exc))
                     return None
@@ -207,87 +233,59 @@ class ArknightsAdapter(BaseGameAdapter):
         self._global_rows_cache = clean_rows
         return clean_rows
 
-    async def _fetch_cn_codes(self) -> list[RedeemCode]:
-        articles = await self._get_cn_articles()
-        results: list[RedeemCode] = []
-        for _, title, url, text in articles:
+    async def _article_codes(
+        self, title: str, url: str, text: str, server: ServerRegion, published: datetime | None
+    ) -> list[RedeemCode]:
+        if server == "cn":
             if not (is_code_related(title) or is_code_related(text)):
-                continue
-            filtered = "\n".join(ln for ln in text.splitlines() if not is_single_use_code_line(ln))
-            candidates = [
-                (code, reward or "", None)
-                for code, reward in extract_codes(filtered)
-                if is_valid_promo_code(code)
-            ]
-            if not candidates:
-                continue
-            channel = infer_channel(f"{title}\n{filtered}", default="")
+                return []
+        elif not (_EN_CODE_HINT_RE.search(title) or _EN_CODE_HINT_RE.search(text)):
+            return []
+        filtered = "\n".join(ln for ln in text.splitlines() if not is_single_use_code_line(ln))
+        candidates = [
+            (code, reward or "", None)
+            for code, reward in extract_codes(filtered)
+            if is_valid_promo_code(code)
+        ]
+        if not candidates or (published and published > self.now):
+            return []
+        codes = await self.build_codes_from_text(
+            title=title,
+            text=filtered,
+            source_url=url,
+            server=server,
+            channel=infer_channel(f"{title}\n{filtered}", default=""),
+            structured_codes=candidates,
+            published_at=published,
+        )
+        if published and self.now - published > timedelta(days=get_code_ttl_days()):
+            return [item for item in codes if item.expire_at is not None]
+        return codes
+
+    async def _fetch_cn_codes(self) -> list[RedeemCode]:
+        results: list[RedeemCode] = []
+        for _, title, url, text in await self._get_cn_articles():
             results.extend(
-                await self.build_codes_from_text(
-                    title=title,
-                    text=filtered,
-                    source_url=url,
-                    server="cn",
-                    channel=channel,
-                    structured_codes=candidates,
-                )
+                await self._article_codes(title, url, text, "cn", self._published.get(url))
             )
         return results
 
     async def _fetch_meta_codes(self) -> list[RedeemCode]:
-        articles = await self._get_meta_articles()
         results: list[RedeemCode] = []
-        for title, url, text in articles:
-            if not (is_code_related(title) or is_code_related(text)):
-                continue
-            filtered = "\n".join(ln for ln in text.splitlines() if not is_single_use_code_line(ln))
-            candidates = [
-                (code, reward or "", None)
-                for code, reward in extract_codes(filtered)
-                if is_valid_promo_code(code)
-            ]
-            if not candidates:
-                continue
-            channel = infer_channel(f"{title}\n{filtered}", default="")
+        for title, url, text in await self._get_meta_articles():
             results.extend(
-                await self.build_codes_from_text(
-                    title=title,
-                    text=filtered,
-                    source_url=url,
-                    server="cn",
-                    channel=channel,
-                    structured_codes=candidates,
-                )
+                await self._article_codes(title, url, text, "cn", self._published.get(url))
             )
         return results
 
     async def _fetch_global_codes(self) -> list[RedeemCode]:
-        rows = await self._get_global_rows()
         results: list[RedeemCode] = []
-        for row in rows:
+        for row in await self._get_global_rows():
             title = str(row.get("title") or "").strip()
             text = strip_style_script_html(str(row.get("content") or ""))
-            if not (_EN_CODE_HINT_RE.search(title) or _EN_CODE_HINT_RE.search(text)):
-                continue
-            filtered = "\n".join(ln for ln in text.splitlines() if not is_single_use_code_line(ln))
-            candidates = [
-                (code, reward or "", None)
-                for code, reward in extract_codes(filtered)
-                if is_valid_promo_code(code)
-            ]
-            if not candidates:
-                continue
             url = AK_GLOBAL_WEB_URL.format(nid=row.get("id"))
-            channel = infer_channel(f"{title}\n{filtered}", default="")
             results.extend(
-                await self.build_codes_from_text(
-                    title=title,
-                    text=filtered,
-                    source_url=url,
-                    server="global",
-                    channel=channel,
-                    structured_codes=candidates,
-                )
+                await self._article_codes(title, url, text, "global", _published_at(row))
             )
         return results
 
@@ -331,29 +329,13 @@ class ArknightsAdapter(BaseGameAdapter):
             if not is_en_maintenance_title(title):
                 continue
             text = strip_style_script_html(str(row.get("content") or ""))
-            start, end = parse_english_maintenance_range(
-                text, self.now, default_tz=_UTC_MINUS_7
+            info = build_english_maintenance(
+                game_id=self.game_id, now=self.now, title=title, text=text,
+                source_url=AK_GLOBAL_WEB_URL.format(nid=row.get("id")),
+                default_tz=_UTC_MINUS_7, default_hours=6, published=_published_at(row),
             )
-            if start is None:
-                continue
-            end_estimated = end is None
-            if end is None:
-                end = start + timedelta(hours=6)
-            results.append(
-                MaintenanceInfo(
-                    game_id=self.game_id,
-                    server="global",
-                    version=None,
-                    title=title,
-                    start_time=start,
-                    end_time=end,
-                    end_time_estimated=end_estimated,
-                    compensation=extract_en_compensation(text),
-                    status=compute_maintenance_status(self.now, start, end),
-                    source_url=AK_GLOBAL_WEB_URL.format(nid=row.get("id")),
-                    updated_at=self.now,
-                )
-            )
+            if info:
+                results.append(info)
         return results
 
     def _parse_global_repost(

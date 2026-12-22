@@ -38,17 +38,20 @@ class ScrapeResult:
     maintenance_issues: tuple[str, ...] = ()
     expired_code_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
     hold_undated_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
+    listed_codes: frozenset[tuple[str, ServerRegion, str]] = frozenset()
 
 
 async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
     """Use identical per-source diagnostics and retirement evidence in CLI and direct mode."""
     result = ScrapeResult()
     adapter.source_issues.clear()
+    adapter.reset_authoritative_code_scopes()
     try:
         result.codes = await adapter.fetch_codes()
         result.authoritative_code_scopes = adapter.get_succeeded_authoritative_code_scopes()
         result.expired_code_keys = frozenset(adapter.expired_code_keys)
         result.hold_undated_keys = frozenset(adapter.hold_undated_keys)
+        result.listed_codes = frozenset(adapter.listed_codes)
     except Exception as exc:
         logger.warning("[%s] 兑换码沿用历史：%s", adapter.game_id, format_http_error(exc))
     result.code_issues = tuple(sorted(adapter.source_issues))
@@ -111,37 +114,20 @@ def _merge_tags(existing: Sequence[str], incoming: Sequence[str]) -> list[str]:
     return merged
 
 
-def _maint_key(item: MaintenanceInfo) -> str:
-    if item.version:
-        return f"{item.region_key}:ver:{item.version}"
-    return f"{item.region_key}:start:{item.start_time.isoformat()}"
+def _maint_key(item: MaintenanceInfo) -> tuple[str, datetime]:
+    # A version can have multiple independent downtime windows.
+    return item.region_key, item.start_time
 
 
-def _find_matching_maint_key(
-    maint_map: dict[str, MaintenanceInfo],
-    server: str,
-    version: str | None,
-    start_time: datetime,
-) -> str | None:
-    if version:
-        ver_key = f"{server}:ver:{version}"
-        if ver_key in maint_map:
-            return ver_key
-    start_key = f"{server}:start:{start_time.isoformat()}"
-    if start_key in maint_map:
-        existing = maint_map[start_key]
-        if existing.region_key == server and not (
-            version and existing.version and version != existing.version
-        ):
-            return start_key
-    for k, existing in maint_map.items():
-        if (
-            existing.region_key == server
-            and existing.start_time == start_time
-            and not (version and existing.version and version != existing.version)
-        ):
-            return k
-    return None
+def _compensation(previous: str, incoming: str) -> str:
+    if not incoming:
+        return previous
+    if previous and incoming.startswith("每延迟"):
+        base = [s for s in previous.split("，") if not s.startswith("每延迟")]
+        return "，".join([*base, incoming])
+    if "每延迟" not in incoming and "，每延迟" in previous:
+        return incoming + previous[previous.index("，每延迟"):]
+    return incoming
 
 
 def _merge_code(existing: RedeemCode | None, incoming: RedeemCode) -> RedeemCode:
@@ -164,6 +150,24 @@ def _merge_code(existing: RedeemCode | None, incoming: RedeemCode) -> RedeemCode
     )
 
 
+def _is_dated_issue(item: RedeemCode, now: datetime) -> bool:
+    return (
+        is_valid_active_code(item) and item.expire_at is not None
+        and item.expire_at > now
+    )
+
+
+def _published_permanent(item: RedeemCode) -> bool:
+    """Only explicit publisher evidence, never a community '常驻' label alone."""
+    return item.status == "active" and (
+        "人工常驻" in item.tags or (
+            "常驻" in item.tags and (
+                item.source_title == "人工录入" or "（人工补充）" in item.source_title
+            )
+        )
+    )
+
+
 def _merge_maintenance(
     existing: MaintenanceInfo | None,
     incoming: MaintenanceInfo,
@@ -175,13 +179,15 @@ def _merge_maintenance(
         if existing.confirmed_revision or (
             existing.unresolved_delay and not incoming.unresolved_delay
         ):
+            if incoming.compensation and (
+                not existing.compensation or existing.compensation.startswith("每延迟")
+            ):
+                return existing.model_copy(update={
+                    "compensation": _compensation(incoming.compensation, existing.compensation)
+                })
             return existing
+    compensation = _compensation(existing.compensation, incoming.compensation)
     if incoming.unresolved_delay:
-        compensation = incoming.compensation or existing.compensation
-        if compensation.startswith("每延迟") and existing.compensation:
-            compensation = "，".join(
-                dict.fromkeys([*existing.compensation.split("，"), compensation])
-            )
         return incoming.model_copy(
             update={
                 "version": incoming.version or existing.version,
@@ -200,7 +206,7 @@ def _merge_maintenance(
         start_time=incoming.start_time,
         end_time=end_time,
         end_time_estimated=end_estimated,
-        compensation=incoming.compensation or existing.compensation,
+        compensation=compensation,
         status=incoming.status,
         source_url=incoming.source_url or existing.source_url,
         updated_at=incoming.updated_at,
@@ -237,7 +243,7 @@ def merge(
         hist_codes_map: dict[tuple[str, ServerRegion], RedeemCode] = (
             {(c.code, c.server): c for c in hist_game.codes} if hist_game else {}
         )
-        hist_maint_map: dict[str, MaintenanceInfo] = (
+        hist_maint_map: dict[tuple[str, datetime], MaintenanceInfo] = (
             {_maint_key(m): m for m in hist_game.maintenance} if hist_game else {}
         )
 
@@ -246,20 +252,36 @@ def merge(
         code_map: dict[tuple[str, ServerRegion], RedeemCode] = dict(hist_codes_map)
         scrape_res = scraped.get(gid)
         scraped_keys: set[tuple[str, ServerRegion]] | None = None
-        scraped_active_keys: set[tuple[str, ServerRegion]] = set()
         dated_active_keys: set[tuple[str, ServerRegion]] = set()
         scraped_expired_keys: set[tuple[str, ServerRegion]] = set()
+        listed_urls: dict[tuple[str, ServerRegion], set[str]] = {}
         scraped_auth_scopes: frozenset[tuple[str, ServerRegion]] | None = None
         if scrape_res is not None and scrape_res.codes is not None:
             scraped_keys = {(item.code, item.server) for item in scrape_res.codes}
             scraped_auth_scopes = scrape_res.authoritative_code_scopes
+            for listed_code, listed_server, url in scrape_res.listed_codes:
+                key = (listed_code, listed_server)
+                listed_urls.setdefault(key, set()).add(url)
+            dated_active_keys = {
+                (c.code, c.server) for c in scrape_res.codes if _is_dated_issue(c, now)
+            }
             for item in scrape_res.codes:
                 code_key = (item.code, item.server)
+                # Do this before merging fields so a later stale row cannot replace
+                # the deadline or source of a dated reissue from this batch.
+                if code_key in dated_active_keys and not _is_dated_issue(item, now):
+                    continue
                 prev = code_map.get(code_key)
                 if is_valid_active_code(item):
-                    scraped_active_keys.add(code_key)
-                    if item.expire_at is not None and item.expire_at > now:
-                        dated_active_keys.add(code_key)
+                    listed_urls.setdefault(code_key, set()).add(item.source_url)
+                    if (
+                        prev and prev.source_url and prev.source_url != item.source_url
+                        and item.expire_at is None
+                        and (prev.status == "expired" or prev.source_url.startswith(auth_sources))
+                    ):
+                        # A different undated list cannot replace the original
+                        # verification clock or undo a withdrawal.
+                        continue
                     if prev and is_historical_code(prev) and code_key in dated_active_keys:
                         prev = prev.model_copy(
                             update={
@@ -277,6 +299,7 @@ def merge(
 
         manual_forced_status: dict[tuple[str, ServerRegion], str] = {}
         manual_keys: set[tuple[str, ServerRegion]] = set()
+        permanent_keys: set[tuple[str, ServerRegion]] = set()
         for mc in manual_codes_by_game.get(gid, []):
             code_key = (mc.code, mc.server)
             prev = code_map.get(code_key)
@@ -285,6 +308,8 @@ def merge(
                     continue
             else:
                 manual_keys.add(code_key)
+                if mc.expire_at is None and (mc.status == "active" or "常驻" in mc.tags):
+                    permanent_keys.add(code_key)
             if mc.status is not None:
                 manual_forced_status[code_key] = mc.status
             has_custom_source_title = bool(mc.source_title) and (
@@ -295,12 +320,7 @@ def merge(
                 game_id=gid,
                 server=mc.server,
                 channel=mc.channel or (prev.channel if prev else ""),
-                tags=(
-                    _merge_tags(mc.tags, ["常驻"])
-                    if mc.status == "active" and mc.expire_at is None
-                    and (prev is None or prev.expire_at is None)
-                    else list(mc.tags) if mc.tags else (list(prev.tags) if prev else [])
-                ),
+                tags=list(mc.tags) if mc.tags else (list(prev.tags) if prev else []),
                 rewards=mc.rewards or (prev.rewards if prev else ""),
                 source_title=(
                     mc.source_title
@@ -323,11 +343,7 @@ def merge(
                     if mc.first_seen_at is not None
                     else (prev.first_seen_at if prev else now)
                 ),
-                updated_at=(
-                    mc.updated_at
-                    if mc.updated_at is not None
-                    else (prev.updated_at if prev else now)
-                ),
+                updated_at=now,
             )
             code_map[code_key] = merged
 
@@ -336,62 +352,75 @@ def merge(
         for code_key, item in code_map.items():
             code_str, server_val = code_key
             scoped_key = f"{gid}:{server_val}:{code_str}".upper()
+            prev_hist = hist_codes_map.get(code_key)
+            was_hist_expired = prev_hist is not None and prev_hist.status == "expired"
+            archived = code_key not in dated_active_keys and (
+                code_key in scraped_expired_keys
+                or (was_hist_expired and "已归档" in prev_hist.tags)
+            )
+            held = scoped_key in hold_undated or (
+                scrape_res is not None and code_key in scrape_res.hold_undated_keys
+            )
+            pause = (
+                held and not archived and item.expire_at is None
+                and manual_forced_status.get(code_key) != "active"
+            )
             if (
                 code_str in suppress_set
                 or f"{server_val.upper()}:{code_str}" in suppress_set
                 or scoped_key in suppress_set
-                or (
-                    (
-                        scoped_key in hold_undated
-                        or (scrape_res and code_key in scrape_res.hold_undated_keys)
-                    )
-                    and item.expire_at is None
-                    and manual_forced_status.get(code_key) != "active"
-                )
+                or (pause and prev_hist is None)
             ):
                 continue
+            if pause:
+                # Keep the prior source and first-seen date through a conflict. Otherwise
+                # the next backup listing could present the same code as newly issued.
+                item = prev_hist
 
-            if scraped_auth_scopes is not None:
-                auth_scope_covered = any(
-                    srv == server_val and item.source_url.startswith(prefix)
-                    for prefix, srv in scraped_auth_scopes
-                )
-            else:
-                auth_scope_covered = bool(auth_sources) and any(
-                    item.source_url.startswith(prefix) for prefix in auth_sources
-                )
+            # Declaring a source is not evidence that this run actually parsed it.
+            auth_scope_covered = any(
+                srv == server_val and prefix in auth_sources and item.source_url.startswith(prefix)
+                for prefix, srv in scraped_auth_scopes or ()
+            )
+            seen_at_source = item.source_url in listed_urls.get(code_key, ())
 
             retired_from_auth = (
                 scraped_keys is not None
-                and code_key not in scraped_keys
+                and (
+                    code_key not in scraped_keys
+                    or (code_key in listed_urls and not seen_at_source)
+                )
                 and code_key not in manual_keys
                 and item.expire_at is None
                 and bool(item.source_url)
                 and auth_scope_covered
             )
-            prev_hist = hist_codes_map.get(code_key)
-            was_hist_expired = prev_hist is not None and prev_hist.status == "expired"
-            keep_expired_without_active_evidence = (code_key in scraped_expired_keys) or (
-                was_hist_expired and (
-                    code_key not in scraped_active_keys
-                    or (prev_hist.expire_at is not None and code_key not in dated_active_keys)
-                )
+            # A temporary absence from a list can be reversed by that list.
+            # A different source or an unverified scope cannot reverse it.
+            relisted = (
+                seen_at_source and item.expire_at is None
+                and prev_hist is not None and prev_hist.source_url == item.source_url
+                and (not item.source_url.startswith(auth_sources) or auth_scope_covered)
+            )
+            keep_expired_without_active_evidence = archived or pause or (
+                was_hist_expired and code_key not in dated_active_keys and not relisted
             )
 
             forced = manual_forced_status.get(code_key)
-            is_permanent_manual = (
-                code_key in manual_keys and item.expire_at is None
-                and (forced == "active" or "常驻" in item.tags)
+            is_permanent_manual = item.expire_at is None and (
+                code_key in permanent_keys or (
+                    scraped_keys is None and prev_hist is not None
+                    and _published_permanent(prev_hist)
+                )
             )
             # A scoped, successful listing can renew the original TTL without
             # resetting first_seen_at. Merely re-reading v1/v2 must never renew it.
             confirmed_now = (
                 item.expire_at is None
                 and not is_permanent_manual
-                and item.source_url.startswith(auth_sources)
-                and scraped_auth_scopes is not None
                 and auth_scope_covered
-                and code_key in scraped_active_keys
+                and seen_at_source
+                and (prev_hist is None or prev_hist.source_url == item.source_url)
             )
             last_check = (
                 prev_hist.updated_at
@@ -416,6 +445,8 @@ def merge(
 
             if item.expire_at is not None:
                 expiry_point = item.expire_at
+                if was_hist_expired:
+                    expiry_point = max(expiry_point, prev_hist.updated_at)
             elif retired_from_auth or keep_expired_without_active_evidence:
                 expiry_point = (
                     prev_hist.updated_at
@@ -424,10 +455,27 @@ def merge(
                 )
             else:
                 expiry_point = ttl_origin + ttl_delta
-            if status == "expired" and expiry_point < (now - retention_delta):
-                continue
+            refresh_withdrawal = False
+            if status == "expired" and expiry_point < now - retention_delta:
+                # If an obsolete backup keeps resurfacing, keep the withdrawal
+                # through the next retention period, including cache round-trips.
+                refresh_withdrawal = (
+                    (was_hist_expired and code_key in listed_urls)
+                    or (item.expire_at is None and (held or code_key in scraped_expired_keys))
+                )
+                if not refresh_withdrawal:
+                    continue
 
-            tags = [t for t in item.tags if t != "在架"]
+            tags = [t for t in item.tags if t not in {"在架", "已归档", "人工常驻", "来源冲突暂缓"}]
+            if archived and status == "expired" and item.expire_at is None:
+                tags.append("已归档")
+            elif status == "expired" and item.expire_at is None and (
+                pause or (prev_hist is not None and "来源冲突暂缓" in prev_hist.tags)
+            ):
+                tags.append("来源冲突暂缓")
+            if is_permanent_manual and status == "active":
+                tags = [t for t in tags if t != "常驻"]
+                tags.append("人工常驻")
             if (
                 (confirmed_now or last_check)
                 and status == "active"
@@ -436,8 +484,13 @@ def merge(
             ):
                 tags.append("在架")
             candidate = item.model_copy(update={"status": status, "tags": tags})
-            if (
+            if last_check and not renew and "在架" in tags:
+                # In schema v1, updated_at on a listed, undated code records its
+                # last renewal. An annotation can change generated_at, never this clock.
+                candidate = candidate.model_copy(update={"updated_at": last_check})
+            elif (
                 prev_hist is not None
+                and not refresh_withdrawal
                 and not (renew and status == "active")
                 and candidate.model_dump(exclude={"updated_at"})
                 == prev_hist.model_dump(exclude={"updated_at"})
@@ -457,27 +510,18 @@ def merge(
         )
 
         # --- Maintenance ---
-        maint_map: dict[str, MaintenanceInfo] = dict(hist_maint_map)
+        maint_map = dict(hist_maint_map)
         if scrape_res is not None and scrape_res.maintenance is not None:
             for m_item in scrape_res.maintenance:
-                matched_k = _find_matching_maint_key(
-                    maint_map, m_item.region_key, m_item.version, m_item.start_time
-                )
-                existing_m = maint_map.pop(matched_k) if matched_k is not None else None
-                merged_m = _merge_maintenance(existing_m, m_item)
-                maint_map[_maint_key(merged_m)] = merged_m
+                window = _maint_key(m_item)
+                maint_map[window] = _merge_maintenance(maint_map.get(window), m_item)
 
-        manual_maint_forced_status: dict[str, str] = {}
+        manual_maint_forced_status: dict[tuple[str, datetime], str] = {}
         for mm in manual_maint_by_game.get(gid, []):
             region = maintenance_region_key(mm.server, mm.title)
-            matched_k = _find_matching_maint_key(maint_map, region, mm.version, mm.start_time)
-            prev_m = maint_map.pop(matched_k) if matched_k is not None else None
+            tmp_key = (region, mm.start_time)
+            prev_m = maint_map.get(tmp_key)
             final_version = mm.version or (prev_m.version if prev_m else None)
-            tmp_key = (
-                f"{region}:ver:{final_version}"
-                if final_version
-                else f"{region}:start:{mm.start_time.isoformat()}"
-            )
             if mm.status is not None:
                 manual_maint_forced_status[tmp_key] = mm.status
             end_time = (
@@ -490,9 +534,11 @@ def merge(
                 if mm.end_time_estimated is not None
                 else (prev_m.end_time_estimated if prev_m else False)
             )
-            if end_time is None:
-                end_time = mm.start_time + timedelta(hours=default_hours)
+            if mm.end_time is None and any(word in mm.title for word in ("延迟", "延期", "延长")):
+                end_time = None
                 end_est = True
+            elif mm.end_time is not None and mm.end_time_estimated is None:
+                end_est = False
             maint_map[tmp_key] = MaintenanceInfo(
                 game_id=gid,
                 server=mm.server,
@@ -501,14 +547,11 @@ def merge(
                 start_time=mm.start_time,
                 end_time=end_time,
                 end_time_estimated=end_est,
-                compensation=mm.compensation or (prev_m.compensation if prev_m else ""),
-                status=mm.status or compute_maintenance_status(now, mm.start_time, end_time),
+                compensation=_compensation(prev_m.compensation if prev_m else "", mm.compensation),
+                # Status is recomputed below after applying the estimate/delay rules.
+                status=mm.status or "upcoming",
                 source_url=mm.source_url or (prev_m.source_url if prev_m else ""),
-                updated_at=(
-                    mm.updated_at
-                    if mm.updated_at is not None
-                    else (prev_m.updated_at if prev_m else now)
-                ),
+                updated_at=now,
             )
 
         transitioned_maint: list[MaintenanceInfo] = []
@@ -549,17 +592,17 @@ def merge(
 
         # Each server needs its own latest record, even with a longer patch cycle.
         final_maint: list[MaintenanceInfo] = []
-        retained_servers: set[ServerRegion] = set()
+        retained_servers: set[str] = set()
         for m_item in transitioned_maint:
             ref_end = m_item.end_time or m_item.start_time
             if (
-                m_item.server in retained_servers
+                m_item.region_key in retained_servers
                 and m_item.status == "completed"
                 and ref_end < (now - retention_delta)
             ):
                 continue
             final_maint.append(m_item)
-            retained_servers.add(m_item.server)
+            retained_servers.add(m_item.region_key)
 
         games_out[gid] = GameData(
             name=adapter_cls.display_name,

@@ -54,7 +54,7 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `code` | `string` | 全大写兑换码 |
+| `code` | `string` | 兑换码中的英文字母统一为大写，完整快照也支持中文 |
 | `game_id` | `string` | 游戏标识（如 `wuthering_waves`、`zzz`、`genshin`、`nikke` 等） |
 | `server` | `"cn" \| "global"` | 区服（国服 / 国际服） |
 | `channel` | `string` | 发放渠道或细分来源（如 `前瞻直播`、`Discord`、`X/推特`、`TapTap`、`B站`、`日服`、`社区聚合`） |
@@ -65,9 +65,11 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 | `expire_at` | `string \| null` | 过期时间（`+08:00`），4 层确认后仍未公布则为 `null` |
 | `status` | `"active" \| "expired"` | 有效状态（每次运行按东八区当前时间自动流转） |
 | `first_seen_at` | `string` | 首次收录时间，重复抓取不重置 |
-| `updated_at` | `string` | 该条目最近一次实质性更新的时间 |
+| `updated_at` | `string` | 标注“在架”的无期限码记录上次续期时间，其他条目记录最近一次实质更新 |
 
-展示时同时检查 `status` 和“往期”标记。无期限码默认保留 14 天。实际查到对应服有效清单仍列出的条目可在期限届满后续期，标注“在架”。只读缓存不会续期。来源明确下架会提前停止展示，人工常驻码豁免这项时限。公开来源无法保证每个账号均可兑换。
+展示时同时检查 `status` 和“往期”标记。普通无期限码默认保留 14 天。只有原来源再次在同一区服的有效清单中列出该码，才能在期满后续期。读缓存、改奖励说明和其他来源收录都不会续期。人工确认的常驻码豁免这项时限。
+
+明确归档的无期限码会标注“已归档”。来源有分歧时，已有记录可标注“来源冲突暂缓”并停止展示，保留原来源以便复核。这两类记录都可能显示 `status="expired"` 且 `expire_at=null`，表示目前不推荐使用，实际截止时间未知。兑换资格以游戏内结果为准。
 
 ### 维护信息 (`MaintenanceInfo`)
 
@@ -112,29 +114,31 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 
 | 指令 | 权限 | 说明 |
 | --- | --- | --- |
-| `/兑换码 [游戏] [国服\|国际服] [text]` | 所有人 | 查询有效兑换码（自动过滤过期与 `[往期]` 码并按奖励价值降序；OneBot 群聊投递「外层摘要 + 合并转发（总览卡片 + 逐条纯码）」，私聊与其他平台自动降级「总览卡片 + 每行一码纯文本」，附加 `text` 输出纯文本） |
-| `/维护 [游戏] [国服\|国际服] [text]` | 所有人 | 查询版本更新停服维护时间、倒计时与补偿卡片（无近期维护记录时直接返回简短纯文本） |
+| `/兑换码 [游戏] [国服\|国际服] [dark\|light\|text]` | 所有人 | 按奖励价值降序展示有效码。OneBot 群聊发送摘要与合并转发，私聊和其他平台发送总览卡片和每行一码的文字。附加 `text` 可只看文字 |
+| `/维护 [游戏] [国服\|国际服] [dark\|light\|text]` | 所有人 | 查看停服时间、倒计时与补偿。没有近期维护记录时返回简短提示 |
 | `/radar [游戏] [区服]` | 所有人 | 快捷查看游戏维护状态卡片与有效兑换码总览（等价于 `/radar status [游戏] [区服]`） |
 | `/radar status [游戏] [区服]` | 所有人 | 查看维护状态卡片 + 有效兑换码总览 |
 | `/radar codes [游戏] [区服]` | 所有人 | 同 `/兑换码` |
 | `/radar maint [游戏] [区服]` | 所有人 | 同 `/维护` |
 | `/radar games [dark\|light\|text]` | 所有人 | 查看支持的游戏、简称与实时状态卡片（带 `text` 输出纯文本） |
 | `/radar sub [游戏[区服] ...]` | 所有人 | 批量订阅推送（如 `/radar sub 鸣潮 原神全服 明日方舟国际服`；留空订阅默认列表） |
-| `/radar unsub [游戏[区服] ...]` | 所有人 | 批量退订指定游戏/区服（留空清空当前会话全部订阅） |
+| `/radar unsub [游戏[区服] ...]` | 所有人 | 批量退订指定游戏或区服。留空或单独填写“双服”“全区服”会清空当前会话的全部订阅 |
 | `/radar subs [dark\|light\|text]` | 所有人 | 查看当前会话订阅看板卡片（展示分服实时状态与有效码数，带 `text` 输出纯文本） |
 | `/radar refresh` | 管理员 | 强制立即刷新雷达数据 |
 | `/radar help [dark\|light\|text]` | 所有人 | 渲染深色/浅色帮助卡片，高亮本会话已订阅游戏并显示实时状态（带 `text` 输出纯文本） |
 
-- **大模型 Tool**：内置 `query_game_radar` 工具（支持 `game`、`topic`、`server` 参数），开启 AstrBot Agent/工具调用后，可直接用自然语言提问（例如“妮姬国际服最近有什么兑换码？”、“蔚蓝档案国服什么时候维护？”）。在 OneBot/QQ 会话中若命中超过 5 个有效兑换码，工具会自动先通过合并转发发送完整列表，再返回精简摘要给模型以防刷屏。
+试试 `/兑换码 绝区零 国际服 text`、`/维护 鸣潮 国服 light` 或 `/radar 崩坏：星穹铁道/global`。开启 AstrBot 工具调用后，也可以问“妮姬国际服最近有什么兑换码？”。内置的 `query_game_radar` 接受 `game`、`topic` 和 `server` 参数。在 OneBot 群聊中，超过 5 条有效码时会先尝试合并转发，再返回摘要。
 
 ### 3. WebUI 插件配置说明
 
-OneBot 群聊每批最多发送 50 条纯码，超出时继续分批，总览卡片只在首批发送。合并转发失败时仍可通过文字复制兑换码。
+OneBot 群聊每批最多发送 50 条纯码，总览卡片只在首批发送。平台明确拒收或抛出异常时，插件会尝试用文字补发受影响的内容。推送会先记下已处理条目，所有发送方式都失败时，下一轮不会自动重发。此时可主动查询。
+
+最后一个会话退订后，轮询会暂停抓取。再次有订阅时，首次成功检查只记录已有内容，避免集中推送停订期间的旧消息。
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `fetch_mode` | `auto` | `auto` 优先读取远程完整快照，再试兼容快照，失败后直连。选 `direct` 直连公开官方与社区来源，选 `remote` 只用远程 JSON |
-| `data_url` | 仓库 raw 地址 | 远程 `latest.json` 地址（支持逗号分隔多个候选地址；使用默认地址时会自动附带 jsDelivr 镜像回退） |
+| `data_url` | 仓库 raw 地址 | 可用逗号分隔多个快照地址。单个 GitHub Raw 地址可自动推导 jsDelivr 镜像，带查询参数或片段的地址不会自动生成镜像 |
 | `cache_ttl_minutes` | `15` | 本地缓存有效期（分钟），`0` 表示每次查询实时刷新 |
 | `enable_push` | `false` | 是否启用后台定时轮询并向 `/radar sub` 会话主动推送新码/新维护（首次检查仅建立基线；维护推卡片，新兑换码推「总览卡片 + 逐条纯码」） |
 | `push_interval_minutes` | `30` | 定时推送轮询间隔（最低 5 分钟） |
@@ -152,7 +156,7 @@ OneBot 群聊每批最多发送 50 条纯码，超出时继续分批，总览卡
 
 ### 1. 直接读取仓库 JSON
 
-工作流配置为每小时第 03、23、43 分钟检查，快照内容无变化时不发布。GitHub 可能延迟调度，缓存与订阅轮询还会增加时差，短时维护仍可能来不及预告。插件默认关闭推送，开启后默认每 30 分钟检查一次。维护者若配置了可选模型，请留意抓取频次对调用量的影响。
+工作流计划在每小时第 03、23、43 分钟检查。两份快照和看板都没有变化时跳过发布。GitHub 调度、镜像缓存与订阅轮询会增加时差，短时维护仍可能来不及预告。插件默认关闭推送，开启后默认每 30 分钟检查一次。维护者若配置了可选模型，请留意抓取频次对调用量的影响。
 
 仓库内置的 GitHub Actions 工作流会定时运行并将双文件快照（`latest.json` 与 `latest_v2.json`）及 [data 分支实时看板](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data) 推送到独立 `data` 分支，其他机器人（NoneBot、Koishi 等）或前端网页可直接读取：
 
@@ -177,14 +181,20 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 # 1. 安装依赖（首次运行会自动配置好 Python 与虚拟环境）
 uv sync
 
-# 2. 执行一次完整抓取并更新本地 data/latest.json（主 README 无标记块时自动跳过写入）
+# 2. 更新本地 data/latest.json 和 data/latest_v2.json，主 README 无标记块时自动跳过
 uv run python -m src.main
 
 # 导出独立实时雷达看板 Markdown（例如用于 data 分支或本地预览）
 uv run python -m src.main --readme-out dashboard.md
 
-# 明确跳过看板写入（仅更新 data/latest.json）
+# 只更新两份快照
 uv run python -m src.main --no-readme
+
+# 把两份快照和看板导出到独立目录
+uv run python -m src.main --out preview/latest.json --full-out preview/latest_v2.json --readme-out preview/README.md
+
+# 从本地完整快照重建看板，缺少可读完整版时回退到兼容版
+uv run python -m src.render_readme --readme-out preview/dashboard.md
 
 # 仅模拟运行，不写入文件
 uv run python -m src.main --dry-run
@@ -192,12 +202,17 @@ uv run python -m src.main --dry-run
 # 仅抓取单款游戏
 uv run python -m src.main --only zzz
 
-# 导出静态 HTML 帮助/兑换码/维护/游戏卡片（用于离线浏览器预览；附加 --render-image 可在装有 playwright 时导出图片）
+# 从本地快照导出卡片。订阅预览使用示例订阅
 uv run python -m src.main --export-help-html help_preview.html
-uv run python -m src.main --export-codes-html codes_preview.html --game 绝区零
+uv run python -m src.main --export-subs-html subs_preview.html --card-theme light
+uv run python -m src.main --export-codes-html codes_preview.html --game 绝区零 --server global
 uv run python -m src.main --export-maint-html maint_preview.html
-uv run python -m src.main --export-games-html games_preview.html
+uv run python -m src.main --export-games-html games_preview.png --render-image
 ```
+
+省略 `--full-out` 时，完整快照放在 `--out` 同目录的 `latest_v2.json`。请为两份快照和看板指定不同路径。所有选定游戏的兑换码与维护来源全部失败时返回退出码 1 并保留原文件。输出路径冲突或游戏 ID 无效时返回 2。缺少一部分来源会在日志中显示 `partial`。
+
+`--card-theme` 支持 `dark`、`light` 和 `auto`。本机有可用的 Playwright 和浏览器时，`--render-image` 按后缀导出 PNG 或 JPEG。传入 `.html` 路径时图片写到同名 `.jpg`。渲染不可用时回退到 HTML。
 
 运行测试与代码规范检查：
 
@@ -246,7 +261,7 @@ uv run pytest -q
 
 - 对已确认误收或串服的码，用 `suppress_codes` 指定 `游戏ID:区服:码`。也兼容旧的 `区服:码` 和全局码。
 - 对来源冲突的码，用 `hold_undated` 指定 `游戏ID:区服:码`。只在缺少截止时间时暂缓展示，得到明确有效期后再按期判断。
-- 手工确认的常驻码使用 `status="active"` 和 `expire_at=null`。已有明确截止时间的码仍会按期下架。
+- 手工确认的常驻码使用 `status="active"` 和 `expire_at=null`。快照中的“人工常驻”标记便于安装了不同规则的客户端识别。已有明确截止时间的码仍会按期下架。
 - 给已有条目补充平台限制等信息时，可在该条人工记录设置 `only_if_present: true`。它不会凭空新增兑换码，也不会阻止正常的清单下架。
 
 ---

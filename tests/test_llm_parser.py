@@ -7,7 +7,50 @@ import httpx
 import respx
 
 from src.config import CN_TZ
+from src.http_client import format_http_error
 from src.llm_parser import LLMParser
+
+
+def test_http_summary_omits_credentials_query_and_fragment() -> None:
+    url = "https://alice:secret@example.com/news?private=123#hidden"
+    req = httpx.Request("GET", url)
+    error = httpx.HTTPStatusError("failed", request=req, response=httpx.Response(403))
+    assert format_http_error(error) == "HTTP 403 Forbidden (https://example.com/news)"
+    assert format_http_error(RuntimeError("failed\n" + url)) == "failed https://example.com/news"
+    assert format_http_error(httpx.ReadTimeout("")) == "ReadTimeout"
+
+
+async def test_null_or_invalid_codes_do_not_discard_maintenance():
+    parser = LLMParser("key", "https://llm.local/v1", "model")
+    ref = datetime(2026, 12, 20, tzinfo=CN_TZ)
+    for codes in (None, [{"code": "TEST001", "expire_at": "bad"}, {"code": "TEST002"}]):
+        data = {"start_time": ref.isoformat(), "codes": codes}
+        reply = {"choices": [{"message": {"content": json.dumps(data)}}]}
+        with respx.mock() as router:
+            router.post("https://llm.local/v1/chat/completions").respond(200, json=reply)
+            async with httpx.AsyncClient() as client:
+                item = await parser.parse(client, "维护，TEST001 / TEST002", ref)
+        assert item.start_time == ref
+        assert [c.code for c in item.codes] == (["TEST002"] if codes else [])
+
+
+async def test_vision_rejects_untrusted_origins_and_does_not_follow_redirects():
+    calls = []
+
+    def reject(request):
+        calls.append(str(request.url))
+        return httpx.Response(302, headers={"location": "https://example.org/image"})
+
+    parser = LLMParser("key", "https://llm.local/v1", vision_model="test")
+    urls = [
+        "https://example.org/news.jpg", "https://yh.wanmei.com:8443/x",
+        "https://test@yh.wanmei.com/x", "https://yh.wanmei.com/img.jpg",
+    ]
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(reject), follow_redirects=True
+    ) as client:
+        assert await parser.parse_images(client, urls, datetime(2026, 12, 20, tzinfo=CN_TZ)) == []
+    assert calls == [urls[-1]]
 
 
 def test_from_env_disabled_when_missing(monkeypatch) -> None:

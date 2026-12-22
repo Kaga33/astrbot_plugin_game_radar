@@ -19,22 +19,22 @@ from ..models import (
     is_legacy_ascii_code,
     is_valid_redeem_code,
 )
+from ._maintenance import build_english_maintenance
 from ._taptap import official_posts
 from ._web_utils import (
+    _MONTH_MAP,
     _REGION_ONLY_RE,
-    extract_en_compensation,
+    fetch_pockettactics_codes,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
     is_valid_promo_code,
-    parse_english_maintenance_range,
     parse_iso_to_cn,
-    parse_pockettactics_codes,
     parse_prydwen_codes,
     request_text,
     strip_style_script_html,
 )
-from .base import BaseGameAdapter, compute_maintenance_status
+from .base import BaseGameAdapter
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
@@ -253,11 +253,14 @@ class NikkeAdapter(BaseGameAdapter):
         super().__init__(client, llm, now)
         self._sem = asyncio.Semaphore(3)
         self._news_cache: list[tuple[str, str, str]] | None = None
+        self._news_detail_failed = False
         self._gg_blocked = False
 
     async def _fetch_nikke_gg_news_articles(self) -> list[tuple[str, str, str]]:
         """Fetch recent relevant nikke.gg news articles as (title, url, text)."""
         if self._news_cache is not None:
+            if self._news_detail_failed:
+                self.note_issue("global/Nikke.gg-detail")
             return self._news_cache
 
         listing_html = await request_text(self.client, "GET", NIKKE_GG_NEWS_URL)
@@ -281,6 +284,7 @@ class NikkeAdapter(BaseGameAdapter):
                 try:
                     page_html = await request_text(self.client, "GET", url)
                 except Exception as exc:
+                    self._news_detail_failed = True
                     self.note_issue("global/Nikke.gg-detail")
                     logger.debug("NIKKE news detail failed (%s): %s", url, format_http_error(exc))
                     return None
@@ -435,7 +439,7 @@ class NikkeAdapter(BaseGameAdapter):
             raise ValueError("Prydwen 妮姬清单核实日期缺失或过旧")
         if "Active NIKKE Codes" not in page:
             raise ValueError("Prydwen 返回了非妮姬清单")
-        rows, expired = parse_prydwen_codes(page)
+        rows, expired = parse_prydwen_codes(page, now=self.now)
         if not rows and "No active codes are listed" not in page:
             raise ValueError("Prydwen 妮姬活跃区缺失")
         codes: list[RedeemCode] = []
@@ -455,11 +459,15 @@ class NikkeAdapter(BaseGameAdapter):
         if not _TABLE_RE.search(page_html):
             raise ValueError("Nikke.gg 缺少兑换码表")
         checked = re.search(
-            r"Last checked:\s*(\w+ \d{1,2}, 20\d{2})", strip_style_script_html(page_html)
+            r"Last checked:\s*(\w+)\.?\s+(\d{1,2}),\s*(20\d{2})",
+            strip_style_script_html(page_html), re.I,
         )
         if checked:
-            checked_at = datetime.strptime(checked[1], "%B %d, %Y").replace(tzinfo=CN_TZ)
-            if self.now - checked_at > timedelta(days=30):
+            month = _MONTH_MAP.get(checked[1].lower())
+            if not month:
+                raise ValueError("Nikke.gg 核验日期缺失月份")
+            checked_at = datetime(int(checked[3]), month, int(checked[2]), tzinfo=CN_TZ)
+            if not timedelta(0) <= self.now - checked_at <= timedelta(days=30):
                 raise ValueError("Nikke.gg 兑换码表长期未核验")
         results: list[RedeemCode] = []
         expired_codes: set[str] = set()
@@ -528,23 +536,7 @@ class NikkeAdapter(BaseGameAdapter):
         return results, expired_codes
 
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
-        page_html = await request_text(self.client, "GET", POCKETTACTICS_CODES_URL)
-        results: list[RedeemCode] = []
-        for code, reward, channel, tags, li_text in parse_pockettactics_codes(
-            page_html, now=self.now
-        ):
-            results.extend(
-                await self.build_codes_from_text(
-                    title="PocketTactics NIKKE Codes",
-                    text=li_text,
-                    source_url=POCKETTACTICS_CODES_URL,
-                    server="global",
-                    channel=channel,
-                    tags=tags,
-                    structured_codes=[(code, reward, None)],
-                )
-            )
-        return results
+        return await fetch_pockettactics_codes(self, POCKETTACTICS_CODES_URL, "NIKKE")
 
     async def _fetch_news_codes(self) -> list[RedeemCode]:
         articles = await self._fetch_nikke_gg_news_articles()
@@ -621,7 +613,7 @@ class NikkeAdapter(BaseGameAdapter):
             listed, archived = await self._fetch_prydwen_codes()
             expired_global.update(archived)
             all_codes = _merge_codes(all_codes, listed)
-            self.mark_authoritative_code_scope(NIKKE_PRYDWEN, "global")
+            self.mark_authoritative_code_scope(NIKKE_PRYDWEN, "global", codes=listed)
             succeeded += 1
         except Exception as exc:
             last_exc = exc
@@ -639,8 +631,8 @@ class NikkeAdapter(BaseGameAdapter):
             expired_global.update(code for code, srv in hayasa_expired if srv == "global")
             all_codes = _merge_codes(all_codes, hayasa_codes)
             succeeded += 1
-            self.mark_authoritative_code_scope(NIKKE_HAYASA_WEB_URL, *covered)
-            self.mark_authoritative_code_scope(NIKKE_HAYASA_CODES_URL, *covered)
+            self.mark_authoritative_code_scope(NIKKE_HAYASA_WEB_URL, *covered, codes=hayasa_codes)
+            self.mark_authoritative_code_scope(NIKKE_HAYASA_CODES_URL, *covered, codes=hayasa_codes)
             hayasa_has_fresh_global = any(
                 c.server == "global" and c.code not in expired_global and "往期" not in c.tags
                 for c in hayasa_codes
@@ -664,7 +656,7 @@ class NikkeAdapter(BaseGameAdapter):
                 filtered_gg = [c for c in gg_codes if c.code not in expired_global]
                 all_codes = _merge_codes(all_codes, filtered_gg)
                 succeeded += 1
-                self.mark_authoritative_code_scope(NIKKE_GG_CODES_URL, "global")
+                self.mark_authoritative_code_scope(NIKKE_GG_CODES_URL, "global", codes=filtered_gg)
                 gg_has_fresh_global = any("往期" not in c.tags for c in filtered_gg)
             except Exception as exc:
                 last_exc = exc
@@ -700,7 +692,9 @@ class NikkeAdapter(BaseGameAdapter):
                 ]
                 all_codes = _merge_codes(all_codes, pt_codes)
                 succeeded += 1
-                self.mark_authoritative_code_scope(POCKETTACTICS_CODES_URL, "global")
+                self.mark_authoritative_code_scope(
+                    POCKETTACTICS_CODES_URL, "global", codes=pt_codes
+                )
             except Exception as exc:
                 last_exc = exc
                 self.note_issue("global/PocketTactics")
@@ -737,7 +731,9 @@ class NikkeAdapter(BaseGameAdapter):
             self.client, "737341", "type=group_label&group_label_id=2079252",
             re.compile(r"停服更新公告|活动更新公告|停服维护公告|临时维护公告"),
         ):
-            if "不停服" in title or not re.search(r"停服(?:维护|更新)|预计维护时间", text[:450]):
+            if re.search(r"(?:不|无需|无须|不需要)\s*停服|热更新", f"{title}\n{text[:450]}"):
+                continue
+            if not re.search(r"停服(?:维护|更新)|预计维护时间", text[:450]):
                 continue
             if match := re.search(
                 r"(\d{1,2}月\d{1,2}日)(?:凌晨|上午)?(\d{1,2})点至(\d{1,2})点", text[:300]
@@ -748,7 +744,11 @@ class NikkeAdapter(BaseGameAdapter):
             info = await self.build_maintenance_from_text(
                 title=title, text=text[:900], source_url=url, server="cn",
             )
-            if info and abs(info.start_time - published) < timedelta(days=14):
+            if (
+                info and info.end_time
+                and timedelta(0) < info.end_time - info.start_time <= timedelta(days=1)
+                and abs(info.start_time - published) < timedelta(days=14)
+            ):
                 if reward := re.search(r"发放([^。]+?)作为停服补偿", text):
                     info.compensation = reward[1]
                 results.append(info)
@@ -762,33 +762,13 @@ class NikkeAdapter(BaseGameAdapter):
         for title, url, text in articles:
             if not is_en_maintenance_title(title):
                 continue
-            start, end = parse_english_maintenance_range(
-                text, self.now, default_tz=_UTC9, require_context=True
+            info = build_english_maintenance(
+                game_id=self.game_id, now=self.now, title=title, text=text, source_url=url,
+                default_tz=_UTC9, default_hours=4,
             )
-            if start is None:
-                continue
-            key = (title, start)
-            if key in seen:
-                continue
-            seen.add(key)
-            end_estimated = end is None
-            if end is None:
-                end = start + timedelta(hours=4)
-            results.append(
-                MaintenanceInfo(
-                    game_id=self.game_id,
-                    server="global",
-                    version=None,
-                    title=title,
-                    start_time=start,
-                    end_time=end,
-                    end_time_estimated=end_estimated,
-                    compensation=extract_en_compensation(text),
-                    status=compute_maintenance_status(self.now, start, end),
-                    source_url=url,
-                    updated_at=self.now,
-                )
-            )
+            if info and (title, info.start_time) not in seen:
+                seen.add((title, info.start_time))
+                results.append(info)
         return results
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:

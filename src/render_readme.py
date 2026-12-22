@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import html
 import re
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 from .code_ranking import filter_and_sort_codes
-from .config import LATEST_PATH, README_PATH, atomic_write_text
+from .config import LATEST_PATH, MANUAL_PATH, README_PATH, atomic_write_text
 from .models import MaintenanceInfo, RadarData, RedeemCode
 
 RADAR_START = "<!-- RADAR_START -->"
@@ -32,7 +34,26 @@ _STATUS_LABEL = {
 
 
 def _esc(text: str) -> str:
-    return text.replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").strip()
+    value = html.escape(" ".join(text.splitlines()).strip(), quote=False)
+    return re.sub(r"([\\|`\[\]*_~])", r"\\\1", value)
+
+
+def _link(title: str, url: str) -> str:
+    """Keep unknown schemes, malformed hosts and credentials out of Markdown links."""
+    label = _esc(title)
+    try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme not in {"http", "https"} or not parts.hostname
+            or parts.username is not None or "\\" in url or re.search(r"\s", parts.netloc)
+        ):
+            return label
+        # Accessing port also validates its syntax and range.
+        _ = parts.port
+    except ValueError:
+        return label
+    dest = quote(url, safe=":/?#@!$&'+,;=%-._~")
+    return f"[{label}]({dest})"
 
 
 def _fmt_dt(dt: datetime | None) -> str:
@@ -51,8 +72,7 @@ def _render_maintenance_table(items: list[MaintenanceInfo]) -> list[str]:
     ]
     for m in items:
         ver = _esc(m.version or "-")
-        raw_title = _esc(m.title)
-        title = f"[{raw_title}]({m.source_url})" if m.source_url else raw_title
+        title = _link(m.title, m.source_url)
         if show_server:
             srv_tag = "国服" if m.server == "cn" else "国际服"
             title = f"[{srv_tag}] {title}"
@@ -85,8 +105,7 @@ def _render_codes_table(items: list[RedeemCode]) -> list[str]:
             server_label += f" [{'、'.join(_esc(t) for t in c.tags)}]"
         rewards = _esc(c.rewards or "-")
         expire_str = _fmt_dt(c.expire_at)
-        src_title = _esc(c.source_title or "查看公告")
-        src_cell = f"[{src_title}]({c.source_url})" if c.source_url else src_title
+        src_cell = _link(c.source_title or "查看公告", c.source_url)
         lines.append(f"| `{c.code}` | {server_label} | {rewards} | {expire_str} | {src_cell} |")
     lines.append("")
     return lines
@@ -99,7 +118,8 @@ def render_dashboard(data: RadarData) -> str:
         "",
     ]
     for game_id, game in data.games.items():
-        lines.append(f"### {game.name} (`{game_id}`)")
+        safe_id = " ".join(game_id.split()).replace("`", "")
+        lines.append(f"### {_esc(game.name)} (`{safe_id}`)")
         lines.append("")
         lines.append("#### 版本更新维护")
         lines.append("")
@@ -130,8 +150,11 @@ def render_standalone_readme(dashboard_block: str) -> str:
                 f"[Kaga33/astrbot_plugin_game_radar]({MAIN_REPO_URL})"
             ),
             "",
-            f"- GitHub Raw：`{RAW_DATA_URL}`",
-            f"- jsDelivr 镜像：`{JSDELIVR_DATA_URL}`",
+            "本看板使用完整快照，包含中文兑换码。",
+            "",
+            f"- 完整快照 [GitHub Raw]({RAW_DATA_URL.replace('latest.', 'latest_v2.')})"
+            f" · [jsDelivr]({JSDELIVR_DATA_URL.replace('latest.', 'latest_v2.')})",
+            f"- 兼容快照 [GitHub Raw]({RAW_DATA_URL}) · [jsDelivr]({JSDELIVR_DATA_URL})",
             "",
             "---",
             "",
@@ -172,20 +195,34 @@ def update_readme(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="根据 latest.json 生成实时雷达看板 Markdown")
+    parser = argparse.ArgumentParser(description="优先读取 latest_v2.json 生成实时雷达看板")
     parser.add_argument(
         "--readme-out",
         default=None,
-        help="指定看板 Markdown 输出路径（默认更新主仓库 README.md）",
+        help="指定独立看板输出路径（默认仅更新主 README 的动态标记区域）",
     )
     args = parser.parse_args(argv)
-    if not LATEST_PATH.exists():
-        print(f"未找到数据文件：{LATEST_PATH}", file=sys.stderr)
-        return 1
-    data = RadarData.model_validate_json(LATEST_PATH.read_text(encoding="utf-8"))
-    block = render_dashboard(data)
     target = Path(args.readme_out) if args.readme_out else README_PATH
-    changed = update_readme(target, block, standalone_if_missing_markers=True)
+    full_path = LATEST_PATH.with_name("latest_v2.json")
+    if target.resolve() in {p.resolve() for p in (LATEST_PATH, full_path, MANUAL_PATH)}:
+        print("看板路径与数据文件冲突", file=sys.stderr)
+        return 2
+    main_target = target.resolve() == README_PATH.resolve()
+    if main_target and not has_radar_markers(target):
+        print("主 README 无动态标记，已跳过写入。请用 --readme-out 指定独立看板。")
+        return 0
+    for path in (full_path, LATEST_PATH):
+        try:
+            data = RadarData.model_validate_json(path.read_text(encoding="utf-8"))
+            break
+        except (OSError, ValueError):
+            continue
+    else:
+        print("未找到可读的完整或兼容快照", file=sys.stderr)
+        return 1
+    changed = update_readme(
+        target, render_dashboard(data), standalone_if_missing_markers=not main_target
+    )
     print(f"README 已更新：{changed} ({target})")
     return 0
 

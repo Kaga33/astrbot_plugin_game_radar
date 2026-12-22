@@ -12,18 +12,18 @@ from ..extractors import extract_codes, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
+from ._maintenance import build_english_maintenance
 from ._web_utils import (
     _REGION_ONLY_RE,
     _parse_en_dt,
     _parse_tz_token,
-    extract_en_compensation,
+    fetch_pockettactics_codes,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
     is_valid_promo_code,
     parse_english_maintenance_range,
     parse_iso_to_cn,
-    parse_pockettactics_codes,
     request_text,
     strip_style_script_html,
 )
@@ -107,7 +107,10 @@ def _published_at(value: Any, default: datetime) -> datetime:
 def _nexon_expiry(text: str, published: datetime) -> datetime | None:
     # Dates without a year are relative to the article, not today's scrape.
     for match in _EN_COUPON_END.finditer(text):
-        end = _parse_en_dt(match[1], _parse_tz_token(match[2], UTC), published)
+        tz = _parse_tz_token(match[2], UTC)
+        if tz is None:
+            continue
+        end = _parse_en_dt(match[1], tz, published)
         if end:
             return end.astimezone(CN_TZ)
     if event := re.search(r"(?:Coupon|Event)\s+(?:Period|Schedule)\s*:?\s*([^\n]+)", text, re.I):
@@ -174,8 +177,10 @@ def _parse_jp_maintenance_range(text: str) -> tuple[datetime | None, datetime | 
         m2 = int(m.group("m2") or m.group("m1"))
         d2 = int(m.group("d2") or m.group("d1"))
         end_jst = datetime(y2, m2, d2, int(m.group("h2")), int(m.group("min2")), tzinfo=_UTC9)
-        if end_jst <= start_jst:
+        if not m.group("y2") and end_jst < start_jst:
             end_jst += timedelta(days=1)
+        if not timedelta(0) < end_jst - start_jst <= timedelta(days=1):
+            return None, None
     except ValueError:
         return None, None
     return start_jst.astimezone(CN_TZ), end_jst.astimezone(CN_TZ)
@@ -202,6 +207,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         self._cn_issue = False
         self._en_cache: dict[int, list[tuple[int, int, str, datetime]]] = {}
         self._en_board_errors: dict[int, Exception] = {}
+        self._en_partial_boards: set[int] = set()
         self._en_error: Exception | None = None
         self._logged_errors: list[Exception] = []
         self._jp_cache: tuple[dict[str, Any], list[_Thread]] | None = None
@@ -261,8 +267,12 @@ class BlueArchiveAdapter(BaseGameAdapter):
             if board_id in self._en_board_errors:
                 last_exc = self._en_board_errors[board_id]
                 self.note_issue(f"global/Nexon-{board_id}")
+                if is_http_status(last_exc, 403):
+                    break
                 continue
             if board_id in self._en_cache:
+                if board_id in self._en_partial_boards:
+                    self.note_issue(f"global/Nexon-{board_id}")
                 for row in self._en_cache[board_id]:
                     rows.setdefault(row[1], row)
                 ok_boards += 1
@@ -301,6 +311,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     try:
                         published = _published_at(th.get("createDate"), self.now)
                     except (TypeError, ValueError, OverflowError, OSError):
+                        self._en_partial_boards.add(board_id)
                         self.note_issue(f"global/Nexon-{board_id}")
                         continue
                     if board_id == _NEXON_SPECIAL_BOARD and published > self.now:
@@ -317,8 +328,13 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 self.note_issue(issue)
                 self._en_board_errors[board_id] = exc
                 if is_http_status(exc, 403):
-                    self._en_error = exc
-                    raise
+                    if not ok_boards:
+                        self._en_error = exc
+                        raise
+                    # A blocked board is not evidence that the earlier lists or
+                    # their detail endpoint are unavailable. Keep their results.
+                    self._log_source_failure("board", issue, exc=exc)
+                    break
                 logger.warning("BA EN board %s failed: %s", board_id, format_http_error(exc))
 
         if not ok_boards and last_exc:
@@ -457,6 +473,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 source_url=url,
                 server="cn",
                 channel=channel,
+                published_at=published,
                 structured_codes=candidates,
             )
             results.extend(
@@ -504,6 +521,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     text=text,
                     source_url=thread.url,
                     server="global",
+                    published_at=thread.published,
                     channel=infer_channel(f"{thread.title}\n{filtered}", default=""),
                     structured_codes=[(code, reward, expiry) for code, reward in rows.items()],
                 )
@@ -540,6 +558,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 server="global",
                 channel="日服",
                 tags=["日服"],
+                published_at=page.published,
                 structured_codes=candidates,
             )
             results.extend(
@@ -550,23 +569,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         return results
 
     async def _fetch_pockettactics_codes(self) -> list[RedeemCode]:
-        page_html = await request_text(self.client, "GET", BA_POCKETTACTICS_CODES_URL)
-        results: list[RedeemCode] = []
-        for code, reward, channel, tags, li_text in parse_pockettactics_codes(
-            page_html, now=self.now
-        ):
-            results.extend(
-                await self.build_codes_from_text(
-                    title="PocketTactics Blue Archive Codes",
-                    text=li_text,
-                    source_url=BA_POCKETTACTICS_CODES_URL,
-                    server="global",
-                    channel=channel,
-                    tags=tags,
-                    structured_codes=[(code, reward, None)],
-                )
-            )
-        return results
+        return await fetch_pockettactics_codes(self, BA_POCKETTACTICS_CODES_URL, "Blue Archive")
 
     async def _fetch_cn_maintenance(self) -> list[MaintenanceInfo]:
         rows = await self._get_cn_news()
@@ -594,51 +597,26 @@ class BlueArchiveAdapter(BaseGameAdapter):
         for thread in threads:
             title = thread.title
             text = strip_style_script_html(thread.html)
-            if "maintenance" not in title.lower() and "maintenance" not in text[:600].lower():
-                continue
-            if re.search(r"\b(?:without|no) (?:server )?maintenance\b", text[:600], re.I):
-                continue
             # Select the downtime explicitly, not a reward-claim or in-game event range.
             schedule = re.search(r"(?im)^\s*(?:1\.\s*)?(?:Date|Time)\s*:\s*([^\n]+)", text)
-            start, end = parse_english_maintenance_range(
-                schedule[1] if schedule else text,
-                thread.published,
-                default_tz=UTC,
-                require_context=not schedule,
+            reward = re.search(r"(?im)^\s*3\.\s*Rewards?:\s*([^\n]+)", text)
+            info = build_english_maintenance(
+                game_id=self.game_id, now=self.now, title=title, text=text, source_url=thread.url,
+                default_tz=UTC, default_hours=4, published=thread.published,
+                schedule=schedule[1] if schedule else None,
+                fallback_reward=reward[1].strip()[:200] if reward else "",
             )
-            if start is None or start in seen:
-                continue
-            seen.add(start)
-            end_estimated = end is None
-            if end is None:
-                end = start + timedelta(hours=4)
-            compensation = extract_en_compensation(text)
-            if not compensation and (
-                reward := re.search(r"(?im)^\s*3\.\s*Rewards?:\s*([^\n]+)", text)
-            ):
-                compensation = reward[1].strip()[:200]
-            results.append(
-                MaintenanceInfo(
-                    game_id=self.game_id,
-                    server="global",
-                    version=None,
-                    title=title,
-                    start_time=start,
-                    end_time=end,
-                    end_time_estimated=end_estimated,
-                    compensation=compensation,
-                    status=compute_maintenance_status(self.now, start, end),
-                    source_url=thread.url,
-                    updated_at=self.now,
-                )
-            )
+            if info and info.start_time not in seen:
+                seen.add(info.start_time)
+                results.append(info)
         return results
 
     async def _fetch_jp_maintenance(self) -> list[MaintenanceInfo]:
         index_data, pages = await self._get_jp_notices()
         results: list[MaintenanceInfo] = []
 
-        # Prefer Maintenance notice HTML when available, enriched with Maintenance block
+        # A separate structured block may describe a different window. Never attach
+        # it to an undated page just because the page mentions maintenance.
         jp_maint_block = index_data.get("Maintenance")
         block_start = (
             parse_iso_to_cn(jp_maint_block.get("StartDate"), default_tz=_UTC9)
@@ -651,22 +629,22 @@ class BlueArchiveAdapter(BaseGameAdapter):
             else None
         )
 
-        matched_page = False
+        seen: set[datetime] = set()
         if self._jp_detail_error and not pages and block_start is None:
             raise self._jp_detail_error
         for page in pages:
             title, url, text = page.title, page.url, strip_style_script_html(page.html)
             if "メンテナンス" not in title:
                 continue
-            start, end = _parse_jp_maintenance_range(text)
-            if start is None:
-                start, end = block_start, block_end
-            if start is None:
+            _, marker, window = text.partition("実施時間")
+            start, end = _parse_jp_maintenance_range(window[:120]) if marker else (None, None)
+            if "中止" in title or re.search(r"メンテナンス.{0,12}中止", text):
+                if start is not None:
+                    seen.add(start)
                 continue
-            matched_page = True
-            end_estimated = end is None
-            if end is None:
-                end = start + timedelta(hours=6)
+            if not start or not end or start in seen:
+                continue
+            seen.add(start)
             results.append(
                 MaintenanceInfo(
                     game_id=self.game_id,
@@ -675,7 +653,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     title=f"[日服] {title}",
                     start_time=start,
                     end_time=end,
-                    end_time_estimated=end_estimated,
+                    end_time_estimated=False,
                     compensation="",
                     status=compute_maintenance_status(self.now, start, end),
                     source_url=url,
@@ -683,9 +661,15 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 )
             )
 
-        if not matched_page and block_start is not None:
+        if block_start is not None and block_start not in seen:
             end = block_end or (block_start + timedelta(hours=6))
             block_title = str(jp_maint_block.get("Text") or "メンテナンス")
+            if (
+                "中止" in block_title
+                or not timedelta(0) < end - block_start <= timedelta(days=1)
+                or (jp_maint_block.get("EndDate") and block_end is None)
+            ):
+                return results
             results.append(
                 MaintenanceInfo(
                     game_id=self.game_id,
@@ -721,7 +705,11 @@ class BlueArchiveAdapter(BaseGameAdapter):
             aid = str(row.get("id", ""))
             if not aid.isdigit() or not row.get("publishTime"):
                 continue
-            published = _published_at(row["publishTime"], self.now)
+            try:
+                published = _published_at(row["publishTime"], self.now)
+            except (TypeError, ValueError, OverflowError, OSError):
+                self.note_issue("global/日服公告日期")
+                continue
             if not timedelta(0) <= self.now - published <= timedelta(days=60):
                 continue
             summary = str(row.get("summary", ""))
@@ -789,14 +777,17 @@ class BlueArchiveAdapter(BaseGameAdapter):
             self._fetch_pockettactics_codes,
         ):
             try:
-                for item in await fetcher():
+                items = await fetcher()
+                for item in items:
                     key = (item.code, item.server)
                     if key not in seen:
                         seen.add(key)
                         all_codes.append(item)
                 succeeded += 1
                 if fetcher == self._fetch_pockettactics_codes:
-                    self.mark_authoritative_code_scope(BA_POCKETTACTICS_CODES_URL, "global")
+                    self.mark_authoritative_code_scope(
+                        BA_POCKETTACTICS_CODES_URL, "global", codes=items
+                    )
             except Exception as exc:
                 last_exc = exc
                 self._log_source_failure(
@@ -806,7 +797,9 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 )
 
         if succeeded == 0 and last_exc is not None:
-            raise RuntimeError(f"All Blue Archive code sources failed: {last_exc}") from last_exc
+            raise RuntimeError(
+                f"All Blue Archive code sources failed: {format_http_error(last_exc)}"
+            ) from last_exc
         return all_codes
 
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
@@ -838,6 +831,6 @@ class BlueArchiveAdapter(BaseGameAdapter):
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(
-                f"All Blue Archive maintenance sources failed: {last_exc}"
+                f"All Blue Archive maintenance sources failed: {format_http_error(last_exc)}"
             ) from last_exc
         return all_maint

@@ -16,14 +16,13 @@ from ._web_utils import (
     _parse_en_dt,
     _parse_tz_token,
     extract_en_compensation,
+    fetch_pockettactics_codes,
     infer_channel,
     is_en_maintenance_title,
     is_single_use_code_line,
     is_valid_promo_code,
     parse_english_maintenance_range,
     parse_iso_to_cn,
-    parse_pockettactics_codes,
-    request_text,
 )
 from .base import compute_maintenance_status
 from .kuro_base import _NO_DOWNTIME, BaseKuroAdapter, _has_kuro_outage, _parse_menu_time
@@ -362,8 +361,12 @@ class PGRAdapter(BaseKuroAdapter):
             self.note_issue("global/GachaFeed")
             logger.info("战双国际服 GachaFeed 跳过：%s", format_http_error(exc))
         try:
-            page_html = await request_text(self.client, "GET", PGR_POCKETTACTICS_CODES_URL)
-            rows = parse_pockettactics_codes(page_html, now=self.now)
+            listing = await fetch_pockettactics_codes(
+                self, PGR_POCKETTACTICS_CODES_URL, "Punishing: Gray Raven"
+            )
+            self.mark_authoritative_code_scope(PGR_POCKETTACTICS_CODES_URL, "global", codes=listing)
+            results.extend(listing)
+            return results, succeeded + 1, None
         except Exception as exc:
             self.note_issue("global/PocketTactics")
             summary = format_http_error(exc)
@@ -382,18 +385,3 @@ class PGRAdapter(BaseKuroAdapter):
                     summary,
                 )
             return results, succeeded, exc
-
-        for code, reward, channel, tags, li_text in rows:
-            results.extend(
-                await self.build_codes_from_text(
-                    title="PocketTactics Punishing: Gray Raven Codes",
-                    text=li_text,
-                    source_url=PGR_POCKETTACTICS_CODES_URL,
-                    server="global",
-                    channel=channel,
-                    tags=tags,
-                    structured_codes=[(code, reward, None)],
-                )
-            )
-        self.mark_authoritative_code_scope(PGR_POCKETTACTICS_CODES_URL, "global")
-        return results, succeeded + 1, None

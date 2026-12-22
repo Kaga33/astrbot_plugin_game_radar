@@ -8,15 +8,19 @@ import time
 import unicodedata
 import weakref
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 
 from ..config import CN_TZ
 from ..extractors import extract_codes, html_to_text
-from ..http_client import format_http_error, is_http_status
+from ..http_client import format_http_error, is_http_status, url_for_log
 from ..logger import logger
+
+if TYPE_CHECKING:
+    from ..models import RedeemCode
+    from .base import BaseGameAdapter
 
 _SCRIPT_STYLE_RE = re.compile(
     r"<(script|style|noscript)[^>]*>.*?</\1>",
@@ -133,15 +137,19 @@ _EN_DT_TOKEN = (
 _EN_END_TOKEN = (
     rf"(?:{_EN_DT_TOKEN}|\d{{1,2}}\s*:\s*\d{{2}}(?::\d{{2}})?(?:\s*(?:AM|PM))?)"
 )
+_EN_TZ_TOKEN = r"(?:UTC|GMT)(?:\s*[+-]\s*\d{1,2}(?::\d{2})?)?|JST|KST|PST|PDT|EST|EDT|CST"
 _EN_RANGE_RE = re.compile(
-    rf"(?P<start>{_EN_DT_TOKEN})\s*(?:-|–|—|~|～|\bto\b)\s*(?P<end>{_EN_END_TOKEN})"
-    rf"(?:\s*\(?(?P<tz>(?:UTC|GMT)\s*[+-]\s*\d{{1,2}}(?::\d{{2}})?|UTC|GMT|JST|KST|PST|PDT|EST|EDT)\)?)?",
+    rf"(?P<start>{_EN_DT_TOKEN})(?:\s*\(?(?P<start_tz>{_EN_TZ_TOKEN})\)?)?"
+    rf"\s*(?:-|–|—|~|～|\bto\b)\s*(?P<end>{_EN_END_TOKEN})"
+    rf"(?:\s*\(?(?P<tz>{_EN_TZ_TOKEN})\)?)?",
     re.IGNORECASE,
 )
 
 # Common English / CSS / UI uppercase words that must never be treated as redeem codes
 _EN_WORD_BLACKLIST = {
     "ACTIVE",
+    "REDEEM",
+    "CODES",
     "EXPIRED",
     "WORKING",
     "REPORTED",
@@ -244,10 +252,10 @@ _EN_MAINT_CONTEXT_RE = re.compile(
     r"(?:expected\s+maintenance\s+(?:duration|time|period)|"
     r"(?:scheduled|server)\s+maintenance|"
     r"maintenance\s+(?:time|period|schedule|duration|hours)|"
-    r"update\s*(?:&|and)?\s*maintenance\s*time|"
-    r"\bdate\s*[:：])",
+    r"update\s*(?:&|and)?\s*maintenance\s*time)",
     re.IGNORECASE,
 )
+_EN_DATE_LABEL_RE = re.compile(r"^[ \t]*(?:1\.\s*)?date\s*[:：]", re.I | re.M)
 
 _PT_BLOCK_RE = re.compile(
     r"<(h[1-6]|p|summary|ul)[^>]*>(.*?)</\1>",
@@ -296,7 +304,7 @@ async def request_text(
                 logger.debug(
                     "HTTP %s %s failed (%s), retrying in %.1fs...",
                     method,
-                    url,
+                    url_for_log(url),
                     format_http_error(exc),
                     delay,
                 )
@@ -414,7 +422,7 @@ def parse_iso_to_cn(raw: str | None, *, default_tz: timezone = CN_TZ) -> datetim
     return dt.astimezone(CN_TZ).replace(microsecond=0)
 
 
-def _parse_tz_token(raw: str | None, default_tz: timezone) -> timezone:
+def _parse_tz_token(raw: str | None, default_tz: timezone) -> timezone | None:
     if not raw:
         return default_tz
     cleaned = raw.strip().upper().replace(" ", "")
@@ -425,6 +433,8 @@ def _parse_tz_token(raw: str | None, default_tz: timezone) -> timezone:
         sign = 1 if m.group(1) == "+" else -1
         hours = int(m.group(2))
         minutes = int(m.group(3) or 0)
+        if hours >= 24 or minutes >= 60:
+            return None
         return timezone(sign * timedelta(hours=hours, minutes=minutes))
     return default_tz
 
@@ -461,49 +471,36 @@ def _closest_year_tz(
     return min(candidates, key=lambda dt: abs((dt - ref_tz).total_seconds()))
 
 
-def _parse_en_dt(raw: str, tz: timezone, ref: datetime) -> datetime | None:
-    s = unicodedata.normalize("NFKC", raw).strip()
-    if m := _EN_DT_MONTH_RE.search(s):
-        month = _MONTH_MAP[m.group("month_name").lower()]
-        day = int(m.group("day"))
-        hour = _to_24h(int(m.group("hour")), m.group("ampm"))
-        minute = int(m.group("minute"))
-        second = int(m.group("second") or 0)
-        if m.group("year"):
-            try:
-                return datetime(int(m.group("year")), month, day, hour, minute, second, tzinfo=tz)
-            except ValueError:
-                return None
-        return _closest_year_tz(month, day, hour, minute, second, tz, ref)
+def _english_clock(match: re.Match[str]) -> tuple[int, int, int] | None:
+    hour = int(match["hour"])
+    if match["ampm"] and not 1 <= hour <= 12:
+        return None
+    hour = _to_24h(hour, match["ampm"])
+    minute, second = int(match["minute"]), int(match["second"] or 0)
+    if hour > 24 or minute > 59 or second > 59 or (hour == 24 and (minute or second)):
+        return None
+    return hour, minute, second
 
-    if m := _EN_DT_YMD_RE.search(s):
+
+def _parse_en_dt(raw: str, tz: timezone | None, ref: datetime) -> datetime | None:
+    if tz is None:
+        return None
+    s = unicodedata.normalize("NFKC", raw).strip()
+    m = _EN_DT_MONTH_RE.search(s) or _EN_DT_YMD_RE.search(s) or _EN_DT_MD_RE.search(s)
+    if not m or not (clock := _english_clock(m)):
+        return None
+    month_name = m.groupdict().get("month_name")
+    month = _MONTH_MAP[month_name.lower()] if month_name else int(m["month"])
+    day = int(m["day"])
+    hour, minute, second = clock
+    if m["year"]:
         try:
-            return datetime(
-                int(m.group("year")),
-                int(m.group("month")),
-                int(m.group("day")),
-                _to_24h(int(m.group("hour")), m.group("ampm")),
-                int(m.group("minute")),
-                int(m.group("second") or 0),
-                tzinfo=tz,
-            )
+            dt = datetime(int(m["year"]), month, day, hour % 24, minute, second, tzinfo=tz)
         except ValueError:
             return None
-
-    if m := _EN_DT_MD_RE.search(s):
-        month = int(m.group("month"))
-        day = int(m.group("day"))
-        hour = _to_24h(int(m.group("hour")), m.group("ampm"))
-        minute = int(m.group("minute"))
-        second = int(m.group("second") or 0)
-        if m.group("year"):
-            try:
-                return datetime(int(m.group("year")), month, day, hour, minute, second, tzinfo=tz)
-            except ValueError:
-                return None
-        return _closest_year_tz(month, day, hour, minute, second, tz, ref)
-
-    return None
+    else:
+        dt = _closest_year_tz(month, day, hour % 24, minute, second, tz, ref)
+    return dt + timedelta(days=1) if dt and hour == 24 else dt
 
 
 def parse_english_maintenance_range(
@@ -512,6 +509,7 @@ def parse_english_maintenance_range(
     *,
     default_tz: timezone = UTC,
     require_context: bool = False,
+    allow_date_label: bool = True,
 ) -> tuple[datetime | None, datetime | None]:
     """Parse English maintenance datetime ranges (e.g. UTC / UTC+9 / UTC+8) into CN_TZ."""
     normalized = unicodedata.normalize("NFKC", text)
@@ -521,10 +519,15 @@ def parse_english_maintenance_range(
 
     # Prefer ranges that appear near explicit maintenance timing headers
     candidate_matches: list[re.Match[str]] = []
-    for kw in _EN_MAINT_CONTEXT_RE.finditer(normalized):
-        nearby = [m for m in matches if 0 <= m.start() - kw.start() <= 180]
-        if nearby:
-            candidate_matches.extend(nearby)
+    for label in (_EN_MAINT_CONTEXT_RE, _EN_DATE_LABEL_RE):
+        if label is _EN_DATE_LABEL_RE and not allow_date_label:
+            break
+        for kw in label.finditer(normalized):
+            nearby = [m for m in matches if 0 <= m.start() - kw.start() <= 180]
+            if nearby:
+                candidate_matches.extend(nearby)
+                break
+        if candidate_matches:
             break
 
     if not candidate_matches:
@@ -538,33 +541,35 @@ def parse_english_maintenance_range(
         line_start = normalized.rfind("\n", 0, m.start()) + 1
         line_end = normalized.find("\n", m.end())
         line_slice = normalized[line_start : len(normalized) if line_end == -1 else line_end]
-        tz_str = (m.group("tz") or "").upper()
+        tz_str = (m["tz"] or m["start_tz"] or "").upper()
         if "ASIA" in line_slice.upper() or "UTC+8" in tz_str or "UTC+9" in tz_str:
             chosen = m
             break
 
-    tz = _parse_tz_token(chosen.group("tz"), default_tz)
-    start_local = _parse_en_dt(chosen.group("start"), tz, ref)
-    if start_local is None:
+    tz = _parse_tz_token(chosen["start_tz"] or chosen["tz"], default_tz)
+    if tz is None:
+        return None, None
+    end_tz = _parse_tz_token(chosen["tz"], tz)
+    start_local = _parse_en_dt(chosen["start"], tz, ref)
+    if start_local is None or end_tz is None:
         return None, None
 
-    end_raw = chosen.group("end").strip()
-    end_local = _parse_en_dt(end_raw, tz, start_local)
-    if end_local is None:
-        if tm := _EN_TIME_ONLY_RE.fullmatch(end_raw):
-            hour = _to_24h(int(tm.group("hour")), tm.group("ampm"))
-            minute = int(tm.group("minute"))
-            second = int(tm.group("second") or 0)
-            try:
-                end_local = start_local.replace(hour=hour, minute=minute, second=second)
-                if end_local <= start_local:
-                    end_local += timedelta(days=1)
-            except ValueError:
-                end_local = None
-
-    start_cn = start_local.astimezone(CN_TZ).replace(microsecond=0)
-    end_cn = end_local.astimezone(CN_TZ).replace(microsecond=0) if end_local is not None else None
-    return start_cn, end_cn
+    end_raw = chosen["end"].strip()
+    if tm := _EN_TIME_ONLY_RE.fullmatch(end_raw):
+        clock = _english_clock(tm)
+        if clock is None:
+            return None, None
+        hour, minute, second = clock
+        end_local = start_local.astimezone(end_tz).replace(
+            hour=hour % 24, minute=minute, second=second
+        )
+        if hour == 24 or end_local < start_local:
+            end_local += timedelta(days=1)
+    else:
+        end_local = _parse_en_dt(end_raw, end_tz, start_local)
+    if end_local is None or end_local <= start_local:
+        return None, None
+    return start_local.astimezone(CN_TZ), end_local.astimezone(CN_TZ)
 
 
 _REGION_ONLY_RE = re.compile(
@@ -583,7 +588,7 @@ _NON_GLOBAL_CARD = re.compile(
     r"(?:[-_ ]only)?", re.I,
 )
 _PT_MODIFIED = re.compile(
-    r"""(?:article:modified_time["']\s+content\s*=\s*|dateModified["']\s*:\s*)"""
+    r"""(?:<meta\b(?=[^>]*article:modified_time["'])[^>]*\bcontent\s*=\s*|dateModified["']\s*:\s*)"""
     r"""["']([^"']+)["']""", re.IGNORECASE,
 )
 
@@ -597,25 +602,29 @@ def parse_pockettactics_codes(
     """
     results: list[tuple[str, str, str, list[str], str]] = []
     seen: set[str] = set()
-    in_expired = False
+    in_active = False
     entered_expired_section = False
+    explicit_empty = False
     in_other_region = False
     if now is not None and (stamp := _PT_MODIFIED.search(page_html)):
         modified = parse_iso_to_cn(stamp.group(1))
         if modified is None or now - modified > timedelta(days=30):
             raise ValueError(f"PocketTactics 列表长期未更新 ({stamp.group(1)[:10]})")
 
-    for m in _PT_BLOCK_RE.finditer(page_html):
+    content = re.sub(
+        r"<(nav|header|footer|aside)\b[^>]*>.*?</\1>", "", page_html, flags=re.I | re.S
+    )
+    for m in _PT_BLOCK_RE.finditer(content):
         tag = m.group(1).lower()
         inner = m.group(2)
         if tag != "ul":
             heading = " ".join(strip_style_script_html(inner).split()).lower()
             is_heading_tag = tag.startswith("h")
-            if _REGION_ONLY_RE.search(heading):
-                in_other_region = True
-                continue
-            if "global" in heading and len(heading) < 80:
-                in_other_region = False
+            if (
+                not in_other_region and not _REGION_ONLY_RE.search(heading)
+                and re.search(r"\bno (?:active|working|new) (?:[\w: -]{1,40} )?codes\b", heading)
+            ):
+                explicit_empty = True
             is_short_label = len(heading) <= 60 and (
                 heading.endswith(":")
                 or "<strong" in inner.lower()
@@ -629,6 +638,14 @@ def parse_pockettactics_codes(
             )
             if not (is_heading_tag or is_short_label):
                 continue
+            if _REGION_ONLY_RE.search(heading):
+                if is_heading_tag or heading.endswith(":") or len(heading.split()) <= 5:
+                    in_other_region = True
+                continue
+            if "global" in heading or (
+                is_heading_tag and re.fullmatch(r"(?:active|working|new) codes:?", heading)
+            ):
+                in_other_region = False
 
             if "expired" in heading or (
                 is_heading_tag
@@ -637,7 +654,7 @@ def parse_pockettactics_codes(
                     for stop in ("what are ", "how do i ", "how to redeem", "more ", "related")
                 )
             ):
-                in_expired = True
+                in_active = False
                 if "expired" in heading:
                     entered_expired_section = True
             elif (
@@ -645,14 +662,16 @@ def parse_pockettactics_codes(
                 and "how" not in heading
                 and "what" not in heading
                 and (
-                    any(kw in heading for kw in ("active", "working"))
-                    or (not entered_expired_section and "new " in heading)
+                    re.search(r"\b(?:active|working)\b", heading)
+                    or (not entered_expired_section and re.search(
+                        r"\b(?:latest|new|global)\b.*\bcodes?\b", heading
+                    ))
                 )
             ):
-                in_expired = False
+                in_active = True
             continue
 
-        if in_expired or in_other_region:
+        if not in_active or in_other_region:
             continue
 
         for li_raw in _PT_LI_RE.findall(inner):
@@ -662,13 +681,14 @@ def parse_pockettactics_codes(
 
             code = ""
             reward = ""
-            if sm := _PT_STRONG_CODE_RE.search(li_raw):
+            for sm in _PT_STRONG_CODE_RE.finditer(li_raw):
                 cand = sm.group(2)
                 if is_valid_promo_code(cand):
                     code = cand.upper()
                     tail = " ".join(strip_style_script_html(li_raw[sm.end() :]).split())
                     reward = tail.lstrip(" -–—:|")[:120]
-            elif lm := _PT_LEADING_CODE_RE.match(li_text):
+                    break
+            if not code and (lm := _PT_LEADING_CODE_RE.match(li_text)):
                 cand = lm.group(1)
                 if is_valid_promo_code(cand):
                     code = cand.upper()
@@ -682,9 +702,30 @@ def parse_pockettactics_codes(
             tags = ["限额"] if _LIMITED_RE.search(li_text) else []
             results.append((code, reward, channel, tags, li_text))
 
-    if now is not None and not results and not entered_expired_section:
+    if now is not None and not results and not (explicit_empty and entered_expired_section):
         raise ValueError("PocketTactics 未找到有效兑换码列表结构")
     return results
+
+
+async def fetch_pockettactics_codes(
+    adapter: BaseGameAdapter, url: str, game_label: str
+) -> list[RedeemCode]:
+    """Build a complete list before the caller publishes any per-server evidence."""
+    page_html = await request_text(adapter.client, "GET", url)
+    listing: list[RedeemCode] = []
+    for code, reward, channel, tags, text in parse_pockettactics_codes(page_html, now=adapter.now):
+        listing.extend(
+            await adapter.build_codes_from_text(
+                title=f"PocketTactics {game_label} Codes",
+                text=text,
+                source_url=url,
+                server="global",
+                channel=channel,
+                tags=tags,
+                structured_codes=[(code, reward, None)],
+            )
+        )
+    return listing
 
 
 # ---------------------------------------------------------------------------
@@ -701,25 +742,46 @@ _PRYDWEN_REWARDS_P_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _PRYDWEN_REWARD_SPAN_SPLIT_RE = re.compile(r'<span\s+class="code-reward"[^>]*>', re.IGNORECASE)
-_PRYDWEN_ARCHIVE_CODE_RE = re.compile(r'data-archive-code="([^"]+)"', re.IGNORECASE)
+_PRYDWEN_ARCHIVE_CODE_RE = re.compile(
+    r'<(?P<tag>[\w-]+)\b(?P<attrs>[^>]*\bdata-archive-code="[^"]+"[^>]*)>'
+    r'(?:(?P<body>.*?)</(?P=tag)>)?', re.I | re.S,
+)
 
 
 def _clean_html_line(raw_html: str) -> str:
     return " ".join(strip_style_script_html(raw_html).split())
 
 
+def _prydwen_global_entry(attrs: dict[str, str], text: str) -> bool:
+    # "Not available on CN server" is positive international evidence.
+    restriction = re.sub(
+        r"\b(?:not (?:available|valid|redeemable)|except|excludes?)\s+"
+        r"(?:(?:on|in|for)\s+)?(?:the\s+)?(?:cn|china)\b", "", text, flags=re.I
+    )
+    return not (
+        is_single_use_code_line(text)
+        or any(_NON_GLOBAL_CARD.fullmatch(attrs.get(k, "")) for k in ("data-region", "data-server"))
+        or _REGION_ONLY_RE.search(restriction)
+    )
+
+
 def parse_prydwen_codes(
-    page_html: str,
+    page_html: str, *, now: datetime | None = None,
 ) -> tuple[list[tuple[str, str, str, list[str], datetime | None, str]], set[str]]:
     """Parse active and archived redeem codes from any Prydwen /codes page HTML."""
     expired_codes: set[str] = set()
-    for raw_arch in _PRYDWEN_ARCHIVE_CODE_RE.findall(page_html):
-        cand = html.unescape(raw_arch).strip().upper()
-        if is_valid_promo_code(cand):
+    for entry in _PRYDWEN_ARCHIVE_CODE_RE.finditer(page_html):
+        attrs = {
+            k.lower(): html.unescape(v).strip()
+            for k, v in _PRYDWEN_ATTR_RE.findall(entry["attrs"])
+        }
+        cand = attrs.get("data-archive-code", "").upper()
+        if is_valid_promo_code(cand) and _prydwen_global_entry(
+            attrs, _clean_html_line(entry["body"] or "")
+        ):
             expired_codes.add(cand)
 
-    active: list[tuple[str, str, str, list[str], datetime | None, str]] = []
-    seen: set[str] = set()
+    active: dict[str, tuple[str, str, str, list[str], datetime | None, str]] = {}
     for attrs_raw, body in _PRYDWEN_CARD_RE.findall(page_html):
         attrs = {
             k.lower(): html.unescape(v).strip()
@@ -729,9 +791,14 @@ def parse_prydwen_codes(
         if "code-card" not in classes:
             continue
         raw_code = attrs.get("data-code", "")
+        if not raw_code:
+            raise ValueError("Prydwen 卡片缺少兑换码字段")
         if not is_valid_promo_code(raw_code):
             continue
         code = raw_code.upper()
+        card_text = _clean_html_line(body)
+        if not _prydwen_global_entry(attrs, card_text):
+            continue
         state = attrs.get("data-state", "").lower()
         manually_expired = attrs.get("data-manually-expired", "").lower() == "true"
         if manually_expired or state in {"expired", "inactive"} or "is-expired" in classes:
@@ -739,20 +806,6 @@ def parse_prydwen_codes(
             continue
         if state != "active":
             raise ValueError("Prydwen 兑换码缺少可识别的状态")
-
-        card_text = _clean_html_line(body)
-        region = attrs.get("data-region") or attrs.get("data-server", "")
-        # "Not available on CN server" is positive international evidence.
-        restriction = re.sub(
-            r"\b(?:not (?:available|valid|redeemable)|except|excludes?)\s+"
-            r"(?:(?:on|in|for)\s+)?(?:the\s+)?(?:cn|china)\b", "", card_text, flags=re.I
-        )
-        if (
-            is_single_use_code_line(card_text)
-            or _NON_GLOBAL_CARD.fullmatch(region)
-            or _REGION_ONLY_RE.search(restriction)
-        ):
-            continue
 
         reward_parts: list[str] = []
         if rp_match := _PRYDWEN_REWARDS_P_RE.search(body):
@@ -773,22 +826,28 @@ def parse_prydwen_codes(
             channel = infer_channel(f"{code_group} {card_text}", default="")
 
         tags = ["限额"] if _LIMITED_RE.search(card_text) else []
-        if code not in seen:
-            seen.add(code)
-            active.append((code, rewards, channel, tags, expire_at, card_text))
+        if code not in active or (now and expire_at and expire_at > now):
+            active[code] = (code, rewards, channel, tags, expire_at, card_text)
 
     if not active and not expired_codes:
         raise ValueError("Prydwen 未返回可识别的活跃或归档列表")
-    return [row for row in active if row[0] not in expired_codes], expired_codes
+    if now is not None:
+        # A fresh, explicitly dated reissue wins regardless of where archived rows occur.
+        expired_codes.difference_update(
+            code for code, row in active.items() if row[4] is not None and row[4] > now
+        )
+    return [row for key, row in active.items() if key not in expired_codes], expired_codes
 
 
 async def fetch_prydwen_codes(
     client: httpx.AsyncClient,
     url: str,
+    *,
+    now: datetime,
 ) -> tuple[list[tuple[str, str, str, list[str], datetime | None, str]], set[str]]:
     """Fetch and parse a Prydwen /codes page."""
     page_html = await request_text(client, "GET", url)
-    return parse_prydwen_codes(page_html)
+    return parse_prydwen_codes(page_html, now=now)
 
 
 # ---------------------------------------------------------------------------
@@ -938,9 +997,14 @@ def build_ali213_search_url(keyword: str) -> str:
 
 
 def _is_valid_ali213_article_url(raw_url: str) -> bool:
-    parsed = urlparse(raw_url.strip())
-    host = (parsed.netloc or "").lower()
-    if "ali213.net" not in host or host.startswith("patch."):
+    try:
+        parsed = urlparse(raw_url.strip())
+        host = parsed.hostname or ""
+        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.port:
+            return False
+    except ValueError:
+        return False
+    if not (host == "ali213.net" or host.endswith(".ali213.net")) or host.startswith("patch."):
         return False
     path = (parsed.path or "").strip().rstrip("/").lower()
     if not path or path.endswith(("/index.html", "/index.htm", "index.html", "index.htm")):
@@ -1111,12 +1175,12 @@ def extract_ali213_cn_scoped_text(
 
     lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()]
     split_lines = [(ln, _split_server_clauses(ln)) for ln in lines]
-    has_inline_tagged_multi_clause = any(
-        len(cs) > 1 and any(_clause_has_per_code_server_tag(c) for c in cs)
+    has_inline_tags = any(
+        any(_clause_has_per_code_server_tag(c) for c in cs)
         for _, cs in split_lines
     )
 
-    if not has_non_cn_anywhere and not has_inline_tagged_multi_clause:
+    if not has_non_cn_anywhere and not has_inline_tags:
         cn_lines: list[str] = []
         for ln in lines:
             if _ALI213_STOP_SECTION_RE.match(ln):
@@ -1129,17 +1193,18 @@ def extract_ali213_cn_scoped_text(
         and not _GLOBAL_SERVER_RE.search(norm_title)
         and not _CN_NEGATED_RE.search(norm_title)
     )
-    scope: Literal["none", "cn", "global", "both"] = "cn" if title_is_pure_cn else "none"
+    scope: Literal["none", "cn", "global", "both"] = (
+        "cn" if title_is_pure_cn and not has_inline_tags else "none"
+    )
+    if _GLOBAL_SERVER_RE.search(norm_title) and not has_positive_cn_signal(norm_title):
+        scope = "global"
     kept: list[str] = []
 
     for ln, clauses in split_lines:
         if _ALI213_STOP_SECTION_RE.match(ln):
-            scope = "none"
-            continue
+            break
 
-        is_inline_tagged_line = len(clauses) > 1 and any(
-            _clause_has_per_code_server_tag(c) for c in clauses
-        )
+        is_inline_tagged_line = any(_clause_has_per_code_server_tag(c) for c in clauses)
 
         if is_inline_tagged_line:
             last_clause_scope: Literal["none", "cn", "global", "both"] = "none"
@@ -1158,7 +1223,7 @@ def extract_ali213_cn_scoped_text(
                     clause_scope = "global"
                 elif has_cn and has_global:
                     clause_scope = "both" if is_both else "none"
-                elif is_both:
+                elif is_both and (scope != "global" or "双服" in clause):
                     clause_scope = "both"
 
                 last_clause_scope = clause_scope
@@ -1167,6 +1232,8 @@ def extract_ali213_cn_scoped_text(
 
             if last_clause_scope == "global":
                 scope = "global"
+            elif scope != "global":
+                scope = "none"
             continue
 
         for clause in clauses:
@@ -1184,7 +1251,7 @@ def extract_ali213_cn_scoped_text(
                 scope = "global"
             elif has_cn and has_global:
                 scope = "both" if is_both else "none"
-            elif is_both:
+            elif is_both and (scope != "global" or "双服" in clause):
                 scope = "both"
 
             # 2. Keep clause only if in CN/both scope and NOT negated.

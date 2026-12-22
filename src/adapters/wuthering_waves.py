@@ -10,27 +10,26 @@ from ..extractors import extract_version, html_to_text
 from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
+from ._maintenance import build_english_maintenance
 from ._web_utils import (
     _PRYDWEN_ATTR_RE,
     _PRYDWEN_CARD_RE,
     _REGION_ONLY_RE,
+    _prydwen_global_entry,
     build_ali213_search_url,
     extract_ali213_cn_scoped_text,
     extract_ali213_codes,
     extract_ali213_summary_reward,
-    extract_en_compensation,
     fetch_ali213_cn_articles,
     has_positive_both_signal,
     has_positive_cn_signal,
     infer_channel,
     is_en_maintenance_title,
     is_valid_promo_code,
-    parse_english_maintenance_range,
     parse_iso_to_cn,
     parse_prydwen_codes,
     request_text,
 )
-from .base import compute_maintenance_status
 from .kuro_base import (
     _NO_DOWNTIME,
     BaseKuroAdapter,
@@ -84,6 +83,8 @@ def _ww_code_cards(page: str) -> dict[str, _CodeCard]:
         header = section.partition("<article")[0]
         context = dict(_PRYDWEN_ATTR_RE.findall(header))
         body = html_to_text(match[2])
+        if not _prydwen_global_entry(attrs, body):
+            continue
         is_live = (
             group in {"livestream", "live", "stream", "live-stream"}
             or (group == "program" and bool(section))
@@ -170,7 +171,7 @@ class WutheringWavesAdapter(BaseKuroAdapter):
         self,
     ) -> tuple[list[RedeemCode], dict[str, _CodeCard]]:
         page = await request_text(self.client, "GET", WW_PRYDWEN_CODES_URL)
-        parsed, expired = parse_prydwen_codes(page)
+        parsed, expired = parse_prydwen_codes(page, now=self.now)
         cards = _ww_code_cards(page)
         results: list[RedeemCode] = []
         for code, reward, channel, tags, expire_at, card_text in parsed:
@@ -314,7 +315,7 @@ class WutheringWavesAdapter(BaseKuroAdapter):
             global_codes, cards = await self._fetch_prydwen_global_codes()
             extra.extend(global_codes)
             succeeded += 1
-            self.mark_authoritative_code_scope(WW_PRYDWEN_CODES_URL, "global")
+            self.mark_authoritative_code_scope(WW_PRYDWEN_CODES_URL, "global", codes=global_codes)
         except Exception as exc:
             last_exc = exc
             self.note_issue("global/Prydwen")
@@ -433,28 +434,11 @@ class WutheringWavesAdapter(BaseKuroAdapter):
                     server="global",
                 )
             else:
-                start, end = parse_english_maintenance_range(
-                    text, self.now, default_tz=CN_TZ, require_context=True
+                info = build_english_maintenance(
+                    game_id=self.game_id, now=self.now, title=title, text=text, source_url=web_url,
+                    default_tz=CN_TZ, default_hours=7,
+                    version=extract_version(title) or extract_version(text),
                 )
-                if start is None:
-                    info = None
-                else:
-                    end_estimated = end is None
-                    if end is None:
-                        end = start + timedelta(hours=7)
-                    info = MaintenanceInfo(
-                        game_id=self.game_id,
-                        server="global",
-                        version=extract_version(title) or extract_version(text),
-                        title=title,
-                        start_time=start,
-                        end_time=end,
-                        end_time_estimated=end_estimated,
-                        compensation=extract_en_compensation(text),
-                        status=compute_maintenance_status(self.now, start, end),
-                        source_url=web_url,
-                        updated_at=self.now,
-                    )
             if info is not None:
                 results.append(info)
             else:

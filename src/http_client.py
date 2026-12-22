@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import ssl
 from typing import Any
 
@@ -43,19 +44,31 @@ def is_http_status(exc: Exception, status_code: int) -> bool:
     return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == status_code
 
 
+def url_for_log(raw: str) -> str:
+    """Omit credentials, query parameters and fragments from diagnostics."""
+    try:
+        url = httpx.URL(raw)
+        if url.scheme in {"http", "https"} and url.host:
+            return str(url.copy_with(username=None, password=None, query=None, fragment=None))
+    except (httpx.InvalidURL, ValueError):
+        pass
+    return "[URL]"
+
+
 def format_http_error(exc: Exception) -> str:
     """Format HTTP/network exceptions as a concise single-line summary without MDN noise."""
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         reason = (exc.response.reason_phrase or "").strip()
-        url = str(exc.request.url) if exc.request is not None else str(exc.response.url)
+        url = url_for_log(str(exc.request.url))
         parts = [f"HTTP {code}"]
         if reason:
             parts.append(reason)
         if url:
             parts.append(f"({url})")
-        return " ".join(parts)
-    return " ".join(str(exc).split())
+        return " ".join(" ".join(parts).split())
+    message = " ".join(str(exc).split()) or type(exc).__name__
+    return re.sub(r"https?://[^\s'\"<>]+", lambda m: url_for_log(m[0]), message, flags=re.I)
 
 
 def build_client() -> httpx.AsyncClient:
@@ -99,7 +112,7 @@ async def request_json(
                 logger.debug(
                     "HTTP %s %s failed (%s), retrying in %.1fs...",
                     method,
-                    url,
+                    url_for_log(url),
                     format_http_error(exc),
                     delay,
                 )

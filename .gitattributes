@@ -2,6 +2,7 @@
 
 # Exclude development, CI, and documentation files from marketplace release archives
 /.github export-ignore
+/.oil-ui export-ignore
 /tests export-ignore
 /docs export-ignore
 /AGENTS.md export-ignore

@@ -7,13 +7,13 @@ import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .config import CN_TZ, get_llm_vision_model
 from .extractors import parse_cn_datetime
+from .http_client import format_http_error
 from .logger import logger
 from .models import OptionalCNDateTime, normalize_cn_datetime
 
@@ -49,6 +49,19 @@ class LLMAnnouncement(BaseModel):
     duration_hours: float | None = None
     compensation: str | None = None
     codes: list[LLMCodeItem] = Field(default_factory=list)
+
+    @field_validator("codes", mode="before")
+    @classmethod
+    def _valid_codes(cls, raw: Any) -> list[LLMCodeItem]:
+        # A missing list or one malformed entry must not discard maintenance details.
+        result = []
+        if isinstance(raw, list):
+            for entry in raw:
+                try:
+                    result.append(LLMCodeItem.model_validate(entry))
+                except ValidationError:
+                    continue
+        return result
 
 
 def _extract_message_text(content: Any) -> str:
@@ -168,14 +181,17 @@ async def _download_image_as_data_uri(
     timeout: float = _IMAGE_DOWNLOAD_TIMEOUT,
 ) -> str | None:
     """Download an HTTPS image locally with MIME and size guards, returning a base64 data URI."""
-    cleaned = url.strip()
-    parsed = urlparse(cleaned)
-    if parsed.scheme.lower() != "https" or not parsed.netloc:
-        logger.debug("视觉解析跳过非 HTTPS 图片地址：%s", cleaned)
-        return None
-
     try:
-        async with client.stream("GET", cleaned, timeout=timeout) as resp:
+        # Only the mainland NTE publisher supplies approved long-image articles.
+        parsed = httpx.URL(url.strip())
+        if (
+            parsed.scheme != "https" or parsed.host != "yh.wanmei.com"
+            or parsed.userinfo or parsed.port is not None
+        ):
+            logger.debug("视觉解析跳过未经确认的图片来源")
+            return None
+        cleaned = str(parsed.copy_with(query=None, fragment=None))
+        async with client.stream("GET", parsed, timeout=timeout, follow_redirects=False) as resp:
             if resp.status_code != 200:
                 logger.debug("视觉解析下载图片失败（HTTP %d）：%s", resp.status_code, cleaned)
                 return None
@@ -207,7 +223,7 @@ async def _download_image_as_data_uri(
             b64 = base64.b64encode(bytes(buf)).decode("ascii")
             return f"data:{mime};base64,{b64}"
     except Exception as exc:
-        logger.debug("视觉解析下载图片异常（%s）：%s", cleaned, exc)
+        logger.debug("视觉解析下载图片异常：%s", format_http_error(exc))
         return None
 
 
@@ -275,7 +291,7 @@ class LLMParser:
 
         system_prompt = (
             "你是一个精准的游戏公告信息抽取助手。只根据用户提供的公告正文提取结构化 JSON，"
-            "严禁编造正文里没有的信息，未知字段一律填 null。\n"
+            "严禁编造正文里没有的信息，未提供兑换码时 codes 填 []，其余未知字段填 null。\n"
             f"当前参考时间（东八区 +08:00）：{ref.isoformat()}\n"
             "输出必须是严格的 JSON 对象，格式如下：\n"
             "{\n"
@@ -316,14 +332,16 @@ class LLMParser:
             raw_obj = json.loads(cleaned)
             parsed = LLMAnnouncement.model_validate(raw_obj)
         except Exception as exc:
-            logger.warning("LLM 解析失败，已回退到纯正则模式：%s", exc)
+            logger.warning("LLM 解析失败，已回退到纯正则模式：%s", format_http_error(exc))
             return None
 
         upper_source = text.upper()
         filtered_codes: list[LLMCodeItem] = []
         for item in parsed.codes:
             norm_code = item.code.strip().upper()
-            if norm_code and norm_code in upper_source:
+            if norm_code and re.search(
+                rf"(?<![A-Z0-9]){re.escape(norm_code)}(?![A-Z0-9])", upper_source
+            ):
                 filtered_codes.append(
                     LLMCodeItem(
                         code=norm_code,
@@ -436,7 +454,7 @@ class LLMParser:
             cleaned = _CODE_FENCE_RE.sub("", content.strip()).strip()
             raw_obj = json.loads(cleaned)
         except Exception as exc:
-            logger.warning("视觉 LLM 长图解析失败，已安全降级：%s", exc)
+            logger.warning("视觉 LLM 长图解析失败，已安全降级：%s", format_http_error(exc))
             return []
 
         if not isinstance(raw_obj, dict):

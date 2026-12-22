@@ -206,18 +206,33 @@ _REWARD_RULES: tuple[tuple[str, float, float | None, bool], ...] = (
     ("甲虫币", 0.001, 50.0, False),
 )
 
+_REGULAR_PLURALS = {
+    "primogem", "polychrome", "stellar jade", "astrite", "pyroxene", "black card",
+    "ordinary recruit voucher", "standard recruit voucher", "advanced recruit voucher",
+    "special recruit voucher", "recruit voucher", "recruitment ticket", "10-recruitment ticket",
+    "intertwined fate", "acquaint fate", "encrypted master tape", "master tape",
+    "headhunting permit", "forging tide", "radiant tide", "lustrous tide", "shell credit",
+}
+
+
+def _reward_pattern(keyword: str) -> re.Pattern[str]:
+    name = re.escape(keyword)
+    if keyword.isascii():
+        if keyword in _REGULAR_PLURALS:
+            name += "s?"
+        elif keyword.endswith(" pass"):
+            name += "(?:es)?"
+        name = rf"(?<![a-z0-9]){name}(?![a-z0-9])"
+    return re.compile(name, re.IGNORECASE)
+
+
 _SORTED_REWARD_RULES: tuple[tuple[str, float, float | None, bool, re.Pattern[str]], ...] = tuple(
     (
         kw,
         weight,
         cap,
         supports_hours,
-        re.compile(
-            rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])"
-            if kw.isascii()
-            else re.escape(kw),
-            re.IGNORECASE,
-        ),
+        _reward_pattern(kw),
     )
     for kw, weight, cap, supports_hours in sorted(
         _REWARD_RULES, key=lambda item: len(item[0]), reverse=True
@@ -236,6 +251,7 @@ _BOX_COUNT_BEFORE_HOURS_RE = re.compile(
     r"(?:^|[,，、/|+\s\(（])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:[×*xX])\s*\d+(?:\.\d+)?\s*[hH]\s*$"
 )
 _SEGMENT_SPLIT_RE = re.compile(r"[,，、/+;\n]+")
+_GROUPED_NUMBER_RE = re.compile(r"(?<!\d)\d{1,3}(?:,\d{3})+(?!\d)")
 
 
 def get_code_field(obj: Any, name: str, default: Any = None) -> Any:
@@ -304,14 +320,12 @@ def _extract_quantity(segment: str, start: int, end: int, *, supports_hours: boo
     if box_count is not None:
         return box_count * (hours * 1.5 if hours > 1.0 else hours)
 
-    if supports_hours and hours > 1.0:
-        return hours * 1.5
-
     m_before = _BEFORE_QTY_RE.search(before)
     if m_before and m_before.group(1):
-        return _parse_number(m_before.group(1), m_before.group(2))
+        qty = _parse_number(m_before.group(1), m_before.group(2))
+        return qty * (hours * 1.5 if supports_hours and hours > 1.0 else hours)
 
-    return 1.0
+    return hours * 1.5 if supports_hours and hours > 1.0 else hours
 
 
 def score_reward_value(rewards: str) -> float:
@@ -320,6 +334,8 @@ def score_reward_value(rewards: str) -> float:
     if not raw:
         return 0.0
 
+    raw = _GROUPED_NUMBER_RE.sub(lambda match: match[0].replace(",", ""), raw)
+    raw = raw.replace("’", "'")
     total = 0.0
     for segment in _SEGMENT_SPLIT_RE.split(raw):
         seg = segment.strip()
