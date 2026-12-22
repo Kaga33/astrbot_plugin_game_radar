@@ -67,4 +67,6 @@ uv lock --check
 
 [项目发布规范](AGENTS.md#5-版本与线上验收)说明了版本文件、附注标签和更新说明的要求。发布时请在[更新记录](docs/CHANGELOG.md)写明用户可见的行为变化、兼容性及配置影响。
 
+从 Markdown 文件读取附注标签说明时，给 `git tag -a` 加上 `--cleanup=verbatim` 和 `-F`，避免 Git 把以 `#` 开头的标题当成注释删除。推送前比对版本提交正文和标签全文，发布后复核 Release 正文。
+
 面向 `main` 的拉取请求和推送由 [CI](.github/workflows/ci.yml) 在 Python 3.11、3.12 上校验依赖锁并运行检查与测试。数据更新由独立的 [Update Radar](.github/workflows/update.yml) 工作流负责。手动验收时请核对运行对应的源码提交和日志，检查两份快照与看板，并在[交接文档](docs/HANDOFF.md)分别记录实际发布结果和外部限制。

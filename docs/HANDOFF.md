@@ -2,6 +2,26 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.3.4 线上验收 · 2026-12-22 17:27（北京时间）
+
+[v0.3.4 正式版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.3.4) 于 17:20 发布，已核实为最新正式版。附注标签指向[版本提交 4de62aa](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/4de62aa15e6e6f982cfa7cdd7351cc1464e4b7d7)，提交正文、标签和 Release 均与[更新记录](CHANGELOG.md)中的本版说明一致。后续验收文档单独提交，标签保留在版本提交上。
+
+- [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/51020537302) 和本地 Python 3.11、3.12 均通过依赖锁、Ruff 检查和每个环境 375 项测试。发布前同步到 `feb1914` 后，历史回放扩大到 32 份兼容快照、26 份完整快照，共 232 次通过。本地 `--dry-run` 成功，部分海外来源仍受限。
+- [公开 ZIP](https://github.com/Kaga33/astrbot_plugin_game_radar/archive/refs/tags/v0.3.4.zip) 共 381,918 字节，53 个文件与版本提交逐字节一致。解包后以模拟 AstrBot 加载，真实请求一次 GitHub Raw 完整快照，20 个区服共 40 次查询通过。缓存写在隔离数据目录，独立 CLI 导出帮助卡成功。
+
+17:20:51 从版本提交[手动触发 Update Radar](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/51020874802)，17:22:20 成功结束。17:21:05 生成的快照在 17:22:15 写入[数据提交 a80091b](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/a80091b22a23ba0d9f9a13f70e181b374e28eede)，仅更新 `data` 上的两个 JSON 和 README。下表固定到本次提交，后续定时更新会改变实时数量。
+
+| 验收项 | 可见码（国服 / 国际服） | 维护 | 结果 |
+| --- | ---: | ---: | --- |
+| [完整快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/a80091b22a23ba0d9f9a13f70e181b374e28eede/latest_v2.json) | 47（10 / 37） | 35 | 10 款游戏、20 个区服。与前一数据提交的可见码及维护窗口一致 |
+| [兼容快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/a80091b22a23ba0d9f9a13f70e181b374e28eede/latest.json) | 43（6 / 37） | 35 | 仅过滤 4 条妮姬中文码。v0.2.8、v0.3.0、v0.3.1、v0.3.2、v0.3.3 均可回读 |
+| [分支首页](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/data)与 [README](https://github.com/Kaga33/astrbot_plugin_game_radar/blob/data/README.md) | 47（10 / 37） | 35 | 用完整快照重建的 Markdown 原文一致。两个公开页面各 82 行的内容、来源链接和顺序逐一相符 |
+
+- 41 条可见码没有明确期限。维护记录中 4 条待开始、30 条已结束，另有 1 条异环国服延期已停止提醒，开服时间仍未确认。[蔚蓝档案英文公告](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183)将 12 月 22 日的结束时间从北京时间 14:00 修订为 13:30，线上已采用修订值。
+- 默认远程模式从 GitHub Raw 读取的结果、重新启动后的缓存与完整快照一致。模拟完整文件不可用时可回退到兼容文件。两种路径都通过逐服查询、卡片、工具输出和模拟订阅检查，分别得到 47、43 个纯码节点，重载后没有重复推送。
+- jsDelivr 兼容文件首次即一致。完整文件首次命中 03:44:52 的旧缓存，缺少蔚蓝档案日服和异环国际服两条维护。17:25 用原地址复测，两份镜像均已自行更新，与 GitHub Raw 及数据提交逐字节一致。未手动刷新，仅覆盖本次访问的节点。
+- 云端本次使用纯正则。终末地国服详情、星铁国服游戏内公告有局部失败，妮姬、战双、蔚蓝档案部分社区清单不可用或过旧。完整覆盖包含保留的历史记录，单源仍有漏报风险。本次未验证真实 QQ / OneBot 投递、实际兑换、付费模型或后续定时任务的准点性。
+
 ## v0.3.4 发布前验证 · 2026-12-22 17:08（北京时间）
 
 本轮修复基于 `main` 的 `7ae5536`。以下为版本号更新前的本地测试结果。抓取和打包验证均使用临时目录，仓库原有快照与人工规则保持原样。面向用户的变化见[更新记录](CHANGELOG.md)，逐码续期和分服证据约定见[数据源说明](DATA_SOURCES.md)。
