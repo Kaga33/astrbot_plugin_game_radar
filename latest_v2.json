@@ -1,11 +1,24 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T23:59:39+08:00",
+  "generated_at": "2026-12-24T05:13:57+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
       "codes": [],
       "maintenance": [
+        {
+          "game_id": "arknights",
+          "server": "cn",
+          "version": null,
+          "title": "[明日方舟]12月24日04:20闪断更新公告",
+          "start_time": "2026-12-24T04:20:00+08:00",
+          "end_time": "2026-12-24T04:30:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "合成玉*200",
+          "status": "completed",
+          "source_url": "https://ak.hypergryph.com/news/4911",
+          "updated_at": "2026-12-24T05:13:57+08:00"
+        },
         {
           "game_id": "arknights",
           "server": "cn",
@@ -754,6 +767,22 @@
     "hsr": {
       "name": "崩坏：星穹铁道",
       "codes": [
+        {
+          "code": "STARRAILZZZERO",
+          "game_id": "hsr",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "Traveler's Guide ×3, The Fluffy Multi-Functional Fan Glowstick ×2",
+          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
+          "source_url": "https://www.prydwen.gg/star-rail/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-24T05:13:57+08:00",
+          "updated_at": "2026-12-24T05:13:57+08:00"
+        },
         {
           "code": "CREATIONNYMPH",
           "game_id": "hsr",

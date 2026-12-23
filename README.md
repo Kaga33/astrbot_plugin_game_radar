@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-23 23:59:39 +0800`（东八区）
+> 最后更新：`2026-12-24 05:13:57 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -16,6 +16,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国服] [\[明日方舟\]12月24日04:20闪断更新公告](https://ak.hypergryph.com/news/4911) | 2026-12-24 04:20 | 2026-12-24 04:30 | 🟢 已完成 | 合成玉\*200 |
 | - | [国服] [\[明日方舟\]12月23日20:30闪断更新公告](https://ak.hypergryph.com/news/6237) | 2026-12-23 20:30 | 2026-12-23 20:40 | 🟢 已完成 | 合成玉\*200 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836789372743532544) | 2026-12-23 20:30 | 2026-12-23 20:40 | 🟢 已完成 | - |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836124973501382656) | 2026-12-17 19:00 | 2026-12-17 23:00 | 🟢 已完成 | - |
@@ -124,6 +125,7 @@
 | `STARRAILGIFT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000, Traveler's Guide ×2, Bottled Soda ×5 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `SR8888` | 国服 (cn) [在架] | 星琼×50、冒险记录×3、凝缩以太×3、信用点×10000 | 未公布 | [Gachage · 国服清单（社区）](https://gachage.win/zh/hsr/codes/) |
 | `7B4VU9SSYEVT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
+| `STARRAILZZZERO` | 国际服 (global) [在架] | Traveler's Guide ×3, The Fluffy Multi-Functional Fan Glowstick ×2 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 
 ### 胜利女神：妮姬 (`nikke`)
 
