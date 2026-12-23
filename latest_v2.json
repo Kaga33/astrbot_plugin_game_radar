@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T00:37:04+08:00",
+  "generated_at": "2026-12-23T09:46:40+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -1007,27 +1007,27 @@
           "game_id": "hsr",
           "server": "cn",
           "version": "4.8",
-          "title": "4.8版本更新维护预告",
+          "title": "4.8版本「来自胶卷的旅客」版本更新说明",
           "start_time": "2026-12-23T06:00:00+08:00",
           "end_time": "2026-12-23T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
-          "status": "upcoming",
-          "source_url": "https://sr.mihoyo.com/news/168446",
-          "updated_at": "2026-12-22T03:44:52+08:00"
+          "status": "ongoing",
+          "source_url": "https://www.miyoushe.com/sr/article/80465121",
+          "updated_at": "2026-12-23T09:46:40+08:00"
         },
         {
           "game_id": "hsr",
           "server": "global",
           "version": "4.8",
-          "title": "4.8版本更新维护预告",
+          "title": "4.8版本「来自胶卷的旅客」版本更新说明",
           "start_time": "2026-12-23T06:00:00+08:00",
           "end_time": "2026-12-23T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "星琼*300",
-          "status": "upcoming",
-          "source_url": "https://www.hoyolab.com/article/47893861",
-          "updated_at": "2026-12-21T17:44:27+08:00"
+          "status": "ongoing",
+          "source_url": "https://www.hoyolab.com/article/47911800",
+          "updated_at": "2026-12-23T09:46:40+08:00"
         }
       ]
     },
@@ -2555,9 +2555,9 @@
           "end_time": "2026-12-23T11:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "环石*300",
-          "status": "upcoming",
+          "status": "ongoing",
           "source_url": "https://nte.perfectworld.com/cn/article/news/gamenews/20261221/265732.html",
-          "updated_at": "2026-12-22T16:44:46+08:00"
+          "updated_at": "2026-12-23T09:46:40+08:00"
         },
         {
           "game_id": "nte",
