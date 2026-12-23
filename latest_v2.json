@@ -1,11 +1,37 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T16:37:36+08:00",
+  "generated_at": "2026-12-23T23:59:39+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
       "codes": [],
       "maintenance": [
+        {
+          "game_id": "arknights",
+          "server": "cn",
+          "version": null,
+          "title": "[明日方舟]12月23日20:30闪断更新公告",
+          "start_time": "2026-12-23T20:30:00+08:00",
+          "end_time": "2026-12-23T20:40:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "合成玉*200",
+          "status": "completed",
+          "source_url": "https://ak.hypergryph.com/news/6237",
+          "updated_at": "2026-12-23T23:59:39+08:00"
+        },
+        {
+          "game_id": "arknights",
+          "server": "global",
+          "version": null,
+          "title": "国际服停服维护（官号公告转载）",
+          "start_time": "2026-12-23T20:30:00+08:00",
+          "end_time": "2026-12-23T20:40:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "completed",
+          "source_url": "https://arknights-global-news.tumblr.com/post/836789372743532544",
+          "updated_at": "2026-12-23T23:59:39+08:00"
+        },
         {
           "game_id": "arknights",
           "server": "global",
@@ -83,19 +109,6 @@
           "status": "completed",
           "source_url": "https://arknights-global-news.tumblr.com/post/834584706410479616",
           "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "game_id": "arknights",
-          "server": "global",
-          "version": null,
-          "title": "国际服停服维护（官号公告转载）",
-          "start_time": "2026-11-23T23:00:00+08:00",
-          "end_time": "2026-11-23T23:10:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "",
-          "status": "completed",
-          "source_url": "https://arknights-global-news.tumblr.com/post/834037028255645696",
-          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
@@ -127,9 +140,9 @@
           "end_time": "2026-12-23T20:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
-          "status": "ongoing",
-          "source_url": "https://prod-notice.bluearchiveyostar.com/prod/1094/3764/index865539327.html",
-          "updated_at": "2026-12-23T16:37:36+08:00"
+          "status": "completed",
+          "source_url": "https://prod-notice.bluearchiveyostar.com/prod/1094/3768/index260312451.html",
+          "updated_at": "2026-12-23T23:59:39+08:00"
         },
         {
           "game_id": "blue_archive",

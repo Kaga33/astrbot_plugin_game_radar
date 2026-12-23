@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-23 16:37:36 +0800`（东八区）
+> 最后更新：`2026-12-23 23:59:39 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -16,13 +16,14 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国服] [\[明日方舟\]12月23日20:30闪断更新公告](https://ak.hypergryph.com/news/6237) | 2026-12-23 20:30 | 2026-12-23 20:40 | 🟢 已完成 | 合成玉\*200 |
+| - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836789372743532544) | 2026-12-23 20:30 | 2026-12-23 20:40 | 🟢 已完成 | - |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836124973501382656) | 2026-12-17 19:00 | 2026-12-17 23:00 | 🟢 已完成 | - |
 | - | [国服] [\[明日方舟\]12月17日18:00闪断更新公告](https://ak.hypergryph.com/news/6238) | 2026-12-17 18:00 | 2026-12-17 18:10 | 🟢 已完成 | 合成玉\*200 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/835531549698097152) | 2026-12-10 23:00 | 2026-12-10 23:10 | 🟢 已完成 | - |
 | - | [国服] [\[明日方舟\]12月09日16:00闪断更新公告](https://ak.hypergryph.com/news/5194) | 2026-12-09 16:00 | 2026-12-09 16:10 | 🟢 已完成 | 合成玉\*200 |
 | - | [国服] [\[明日方舟\]12月02日06:00版本更新停机维护公告](https://ak.hypergryph.com/news/6239) | 2026-12-02 06:00 | 2026-12-02 12:00 | 🟢 已完成 | 至纯源石\*5 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/834584706410479616) | 2026-11-30 23:00 | 2026-11-30 23:10 | 🟢 已完成 | - |
-| - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/834037028255645696) | 2026-11-23 23:00 | 2026-11-23 23:10 | 🟢 已完成 | - |
 
 #### 有效兑换码
 
@@ -34,7 +35,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [\[日服\] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1094/3764/index865539327.html) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🔴 维护中 | - |
+| - | [国际服] [\[日服\] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1094/3768/index260312451.html) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟢 已完成 | - |
 | - | [国际服] [(Updated on 12/22) 12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 13:30 | 🟢 已完成 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
