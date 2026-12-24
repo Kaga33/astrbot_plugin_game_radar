@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T09:35:34+08:00",
+  "generated_at": "2026-12-24T15:52:35+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -260,19 +260,6 @@
           "status": "completed",
           "source_url": "https://bluearchive.jp/news/newsJump/717",
           "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "game_id": "blue_archive",
-          "server": "global",
-          "version": null,
-          "title": "11/24(Tue) Maintenance Notice",
-          "start_time": "2026-11-24T10:00:00+08:00",
-          "end_time": "2026-11-24T14:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "Pyroxene x480",
-          "status": "completed",
-          "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3584147",
-          "updated_at": "2026-12-02T17:45:00+08:00"
         }
       ]
     },
@@ -385,8 +372,8 @@
           "end_time_estimated": false,
           "compensation": "【嵌晶玉】×900",
           "status": "completed",
-          "source_url": "https://www.taptap.cn/moment/874410736900638427",
-          "updated_at": "2026-12-24T09:35:34+08:00"
+          "source_url": "https://endfield.hypergryph.com/news/5979",
+          "updated_at": "2026-12-24T15:52:35+08:00"
         },
         {
           "game_id": "endfield",
@@ -517,20 +504,6 @@
           "status": "active",
           "first_seen_at": "2026-12-17T04:34:37+08:00",
           "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "code": "GS73XANLRT",
-          "game_id": "genshin",
-          "server": "global",
-          "channel": "",
-          "tags": [],
-          "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
-          "source_title": "Prydwen 原神 Codes",
-          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
-          "expire_at": "2026-12-24T12:00:00+08:00",
-          "status": "active",
-          "first_seen_at": "2026-12-16T01:36:17+08:00",
-          "updated_at": "2026-12-16T01:36:17+08:00"
         },
         {
           "code": "ANASTASYA",
@@ -691,6 +664,20 @@
           "status": "active",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
           "updated_at": "2026-12-20T19:06:17+08:00"
+        },
+        {
+          "code": "GS73XANLRT",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": "2026-12-24T12:00:00+08:00",
+          "status": "expired",
+          "first_seen_at": "2026-12-16T01:36:17+08:00",
+          "updated_at": "2026-12-24T15:52:35+08:00"
         }
       ],
       "maintenance": [

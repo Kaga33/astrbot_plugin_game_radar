@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-24 09:35:34 +0800`（东八区）
+> 最后更新：`2026-12-24 15:52:35 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -45,7 +45,6 @@
 | - | [国际服] [12/8(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3594911) | 2026-12-08 10:00 | 2026-12-08 15:00 | 🟢 已完成 | Pyroxene x600 |
 | - | [国服] [11月26日维护更新说明](https://bluearchive-cn.com/news/2026) | 2026-11-26 14:00 | 2026-11-26 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [\[日服\] メンテナンスのお知らせ（11/25 11:00 - 19:00予定）](https://bluearchive.jp/news/newsJump/717) | 2026-11-25 10:00 | 2026-11-25 18:00 | 🟢 已完成 | - |
-| - | [国际服] [11/24(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3584147) | 2026-11-24 10:00 | 2026-11-24 14:00 | 🟢 已完成 | Pyroxene x480 |
 
 #### 有效兑换码
 
@@ -57,7 +56,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://www.taptap.cn/moment/874410736900638427) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
+| - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://endfield.hypergryph.com/news/5979) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
 | - | [国际服] [\[Meeting You in the World o'Shrooms\] Version Update Notes](https://endfield.gryphline.com/en-us/news/0740) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | \[Oroberyl\]×900 |
 
 #### 有效兑换码
@@ -91,7 +90,6 @@
 | `TSARITSASCALLTOARMS` | 国际服 (global) [在架] | Primogem ×40, Mora ×20,000, Hero’s Wit ×3 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XIABBB` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XDGELU` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
-| `GS73XANLRT` | 国际服 (global) | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 2026-12-24 12:00 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AMONGSNEZHNAYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ANASTASYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
