@@ -2,6 +2,25 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.3.5 线上验收 · 2026-12-25 00:52（北京时间）
+
+[v0.3.5 正式版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.3.5) 已于 00:49:10 发布，验收时为最新正式版。附注标签指向[版本提交 e0f3c33](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/e0f3c33c0bbda3c267cc155157be0dfbda7c8b03)。版本提交正文、标签和 Release 的说明均与[更新记录](CHANGELOG.md)一致。后续验收文档单独提交，标签保留在版本提交上。
+
+- [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/51627945609) 的 Python 3.11、3.12 均通过依赖锁、Ruff 和全部 563 项测试。同步版本后，本地两版 Python 各通过 562 项，各跳过 1 项 Windows 符号链接权限用例。联网 `--dry-run` 成功。将历史回放扩大到 `e7038ba` 的 40 份兼容快照、34 份完整快照，592 次合并与 136 次维护卡对照均通过。
+- [公开安装包](https://github.com/Kaga33/astrbot_plugin_game_radar/archive/refs/tags/v0.3.5.zip) 为 390,071 字节，53 个文件与版本提交逐字节一致。五种卡片离线导出通过。解包后使用模拟 AstrBot 加载，真实请求 Raw 超时后自动切换 jsDelivr，读到与数据分支一致的完整快照。20 个区服共 80 次指令查询，中英文结果逐对一致，未向外发送消息。缓存写在隔离目录，包内文件未变化。
+
+00:49:30 从版本提交[手动触发 Update Radar](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/51628316208)，00:51:13 成功结束。00:51:07 生成的[数据提交 91bf9af](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/91bf9afe69930dca335f4049a7049214a0beb470) 仅更新 `data` 分支的看板。两份 JSON 与前一提交 `e7038ba` 逐字节相同，生成时间保留为 12 月 24 日 15:52:35。下列数量固定到本次验收。
+
+| 验收项 | 结果 |
+| --- | --- |
+| [完整快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/91bf9afe69930dca335f4049a7049214a0beb470/latest_v2.json) | 47 条可见码，国服 10、国际服 37，其中 42 条未给出期限。36 条维护均已停止提醒，含 1 条异环国服延期，实际开服时间仍未确认 |
+| [兼容快照](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/91bf9afe69930dca335f4049a7049214a0beb470/latest.json) | 43 条可见码，国服 6、国际服 37。内容等于完整快照过滤中文码后的结果。两个版本均通过旧模型回读、分服查询、卡片、模拟推送和去重验证 |
+| [独立看板](https://github.com/Kaga33/astrbot_plugin_game_radar/blob/91bf9afe69930dca335f4049a7049214a0beb470/README.md) | 由完整快照重新生成后逐字节一致。与上一提交相比，只有原神、星穹铁道、终末地的奖励排序变化 |
+
+00:52:18 复核 GitHub Raw 分支地址和固定提交地址的三份文件、jsDelivr 的两个 JSON，八次读取均与数据提交一致。镜像结果仅代表本次访问的节点。
+
+工作流使用纯正则。鸣潮国服官网、绝区零国服游戏内公告有局部失败，妮姬、战双、蔚蓝档案有社区来源过旧或不可用。未验证真实 QQ / OneBot 投递、实际兑换、付费模型或后续调度的准点性。
+
 ## v0.3.5 发布前验证 · 2026-12-25 00:41（北京时间）
 
 本轮修复基于 `main` 的 `5b1cad9`。以下为版本号更新前的本地验证结果。仓库原有 `data/latest.json` 和 `data/manual_override.json` 哈希未变，未生成仓库内的完整快照。面向用户的变化见[更新记录](CHANGELOG.md)，重发条件和估分口径见[数据源说明](DATA_SOURCES.md)。
