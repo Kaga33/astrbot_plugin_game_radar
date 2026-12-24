@@ -64,9 +64,9 @@
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
 | `ENDFIELDGIFT` | 国际服 (global) [在架] | Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
-| `ENDFIELD4PC` | 国际服 (global) · 仅限 PC（社区标注） [在架] | T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 | `AKEGACHAGAMING` | 国际服 (global) | Emergency Sanity Booster ×1, T-Credits ×5,000, Intermediate Combat Record ×10 | 2027-12-31 23:59 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 | `ZAU2SYXHWX5L4ZH` | 国际服 (global) [在架] | T-Credits ×5,000, Arms INSP Kit ×10 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
+| `ENDFIELD4PC` | 国际服 (global) · 仅限 PC（社区标注） [在架] | T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 
 ### 原神 (`genshin`)
 
@@ -91,13 +91,13 @@
 | `GS73XIABBB` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XDGELU` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
-| `AMONGSNEZHNAYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
-| `ANASTASYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ULBBS93Q1I7R` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AZHGG7H2ZQZS` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `CDOF4X83H7X2` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `DATG5HG1PL89` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `OKTCV81F9H8D` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `ANASTASYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `AMONGSNEZHNAYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 
 ### 崩坏：星穹铁道 (`hsr`)
 
@@ -120,8 +120,8 @@
 | `FAREWELL` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `IFYOUAREREADINGTHIS` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `OMEGA` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
-| `STARRAILGIFT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000, Traveler's Guide ×2, Bottled Soda ×5 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `SR8888` | 国服 (cn) [在架] | 星琼×50、冒险记录×3、凝缩以太×3、信用点×10000 | 未公布 | [Gachage · 国服清单（社区）](https://gachage.win/zh/hsr/codes/) |
+| `STARRAILGIFT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000, Traveler's Guide ×2, Bottled Soda ×5 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `7B4VU9SSYEVT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `STARRAILZZZERO` | 国际服 (global) [在架] | Traveler's Guide ×3, The Fluffy Multi-Functional Fan Glowstick ×2 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 
