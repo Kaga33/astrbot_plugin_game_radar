@@ -80,10 +80,19 @@ _JP_CODE_HINT_RE = re.compile(
     r"(?:シリアルコード|プレゼントコード|ギフトコード|特典コード|引き換えコード)",
 )
 _JP_DT_RANGE_RE = re.compile(
-    r"(?P<y1>20\d{2})年(?P<m1>\d{1,2})月(?P<d1>\d{1,2})日(?:\([^)]*\))?\s*(?P<h1>\d{1,2}):(?P<min1>\d{2})"
-    r"\s*[～~\-–—]\s*"
-    r"(?:(?P<y2>20\d{2})年(?P<m2>\d{1,2})月(?P<d2>\d{1,2})日(?:\([^)]*\))?\s*)?"
-    r"(?P<h2>\d{1,2}):(?P<min2>\d{2})"
+    r"(?P<y1>20\d{2})年(?P<m1>\d{1,2})月(?P<d1>\d{1,2})日"
+    r"(?:\s*[（(][^）)]*[）)])?\s*(?P<h1>\d{1,2})[:：](?P<min1>\d{2})"
+    r"\s*[～〜~\-–—]\s*"
+    r"(?:(?:(?P<y2>20\d{2})年)?(?P<m2>\d{1,2})月(?P<d2>\d{1,2})日"
+    r"(?:\s*[（(][^）)]*[）)])?\s*)?"
+    r"(?P<h2>\d{1,2})[:：](?P<min2>\d{2})(?!\d)"
+)
+_JP_HEADING = re.compile(
+    r"(メンテナンス|イベント|キャンペーン|ガチャ|報酬|配布|受取)(?:の|[▼【】\s])*$"
+)
+_JP_NO_OUTAGE = re.compile(
+    r"メンテナンス(?:[^。！？\n]{0,12}中止|を伴わ(?:ない|ず)|なし|無し|不要|"
+    r"(?:は|を)(?:実施しません|行いません|行わず|実施せず|ありません))"
 )
 
 
@@ -104,15 +113,24 @@ def _published_at(value: Any, default: datetime) -> datetime:
     return datetime.fromtimestamp(timestamp / 1000 if timestamp >= 10**12 else timestamp, tz=CN_TZ)
 
 
-def _nexon_expiry(text: str, published: datetime) -> datetime | None:
+def _nexon_expiry(
+    text: str, published: datetime, *, coupon_only: bool = False
+) -> datetime | None:
     # Dates without a year are relative to the article, not today's scrape.
     for match in _EN_COUPON_END.finditer(text):
+        if coupon_only and (
+            not re.search(r"\b(?:coupon|redeem(?:able)?)\b", match[0], re.I)
+            or re.search(r"\b(?:mail|inbox|login)\b", match[0], re.I)
+        ):
+            continue
         tz = _parse_tz_token(match[2], UTC)
         if tz is None:
             continue
         end = _parse_en_dt(match[1], tz, published)
         if end:
             return end.astimezone(CN_TZ)
+    if coupon_only:
+        return None
     if event := re.search(r"(?:Coupon|Event)\s+(?:Period|Schedule)\s*:?\s*([^\n]+)", text, re.I):
         _, end = parse_english_maintenance_range(event[1], published, default_tz=UTC)
         return end
@@ -162,7 +180,8 @@ def _nexon_gift(text: str) -> str:
 
 def _parse_jp_maintenance_range(text: str) -> tuple[datetime | None, datetime | None]:
     m = _JP_DT_RANGE_RE.search(text)
-    if not m:
+    # An undated maintenance heading may be followed by a short event window.
+    if not m or re.search(r"未定|イベント|開催期間|受取期間|配布期間", text[:m.start()]):
         return None, None
     try:
         start_jst = datetime(
@@ -176,14 +195,33 @@ def _parse_jp_maintenance_range(text: str) -> tuple[datetime | None, datetime | 
         y2 = int(m.group("y2") or m.group("y1"))
         m2 = int(m.group("m2") or m.group("m1"))
         d2 = int(m.group("d2") or m.group("d1"))
+        if not m.group("y2") and start_jst.month == 12 and m2 == 1:
+            y2 += 1
         end_jst = datetime(y2, m2, d2, int(m.group("h2")), int(m.group("min2")), tzinfo=_UTC9)
-        if not m.group("y2") and end_jst < start_jst:
+        # Only a bare end clock can imply the following day.
+        if not m.group("m2") and end_jst < start_jst:
             end_jst += timedelta(days=1)
         if not timedelta(0) < end_jst - start_jst <= timedelta(days=1):
             return None, None
     except ValueError:
         return None, None
     return start_jst.astimezone(CN_TZ), end_jst.astimezone(CN_TZ)
+
+
+def _jp_maintenance_window(text: str) -> tuple[datetime | None, datetime | None]:
+    """Prefer a maintenance heading, retaining a bare 実施時間 on dedicated notices."""
+    fallback = None
+    for marker in re.finditer("実施時間", text):
+        label = _JP_HEADING.search(text[max(0, marker.start() - 30):marker.start()])
+        if label and label[1] != "メンテナンス":
+            continue
+        section = text[marker.end():marker.end() + 120]
+        window = re.split(r"。|実施時間", section, maxsplit=1)[0]
+        if label:
+            return _parse_jp_maintenance_range(window)
+        if fallback is None:
+            fallback = window
+    return _parse_jp_maintenance_range(fallback or "")
 
 
 class BlueArchiveAdapter(BaseGameAdapter):
@@ -474,6 +512,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 server="cn",
                 channel=channel,
                 published_at=published,
+                official_post=bool(row.get("publishTime")),
                 structured_codes=candidates,
             )
             results.extend(
@@ -487,7 +526,8 @@ class BlueArchiveAdapter(BaseGameAdapter):
         threads = await self._get_en_threads(maintenance=False)
         results: list[RedeemCode] = []
         for thread in threads:
-            text = strip_style_script_html(thread.html)
+            # Closing a table can be the only boundary between a coupon and the prose.
+            text = strip_style_script_html(re.sub(r"</table\s*>", "\n", thread.html, flags=re.I))
             if _FOREIGN_ONLY.search(thread.title) or not _EN_CODE_HINT_RE.search(text):
                 continue
             prose = strip_style_script_html(_TABLE.sub("\n", thread.html))
@@ -522,6 +562,12 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     source_url=thread.url,
                     server="global",
                     published_at=thread.published,
+                    # An event period or a missing createDate is insufficient to
+                    # overturn a correction, as is a table with several different codes.
+                    official_post=(
+                        thread.published < self.now and len(rows) == 1 and expiry is not None
+                        and expiry == _nexon_expiry(text, thread.published, coupon_only=True)
+                    ),
                     channel=infer_channel(f"{thread.title}\n{filtered}", default=""),
                     structured_codes=[(code, reward, expiry) for code, reward in rows.items()],
                 )
@@ -636,9 +682,8 @@ class BlueArchiveAdapter(BaseGameAdapter):
             title, url, text = page.title, page.url, strip_style_script_html(page.html)
             if "メンテナンス" not in title:
                 continue
-            _, marker, window = text.partition("実施時間")
-            start, end = _parse_jp_maintenance_range(window[:120]) if marker else (None, None)
-            if "中止" in title or re.search(r"メンテナンス.{0,12}中止", text):
+            start, end = _jp_maintenance_window(text)
+            if "中止" in title or _JP_NO_OUTAGE.search(f"{title}\n{text}"):
                 if start is not None:
                     seen.add(start)
                 continue
@@ -665,7 +710,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
             end = block_end or (block_start + timedelta(hours=6))
             block_title = str(jp_maint_block.get("Text") or "メンテナンス")
             if (
-                "中止" in block_title
+                "中止" in block_title or _JP_NO_OUTAGE.search(block_title)
                 or not timedelta(0) < end - block_start <= timedelta(days=1)
                 or (jp_maint_block.get("EndDate") and block_end is None)
             ):
@@ -716,11 +761,9 @@ class BlueArchiveAdapter(BaseGameAdapter):
             if "メンテナンス" not in summary or "中止" in summary:
                 continue
             text = strip_style_script_html(str(row.get("content") or ""))
-            # Patch notes also include unrelated event periods.
-            _, marker, window = text.partition("実施時間")
-            if not marker:
+            if _JP_NO_OUTAGE.search(f"{summary}\n{text}"):
                 continue
-            start, end = _parse_jp_maintenance_range(window[:120])
+            start, end = _jp_maintenance_window(text)
             if not start or not end or abs(start - published) > timedelta(days=14):
                 continue
             if not timedelta(0) < end - start <= timedelta(days=1):

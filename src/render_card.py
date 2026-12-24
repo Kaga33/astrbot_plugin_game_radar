@@ -1693,13 +1693,13 @@ def build_help_card_html(
           <div class="sw-cmd-item">
             <code class="cmd-code">/兑换码 [游戏] [国服|国际服]</code>
             <span class="sw-cmd-desc">
-              有效兑换码卡片与逐条纯码（支持按奖励价值排序；别名：/radar codes）
+              按奖励价值排序，支持 /radar codes 和 /radar 兑换码
             </span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/维护 [游戏] [国服|国际服]</code>
             <span class="sw-cmd-desc">
-              停服维护时间、倒计时与补偿卡片（别名：/radar maint）
+              查看时间、倒计时与补偿，支持 /radar maint 和 /radar 维护
             </span>
           </div>
           <div class="sw-cmd-item">
@@ -2744,8 +2744,8 @@ def build_help_text(
     ver_label = _format_version_badge(version)
     lines: list[str] = [
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",
-        "• /兑换码 [游戏] [国服|国际服] [text] — 查询有效兑换码卡片与逐条纯码",
-        "• /维护 [游戏] [国服|国际服] [text] — 查询停服维护时间与倒计时卡片",
+        "• /兑换码 [游戏] [国服|国际服] [text] — 卡片与纯码（同 /radar codes、/radar 兑换码）",
+        "• /维护 [游戏] [国服|国际服] [text] — 维护时间与倒计时（同 /radar maint、/radar 维护）",
         "• /radar status [游戏] [区服] — 查看维护与兑换码总览（可简写为 /radar [游戏] [区服]）",
         "• /radar codes [游戏] [区服] — 同 /兑换码",
         "• /radar maint [游戏] [区服] — 同 /维护",

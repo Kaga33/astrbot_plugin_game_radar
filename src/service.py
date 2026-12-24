@@ -472,7 +472,9 @@ class RadarService:
             _is_project_snapshot(url) for url in self.data_urls
         )
 
-    def _load_manual_safe(self, snapshot: RadarData | None = None) -> ManualOverride:
+    def _load_manual_safe(
+        self, snapshot: RadarData | None = None, *, now: datetime | None = None
+    ) -> ManualOverride:
         """Layer user corrections over the shipped, read-only rules.
 
         Direct runs also need standalone manual entries. For published snapshots
@@ -487,6 +489,13 @@ class RadarService:
                 return ManualOverride()
 
         local = read(self.manual_path)
+        # User deadlines are binding, even when a publisher later reuses that code.
+        # Only mark the in-memory copy. The data directory belongs to the user.
+        if local.codes:
+            now = now or now_cn()
+            for item in local.codes:
+                if item.status is None and item.expire_at is not None and item.expire_at <= now:
+                    item.status = "expired"
         if snapshot is not None and not self._use_shipped_rules:
             return local
 
@@ -527,7 +536,7 @@ class RadarService:
         fetched_at = self.get_last_checked_at()
         if fetched_at is None:
             return False
-        return (now - fetched_at) < self.cache_ttl
+        return timedelta(0) <= now - fetched_at < self.cache_ttl
 
     def _save_cache(self, data: RadarData, now: datetime) -> None:
         self._memory_data = data
@@ -571,7 +580,7 @@ class RadarService:
         return merge(
             history=remote_data,
             scraped={},
-            manual=self._load_manual_safe(remote_data),
+            manual=self._load_manual_safe(remote_data, now=now),
             adapters=discover_adapters(),
             now=now,
         )
@@ -593,7 +602,7 @@ class RadarService:
         return merge(
             history=history,
             scraped=scraped,
-            manual=self._load_manual_safe(),
+            manual=self._load_manual_safe(now=now),
             adapters=adapters,
             now=now,
         )
@@ -609,7 +618,7 @@ class RadarService:
                 refreshed = merge(
                     history=existing,
                     scraped={},
-                    manual=self._load_manual_safe(existing),
+                    manual=self._load_manual_safe(existing, now=now),
                     adapters=adapters,
                     now=now,
                 )
@@ -619,13 +628,13 @@ class RadarService:
             if (
                 not force_refresh
                 and self._fallback_served_at is not None
-                and (now - self._fallback_served_at) < FALLBACK_FAIL_COOLDOWN
+                and timedelta(0) <= now - self._fallback_served_at < FALLBACK_FAIL_COOLDOWN
             ):
                 if existing is not None:
                     fallback = merge(
                         history=existing,
                         scraped={},
-                        manual=self._load_manual_safe(existing),
+                        manual=self._load_manual_safe(existing, now=now),
                         adapters=adapters,
                         now=now,
                     )
@@ -636,7 +645,7 @@ class RadarService:
                         fallback = merge(
                             history=bundled,
                             scraped={},
-                            manual=self._load_manual_safe(bundled),
+                            manual=self._load_manual_safe(bundled, now=now),
                             adapters=adapters,
                             now=now,
                         )
@@ -647,7 +656,7 @@ class RadarService:
                 not force_refresh
                 and self.fetch_mode == "auto"
                 and self._remote_failed_at is not None
-                and (now - self._remote_failed_at) < REMOTE_FAIL_COOLDOWN
+                and timedelta(0) <= now - self._remote_failed_at < REMOTE_FAIL_COOLDOWN
             )
             if self.fetch_mode in {"remote", "auto"} and not skip_remote:
                 try:
@@ -675,7 +684,7 @@ class RadarService:
                 fallback = merge(
                     history=existing,
                     scraped={},
-                    manual=self._load_manual_safe(existing),
+                    manual=self._load_manual_safe(existing, now=now),
                     adapters=adapters,
                     now=now,
                 )
@@ -688,7 +697,7 @@ class RadarService:
                     fallback = merge(
                         history=bundled,
                         scraped={},
-                        manual=self._load_manual_safe(bundled),
+                        manual=self._load_manual_safe(bundled, now=now),
                         adapters=adapters,
                         now=now,
                     )
@@ -889,6 +898,7 @@ def _build_pure_code_nodes(
     codes_by_game: Sequence[tuple[str, str, Sequence[RedeemCode]]],
     *,
     max_nodes: int | None = None,
+    rank_offset: int = 0,
 ) -> list[tuple[str, str]]:
     nodes: list[tuple[str, str]] = []
     rank = 0
@@ -901,7 +911,7 @@ def _build_pure_code_nodes(
             reward_hint = (c.rewards or "").strip()
             if len(reward_hint) > 22:
                 reward_hint = reward_hint[:21] + "…"
-            sender = f"#{rank} {gname}"
+            sender = f"#{rank + rank_offset} {gname}"
             if mixed_servers:
                 sender += f" · {_SERVER_LABEL[c.server]}"
             if c.channel.startswith("仅限") or c.channel == "日服":
@@ -1330,6 +1340,103 @@ def _normalize_loaded_servers(raw_servers: object) -> list[ServerRegion]:
     return _canonical_servers(collected)
 
 
+def _build_push_payload(
+    data: RadarData,
+    sub_games: Mapping[str, Sequence[ServerRegion]],
+    new_codes_by_game: Mapping[str, list[RedeemCode]],
+    new_maint_by_game: Mapping[str, list[MaintenanceInfo]],
+    *,
+    rank_offset: int = 0,
+) -> PushPayload | None:
+    """Render just the selected deltas, without touching the persistent deduplication keys."""
+    chunks: list[str] = []
+    maint_chunks: list[str] = []
+    code_plain_chunks: list[str] = []
+    code_games: list[tuple[str, str, list[RedeemCode]]] = []
+    maint_games: list[tuple[str, str, list[MaintenanceInfo]]] = []
+
+    for gid, subscribed_servers in sub_games.items():
+        srv_set = set(subscribed_servers)
+        gdata = data.games.get(gid)
+        gname = gdata.name if gdata else gid
+        raw_c_list = [c for c in new_codes_by_game.get(gid, []) if c.server in srv_set]
+        c_list = sort_codes_by_reward_value(raw_c_list)
+        m_list = [m for m in new_maint_by_game.get(gid, []) if m.server in srv_set]
+        if not c_list and not m_list:
+            continue
+        sec: list[str] = [f"【{gname}】"]
+        if c_list:
+            code_games.append((gid, gname, c_list))
+            code_lines = _format_code_lines(c_list, include_expired=False)
+            sec.append("🎁 新增有效兑换码：")
+            sec.extend(code_lines)
+            code_plain_chunks.append("\n".join([f"【{gname}】", *code_lines]))
+        if m_list:
+            maint_games.append((gid, gname, m_list))
+            maint_lines = _format_maint_lines(m_list, limit=len(m_list))
+            sec.append("🛠️ 维护状态更新：")
+            sec.extend(maint_lines)
+            maint_chunks.append("\n".join([f"【{gname}】", *maint_lines]))
+        chunks.append("\n".join(sec))
+
+    if not chunks:
+        return None
+
+    if len(code_games) > 1:
+        code_games = _sort_games_by_top_reward(code_games)
+
+    plain_text = "📡 游戏雷达自动播报\n\n" + "\n\n".join(chunks)
+    maintenance_text = (
+        "📡 游戏雷达维护更新播报\n\n" + "\n\n".join(maint_chunks)
+        if maint_chunks
+        else None
+    )
+
+    codes_intro: str | None = None
+    codes_nodes: list[tuple[str, str]] = []
+    codes_overview_node: tuple[str, str] | None = None
+    codes_pure_text: str | None = None
+    codes_plain_fallback: str | None = None
+    if code_games:
+        if len(code_games) == 1:
+            _, gname, c_list = code_games[0]
+            src_summary = _summarize_code_sources(c_list)
+            codes_intro = (
+                f"📡【新兑换码推送】{gname}（来自 {src_summary}）"
+                f"新增 {len(c_list)} 个有效兑换码（点击下方合并消息一键复制 👇）"
+            )
+        else:
+            game_names = [gname for _, gname, _ in code_games]
+            games_preview = (
+                "、".join(game_names)
+                if len(game_names) <= 3
+                else f"{'、'.join(game_names[:3])} 等 {len(game_names)} 款游戏"
+            )
+            all_new = [c for _, _, c_list in code_games for c in c_list]
+            src_summary = _summarize_code_sources(all_new)
+            codes_intro = (
+                f"📡【新兑换码推送】{games_preview}（来自 {src_summary}）"
+                f"共新增 {len(all_new)} 个有效兑换码（点击下方合并消息一键复制 👇）"
+            )
+        codes_nodes = _build_pure_code_nodes(code_games, rank_offset=rank_offset)
+        updated_str = data.generated_at.strftime("%Y-%m-%d %H:%M")
+        codes_overview_node = _build_text_overview_node(code_games, updated_str)
+        codes_pure_text = format_pure_codes_text(code_games)
+        codes_plain_fallback = "🎁 新增有效兑换码：\n\n" + "\n\n".join(code_plain_chunks)
+
+    return PushPayload(
+        plain_text=plain_text,
+        maintenance_text=maintenance_text,
+        codes_intro=codes_intro,
+        codes_nodes=codes_nodes,
+        codes_plain_fallback=codes_plain_fallback,
+        maintenance_by_game=maint_games,
+        codes_by_game=code_games,
+        codes_overview_node=codes_overview_node,
+        codes_pure_text=codes_pure_text,
+    )
+
+
 class SubscriptionStore:
     """Persistent subscription & push deduplication store."""
 
@@ -1552,9 +1659,48 @@ class SubscriptionStore:
                 changed = True
         return changed
 
+    def push_still_wanted(self, umo: str, payload: PushPayload) -> bool:
+        current = self.targets.get(umo)
+        return self.initialized and bool(current) and all(
+            item.server in current.get(gid, ())
+            for groups in (payload.codes_by_game, payload.maintenance_by_game)
+            for gid, _, items in groups
+            for item in items
+        )
+
+    def remaining_push(
+        self, umo: str, data: RadarData, payload: PushPayload, *,
+        sent_codes: int = 0, rank_offset: int = 0,
+    ) -> PushPayload | None:
+        """Keep only queued items that are still subscribed, without changing the baseline."""
+        current = self.targets.get(umo)
+        # Even an immediate resubscription after the last removal needs a fresh baseline.
+        if not self.initialized or not current:
+            return None
+        if not sent_codes and self.push_still_wanted(umo, payload):
+            return payload
+        # Skip the accepted prefix in its original ranked order *before* filtering.
+        # The same literal code may occur in several games or regions.
+        pending: dict[str, list[RedeemCode]] = {}
+        for gid, _, items in payload.codes_by_game:
+            pending[gid] = items[sent_codes:]
+            sent_codes = max(0, sent_codes - len(items))
+        maintenance = {gid: rows for gid, _, rows in payload.maintenance_by_game}
+        return _build_push_payload(data, current, pending, maintenance, rank_offset=rank_offset)
+
+    def _already_pushed_issue(self, code_key: str, published: datetime) -> bool:
+        """A repost or deadline edit during a notified window is not another issue."""
+        start = published.timestamp()
+        for key in self.pushed_codes:
+            base, _, end = key.rpartition(":reissue:")
+            if base == code_key and re.fullmatch(r"[0-9]{1,12}", end) and int(end) > start:
+                return True
+        return False
+
     def compute_push_payloads(self, data: RadarData) -> dict[str, PushPayload]:
         """Determine unseen active codes & upcoming/ongoing maintenance to push."""
         active_code_keys: dict[str, tuple[str, RedeemCode]] = {}
+        processed_codes: set[str] = set()
         active_maint_keys: dict[str, tuple[str, MaintenanceInfo]] = {}
         known_keys: set[str] = set()
 
@@ -1565,8 +1711,15 @@ class SubscriptionStore:
                 known_keys.add(c_key)
                 if legacy_c_key in self.pushed_codes:
                     known_keys.add(legacy_c_key)
+                issue_key = c_key
+                published = c.reissue_published_at
+                if published is not None and c.expire_at is not None:
+                    issue_key = f"{c_key}:reissue:{int(c.expire_at.timestamp())}"
+                    known_keys.add(issue_key)
                 if is_valid_active_code(c):
-                    active_code_keys[c_key] = (gid, c)
+                    processed_codes.update((c_key, issue_key))
+                    if published is None or not self._already_pushed_issue(c_key, published):
+                        active_code_keys[issue_key] = (gid, c)
             for m in gdata.maintenance:
                 m_key = f"{gid}:{m.region_key}:{m.start_time.isoformat()}:{m.status}"
                 if m.unresolved_delay:
@@ -1584,7 +1737,7 @@ class SubscriptionStore:
                     active_maint_keys[m_key] = (gid, m)
 
         if not self.initialized:
-            self.pushed_codes.update(active_code_keys.keys())
+            self.pushed_codes.update(processed_codes)
             self.pushed_maintenance.update(active_maint_keys.keys())
             self._prune_pushed_keys(known_keys, data.generated_at)
             self.initialized = True
@@ -1594,7 +1747,9 @@ class SubscriptionStore:
         new_codes_by_game: dict[str, list[RedeemCode]] = {}
         for key, (gid, code_obj) in active_code_keys.items():
             legacy_c_key = f"{gid}:{code_obj.code}"
-            if key not in self.pushed_codes and legacy_c_key not in self.pushed_codes:
+            if key not in self.pushed_codes and (
+                legacy_c_key not in self.pushed_codes or code_obj.reissue_published_at is not None
+            ):
                 new_codes_by_game.setdefault(gid, []).append(code_obj)
 
         new_maint_by_game: dict[str, list[MaintenanceInfo]] = {}
@@ -1614,100 +1769,20 @@ class SubscriptionStore:
                 new_maint_by_game.setdefault(gid, []).append(maint_obj)
 
         if not new_codes_by_game and not new_maint_by_game:
-            if self._prune_pushed_keys(known_keys, data.generated_at):
+            # Remember extensions even when there is nothing new to send.
+            extended = processed_codes - self.pushed_codes
+            self.pushed_codes.update(extended)
+            if self._prune_pushed_keys(known_keys, data.generated_at) or extended:
                 self._save()
             return {}
 
-        updated_str = data.generated_at.strftime("%Y-%m-%d %H:%M")
         payloads: dict[str, PushPayload] = {}
         for umo, sub_games in self.targets.items():
-            chunks: list[str] = []
-            maint_chunks: list[str] = []
-            code_plain_chunks: list[str] = []
-            code_games: list[tuple[str, str, list[RedeemCode]]] = []
-            maint_games: list[tuple[str, str, list[MaintenanceInfo]]] = []
+            payload = _build_push_payload(data, sub_games, new_codes_by_game, new_maint_by_game)
+            if payload is not None:
+                payloads[umo] = payload
 
-            for gid, subscribed_servers in sub_games.items():
-                srv_set = set(subscribed_servers)
-                gdata = data.games.get(gid)
-                gname = gdata.name if gdata else gid
-                raw_c_list = [c for c in new_codes_by_game.get(gid, []) if c.server in srv_set]
-                c_list = sort_codes_by_reward_value(raw_c_list)
-                m_list = [m for m in new_maint_by_game.get(gid, []) if m.server in srv_set]
-                if not c_list and not m_list:
-                    continue
-                sec: list[str] = [f"【{gname}】"]
-                if c_list:
-                    code_games.append((gid, gname, c_list))
-                    code_lines = _format_code_lines(c_list, include_expired=False)
-                    sec.append("🎁 新增有效兑换码：")
-                    sec.extend(code_lines)
-                    code_plain_chunks.append("\n".join([f"【{gname}】", *code_lines]))
-                if m_list:
-                    maint_games.append((gid, gname, m_list))
-                    maint_lines = _format_maint_lines(m_list, limit=len(m_list))
-                    sec.append("🛠️ 维护状态更新：")
-                    sec.extend(maint_lines)
-                    maint_chunks.append("\n".join([f"【{gname}】", *maint_lines]))
-                chunks.append("\n".join(sec))
-
-            if not chunks:
-                continue
-
-            if len(code_games) > 1:
-                code_games = _sort_games_by_top_reward(code_games)
-
-            plain_text = "📡 游戏雷达自动播报\n\n" + "\n\n".join(chunks)
-            maintenance_text = (
-                "📡 游戏雷达维护更新播报\n\n" + "\n\n".join(maint_chunks)
-                if maint_chunks
-                else None
-            )
-
-            codes_intro: str | None = None
-            codes_nodes: list[tuple[str, str]] = []
-            codes_overview_node: tuple[str, str] | None = None
-            codes_pure_text: str | None = None
-            codes_plain_fallback: str | None = None
-            if code_games:
-                if len(code_games) == 1:
-                    _, gname, c_list = code_games[0]
-                    src_summary = _summarize_code_sources(c_list)
-                    codes_intro = (
-                        f"📡【新兑换码推送】{gname}（来自 {src_summary}）"
-                        f"新增 {len(c_list)} 个有效兑换码（点击下方合并消息一键复制 👇）"
-                    )
-                else:
-                    game_names = [gname for _, gname, _ in code_games]
-                    games_preview = (
-                        "、".join(game_names)
-                        if len(game_names) <= 3
-                        else f"{'、'.join(game_names[:3])} 等 {len(game_names)} 款游戏"
-                    )
-                    all_new = [c for _, _, c_list in code_games for c in c_list]
-                    src_summary = _summarize_code_sources(all_new)
-                    codes_intro = (
-                        f"📡【新兑换码推送】{games_preview}（来自 {src_summary}）"
-                        f"共新增 {len(all_new)} 个有效兑换码（点击下方合并消息一键复制 👇）"
-                    )
-                codes_nodes = _build_pure_code_nodes(code_games)
-                codes_overview_node = _build_text_overview_node(code_games, updated_str)
-                codes_pure_text = format_pure_codes_text(code_games)
-                codes_plain_fallback = "🎁 新增有效兑换码：\n\n" + "\n\n".join(code_plain_chunks)
-
-            payloads[umo] = PushPayload(
-                plain_text=plain_text,
-                maintenance_text=maintenance_text,
-                codes_intro=codes_intro,
-                codes_nodes=codes_nodes,
-                codes_plain_fallback=codes_plain_fallback,
-                maintenance_by_game=maint_games,
-                codes_by_game=code_games,
-                codes_overview_node=codes_overview_node,
-                codes_pure_text=codes_pure_text,
-            )
-
-        self.pushed_codes.update(active_code_keys.keys())
+        self.pushed_codes.update(processed_codes)
         self.pushed_maintenance.update(active_maint_keys.keys())
         self._prune_pushed_keys(known_keys, data.generated_at)
         self._save()

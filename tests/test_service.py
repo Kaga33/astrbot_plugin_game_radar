@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import ssl
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import certifi
 import httpx
 import pytest
 import respx
 
+from src.code_ranking import is_valid_active_code
 from src.config import CN_TZ, now_cn
 from src.http_client import build_ssl_context, format_http_error, is_http_status
 from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
@@ -414,6 +417,30 @@ async def test_radar_service_auto_skips_remote_during_cooldown(auto_fallback) ->
     assert s1 == "direct"
     assert s2 == "direct"
     assert all(route.call_count == 1 for route in remote_routes)
+
+
+@pytest.mark.parametrize("future", ["file", "memory", "fallback", "remote"])
+async def test_clock_rollback_does_not_suppress_a_new_fetch(tmp_path, monkeypatch, future):
+    now = datetime(2027, 1, 7, 12, tzinfo=CN_TZ)
+    later = now + timedelta(hours=12)
+    monkeypatch.setattr("src.service.now_cn", lambda: now)
+    service = RadarService(tmp_path)
+    service.cache_path.write_text(RadarData(generated_at=later).model_dump_json(), encoding="utf-8")
+    mtime = (later if future == "file" else now - timedelta(hours=1)).timestamp()
+    os.utime(service.cache_path, (mtime, mtime))
+    if future == "memory":
+        service._memory_fetched_at = later
+    elif future == "fallback":
+        service._fallback_served_at = later
+    elif future == "remote":
+        service._remote_failed_at = later
+    service._fetch_remote = AsyncMock(return_value=RadarData(generated_at=now))
+    service._fetch_direct = AsyncMock(return_value=RadarData(generated_at=now))
+
+    assert (await service.get_data())[1] == "remote"
+    assert (await service.get_data())[1] == "cache"
+    service._fetch_remote.assert_awaited_once_with(now)
+    service._fetch_direct.assert_not_awaited()
 
 
 async def test_malformed_remote_does_not_prevent_startup_or_block_healthy_mirror(tmp_path):
@@ -1281,11 +1308,14 @@ def test_overview_without_codes_and_llm_radar_result_anti_spam() -> None:
 
 
 async def test_radar_service_prefers_latest_v2_and_falls_back_to_latest_on_404(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.service import derive_v2_data_url
 
-    now = now_cn()
+    # Transport selection should never depend on a release's historical corrections.
+    now = datetime(2027, 1, 6, 12, 0, 1, tzinfo=CN_TZ)
+    monkeypatch.setattr("src.service.now_cn", lambda: now)
+    monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "empty_manual.json")
     v2_url = derive_v2_data_url(DEFAULT_DATA_URL)
     v2_mirror_url = derive_v2_data_url(DEFAULT_FALLBACK_DATA_URL)
     assert v2_url is not None
@@ -1355,6 +1385,8 @@ async def test_radar_service_prefers_latest_v2_and_falls_back_to_latest_on_404(
     assert v2_route.call_count == 1
     assert v1_route.call_count == 0
     assert [c.code for c in data_v2.games["genshin"].codes] == ["她所眷爱的世界"]
+    (stored,) = data_v2.games["genshin"].codes
+    assert is_valid_active_code(stored) and stored.expire_at == now + timedelta(days=1)
 
     # 2. When latest_v2.json returns 404 across mirrors, seamlessly fall back to latest.json
     svc_fb = RadarService(
@@ -1371,6 +1403,7 @@ async def test_radar_service_prefers_latest_v2_and_falls_back_to_latest_on_404(
 
     assert src_fb == "remote"
     assert [c.code for c in data_fb.games["genshin"].codes] == ["GENSHINGIFT"]
+    assert is_valid_active_code(data_fb.games["genshin"].codes[0])
 
 
 async def test_radar_service_remote_and_cache_merge_do_not_resurrect_expired_code(

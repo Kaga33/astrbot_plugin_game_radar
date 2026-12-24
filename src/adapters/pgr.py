@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..config import CN_TZ
 from ..extractors import extract_codes, html_to_text
@@ -26,6 +26,11 @@ from ._web_utils import (
 )
 from .base import compute_maintenance_status
 from .kuro_base import _NO_DOWNTIME, BaseKuroAdapter, _has_kuro_outage, _parse_menu_time
+
+if TYPE_CHECKING:
+    import httpx
+
+    from ..llm_parser import LLMParser
 
 PGR_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/punishing-gray-raven/codes"
 PGR_GLOBAL_CDN = "https://media-cdn-zspms.kurogame.net/pnswebsite/website2.0/json/G167"
@@ -183,7 +188,6 @@ class PGRAdapter(BaseKuroAdapter):
     supported_servers = ("cn", "global")
     icon_filename = "pgr.png"
     authoritative_code_sources = (PGR_POCKETTACTICS_CODES_URL,)
-    _global_menu: list[dict[str, Any]] | None = None
 
     article_menu_url = (
         "https://media-cdn-zspms.kurogame.com/pnswebsite/website2.0/json/G144/ArticleMenu.json"
@@ -197,6 +201,10 @@ class PGRAdapter(BaseKuroAdapter):
     kurobbs_post_url = "https://www.kurobbs.com/pns/post/{pid}"
     kurobbs_official_uids = frozenset({"10001001"})
     kurobbs_official_names = frozenset({"战双帕弥什", "赛利卡"})
+
+    def __init__(self, client: httpx.AsyncClient, llm: LLMParser | None, now: datetime) -> None:
+        super().__init__(client, llm, now)
+        self._global_menu: list[dict[str, Any]] | None = None
 
     async def _global_articles(
         self, *, maintenance: bool

@@ -37,7 +37,8 @@ def test_discover_adapters_excludes_kuro_base_and_includes_games() -> None:
     assert by_id["wuthering_waves"].display_name == "鸣潮"
 
 
-async def test_pgr_adapter_parses_cdn_and_kurobbs_codes_and_maintenance() -> None:
+@pytest.mark.parametrize("author_uid", ["10001001", ""])
+async def test_pgr_adapter_parses_cdn_and_kurobbs_codes_and_maintenance(author_uid) -> None:
     now = datetime(2026, 11, 22, 20, 0, tzinfo=CN_TZ)
     menu = json.loads((FIXTURES / "pgr_article_menu.json").read_text(encoding="utf-8"))
     maint_art = json.loads((FIXTURES / "pgr_maint_article.json").read_text(encoding="utf-8"))
@@ -49,7 +50,7 @@ async def test_pgr_adapter_parses_cdn_and_kurobbs_codes_and_maintenance() -> Non
             "postList": [
                 {
                     "postId": "157000111",
-                    "userId": "10001001",
+                    "userId": author_uid,
                     "userName": "战双帕弥什",
                     "postTitle": "【直播福利】周年特别节目兑换码掉落",
                     "createTimestamp": int(now.timestamp() * 1000),
@@ -106,6 +107,7 @@ async def test_pgr_adapter_parses_cdn_and_kurobbs_codes_and_maintenance() -> Non
     assert by_code["PGR7ANNI01"].expire_at == datetime(2026, 12, 5, 23, 59, tzinfo=CN_TZ)
     assert by_code["PGRBBS01"].source_url == "https://www.kurobbs.com/pns/post/157000111"
     assert by_code["PGRBBS01"].expire_at == datetime(2026, 12, 1, 23, 59, tzinfo=CN_TZ)
+    assert any(c.code == "PGRBBS01" for c, _ in adapter.official_issues) == bool(author_uid)
 
     assert len(maint) == 1
     assert maint[0].game_id == "pgr"

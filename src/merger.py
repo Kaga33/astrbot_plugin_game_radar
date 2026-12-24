@@ -21,6 +21,7 @@ from .logger import logger
 from .models import (
     GameData,
     MaintenanceInfo,
+    ManualCode,
     ManualOverride,
     RadarData,
     RedeemCode,
@@ -39,6 +40,7 @@ class ScrapeResult:
     expired_code_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
     hold_undated_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
     listed_codes: frozenset[tuple[str, ServerRegion, str]] = frozenset()
+    official_issues: tuple[tuple[RedeemCode, datetime], ...] = ()
 
 
 async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
@@ -52,6 +54,11 @@ async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
         result.expired_code_keys = frozenset(adapter.expired_code_keys)
         result.hold_undated_keys = frozenset(adapter.hold_undated_keys)
         result.listed_codes = frozenset(adapter.listed_codes)
+        returned = {(c.code, c.server) for c in result.codes}
+        result.official_issues = tuple(
+            (item, posted) for item, posted in adapter.official_issues
+            if (item.code, item.server) in returned
+        )
     except Exception as exc:
         logger.warning("[%s] 兑换码沿用历史：%s", adapter.game_id, format_http_error(exc))
     result.code_issues = tuple(sorted(adapter.source_issues))
@@ -155,6 +162,54 @@ def _is_dated_issue(item: RedeemCode, now: datetime) -> bool:
         is_valid_active_code(item) and item.expire_at is not None
         and item.expire_at > now
     )
+
+
+def _official_reissue(
+    rule: ManualCode, history: RedeemCode | None, batch: ScrapeResult | None, now: datetime,
+) -> RedeemCode | None:
+    """Supersede a past correction only with a newer, independently dated announcement."""
+    cutoff = rule.expire_at
+    if (
+        rule.status is not None or rule.only_if_present or not rule.source_url
+        or cutoff is None or cutoff >= now
+    ):
+        return None
+
+    # Compare publication dates, not the order in which different feeds were read.
+    # Preserve the original evidence through outages, archival and snapshot re-reads.
+    saved_date = history.reissue_published_at if history is not None else None
+    saved = history if (
+        history is not None and saved_date is not None and cutoff < saved_date
+        and history.game_id == rule.game_id and history.source_url != rule.source_url
+        and not is_historical_code(history)
+    ) else None
+    if not batch or not batch.codes:
+        return saved
+
+    candidates = [
+        (posted, item) for item, posted in batch.official_issues
+        if (item.game_id, item.server, item.code) == (rule.game_id, rule.server, rule.code)
+        and item.source_url != rule.source_url and item.source_url.startswith("https://")
+        and cutoff < posted <= now and _is_dated_issue(item, now)
+    ]
+    if not candidates:
+        return saved
+    posted, item = max(candidates, key=lambda pair: (pair[0], pair[1].source_url))
+    first_seen = now
+    if saved is not None:
+        if (posted, item.source_url) < (saved_date, saved.source_url):
+            return saved
+        if saved.status == "expired" and (
+            item.source_url == saved.source_url or posted <= min(saved.updated_at, saved.expire_at)
+        ):
+            return saved
+        if posted <= saved.first_seen_at:
+            first_seen = saved.first_seen_at
+    # Only the complete new record is eligible. No borrowed source, rewards or tags.
+    return item.model_copy(update={
+        "first_seen_at": first_seen,
+        "tags": _merge_tags(item.tags, [f"官方重发 {posted:%Y-%m-%d %H:%M:%S}"]),
+    })
 
 
 def _published_permanent(item: RedeemCode) -> bool:
@@ -291,6 +346,15 @@ def merge(
                             }
                         )
                 elif item.status == "expired":
+                    # A delayed copy of the previous issue did not close the new one.
+                    # Explicit archive evidence is handled separately below.
+                    saved = hist_codes_map.get(code_key)
+                    published = saved.reissue_published_at if saved is not None else None
+                    if (
+                        published is not None and item.expire_at is not None
+                        and item.expire_at <= published and item.source_url != saved.source_url
+                    ):
+                        continue
                     scraped_expired_keys.add(code_key)
                 code_map[code_key] = _merge_code(prev, item)
             # Archives may name a code originally supplied by a different source.
@@ -298,10 +362,23 @@ def merge(
             scraped_expired_keys.update(scrape_res.expired_code_keys - dated_active_keys)
 
         manual_forced_status: dict[tuple[str, ServerRegion], str] = {}
+        reissued_keys: set[tuple[str, ServerRegion]] = set()
         manual_keys: set[tuple[str, ServerRegion]] = set()
         permanent_keys: set[tuple[str, ServerRegion]] = set()
         for mc in manual_codes_by_game.get(gid, []):
             code_key = (mc.code, mc.server)
+            reissue = _official_reissue(mc, hist_codes_map.get(code_key), scrape_res, now)
+            if reissue is not None:
+                code_map[code_key] = reissue
+                reissued_keys.add(code_key)
+                if reissue is hist_codes_map.get(code_key):
+                    # A community date cannot undo a withdrawal or hide a fresh archive.
+                    dated_active_keys.discard(code_key)
+                    if scrape_res and code_key in scrape_res.expired_code_keys:
+                        scraped_expired_keys.add(code_key)
+                else:
+                    dated_active_keys.add(code_key)
+                continue
             prev = code_map.get(code_key)
             if mc.only_if_present:
                 if prev is None:
@@ -467,6 +544,17 @@ def merge(
                     continue
 
             tags = [t for t in item.tags if t not in {"在架", "已归档", "人工常驻", "来源冲突暂缓"}]
+            if code_key not in reissued_keys:
+                # A raw row cannot mint or move an issue marker. Retain it only on
+                # the original unchanged announcement, e.g. an unmodified v2 snapshot.
+                prior = prev_hist if (
+                    prev_hist and item.source_url == prev_hist.source_url
+                    and item.expire_at == prev_hist.expire_at
+                ) else None
+                tags = [
+                    t for t in tags if not t.startswith("官方重发 ")
+                    or (prior is not None and t in prior.tags)
+                ]
             if archived and status == "expired" and item.expire_at is None:
                 tags.append("已归档")
             elif status == "expired" and item.expire_at is None and (

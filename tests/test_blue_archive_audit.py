@@ -105,6 +105,7 @@ async def test_nexon_separate_maintenance_and_coupon_selection() -> None:
         assert not adapter.source_issues
 
     assert set(codes) == {"PASTANNIVERSARY", "WINTERCOUPON", "WINTERBONUS"}
+    assert not adapter.official_issues  # The two active coupons share an event schedule.
     assert {c.server for c in codes.values()} == {"global"}
     expired = codes["PASTANNIVERSARY"]
     assert expired.status == "expired"
@@ -201,6 +202,7 @@ async def test_nexon_special_board_requires_dated_coupon_table_and_matching_regi
             [code] = await adapter._fetch_en_codes()
     assert code.code == "WINTERGIFT" and code.status == "active" and code.server == "global"
     assert code.expire_at == datetime(2026, 12, 28, 22, 59, tzinfo=CN_TZ)
+    assert adapter.official_issues == [(code, NOW - timedelta(days=1))]
 
 
 async def test_nexon_detail_failure_keeps_other_threads_and_blocks_repeated_403() -> None:

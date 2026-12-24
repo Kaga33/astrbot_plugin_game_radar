@@ -482,24 +482,16 @@ class GameRadarPlugin(Star):
                 pass
         return False, uin
 
-    def _push_still_wanted(self, umo: str, payload: PushPayload) -> bool:
-        """A queued card may cover several subscriptions revoked during a network await."""
-        current = self.subscriptions.get_subscription_details(umo)
-        return bool(current) and all(
-            item.server in current.get(gid, ())
-            for groups in (payload.codes_by_game, payload.maintenance_by_game)
-            for gid, _, items in groups
-            for item in items
-        )
-
     async def _send_checked(
         self, umo: str, chain: MessageChain, push: PushPayload | None = None
-    ) -> None:
-        if push is not None and not self._push_still_wanted(umo, push):
-            return
+    ) -> bool:
+        # A refusal needs fallback, a revoked item needs a new, narrower payload.
+        if push is not None and not self.subscriptions.push_still_wanted(umo, push):
+            return False
         # Some adapters return None on success. Only an explicit refusal is a failure.
         if await self.context.send_message(umo, chain) is False:
             raise RuntimeError("平台未接受消息")
+        return True
 
     async def _send_code_batches(
         self,
@@ -509,13 +501,12 @@ class GameRadarPlugin(Star):
         image: str,
         overview: tuple[str, str] | None,
         push: PushPayload | None = None,
-    ) -> tuple[int, bool]:
-        """Return the number accepted by the adapter and whether plain text was needed."""
+    ) -> tuple[int, bool, bool]:
+        """Return accepted count, text fallback use, and external overview delivery."""
 
         mixed = False
+        external_overview = False
         for offset, batch in _code_batches(sections):
-            if push is not None and not self._push_still_wanted(umo, push):
-                return offset, mixed
             card = image if offset == 0 else ""
             try:
                 nodes, _ = _build_codes_nodes_component(
@@ -524,7 +515,9 @@ class GameRadarPlugin(Star):
                     overview_img_ref=card,
                     overview_text_node=overview if offset == 0 else None,
                 )
-                await self._send_checked(umo, _build_forward_message_chain(nodes), push)
+                chain = _build_forward_message_chain(nodes)
+                if not await self._send_checked(umo, chain, push):
+                    return offset, mixed, external_overview
                 continue
             except Exception as exc:
                 logger.warning(
@@ -536,59 +529,95 @@ class GameRadarPlugin(Star):
                 try:
                     chain = _build_image_message_chain(card)
                     if chain is not None:
-                        await self._send_checked(umo, chain, push)
+                        if not await self._send_checked(umo, chain, push):
+                            return offset, mixed, external_overview
+                        external_overview = True
                 except Exception as exc:
                     logger.warning("外发卡片失败，继续发送纯码：%s", format_http_error(exc))
                 try:
                     nodes = _build_nodes_component(batch, uin)
-                    await self._send_checked(umo, _build_forward_message_chain(nodes), push)
+                    chain = _build_forward_message_chain(nodes)
+                    if not await self._send_checked(umo, chain, push):
+                        return offset, mixed, external_overview
                     continue
                 except Exception as exc:
                     logger.warning("纯码转发失败，降级纯文本：%s", format_http_error(exc))
             try:
                 text = "\n".join(code for _, code in batch)
-                await self._send_checked(umo, MessageChain().message(text), push)
+                if not await self._send_checked(umo, MessageChain().message(text), push):
+                    return offset, mixed, external_overview
                 mixed = True
             except Exception as exc:
                 logger.warning(
                     "仅发送了前 %d 个兑换码，纯文本投递失败：%s", offset, format_http_error(exc)
                 )
-                return offset, mixed
-        return len(sections), mixed
+                return offset, mixed, external_overview
+        return len(sections), mixed, external_overview
+
+    async def _prepare_push_card(
+        self, umo: str, queued: PushPayload, topic: Literal["codes", "maintenance"],
+        **card_options: Any,
+    ) -> tuple[PushPayload | None, str]:
+        """A render may await a remote service. Discard a stale image before any delivery."""
+        data = card_options["radar_data"]
+        payload = self.subscriptions.remaining_push(umo, data, queued)
+        while payload is not None:
+            codes = topic == "codes"
+            if not (payload.codes_by_game if codes else payload.maintenance_by_game):
+                break
+            if not callable(getattr(self, "html_render", None)):
+                return payload, ""
+            image = ""
+            try:
+                if codes:
+                    html = build_codes_card_html(
+                        codes_by_game=payload.codes_by_game,
+                        title_override="新增有效兑换码速报",
+                        **card_options,
+                    )
+                else:
+                    html = build_maintenance_card_html(
+                        maint_by_game=payload.maintenance_by_game,
+                        title_override="游戏雷达维护更新播报",
+                        **card_options,
+                    )
+                image = await self._render_card_image(
+                    html, "兑换码推送卡片" if codes else "维护推送卡片"
+                )
+            except Exception as exc:
+                logger.warning("推送卡片生成失败：%s", format_http_error(exc))
+            remaining = self.subscriptions.remaining_push(umo, data, payload)
+            if remaining is payload:
+                return payload, image
+            # Each retry has strictly fewer items, even if new subscriptions were added.
+            payload = remaining
+        return None, ""
 
     async def _push_maintenance(
-        self, umo: str, payload: PushPayload, **card_options: Any
-    ) -> None:
-        if callable(getattr(self, "html_render", None)):
+        self, umo: str, queued: PushPayload, **card_options: Any
+    ) -> bool:
+        payload, image = await self._prepare_push_card(umo, queued, "maintenance", **card_options)
+        if payload is None:
+            return False
+        if image:
             try:
-                html = build_maintenance_card_html(
-                    maint_by_game=payload.maintenance_by_game,
-                    title_override="游戏雷达维护更新播报",
-                    **card_options,
-                )
-                image = await self._render_card_image(html, "维护推送卡片")
-                chain = _build_image_message_chain(image) if image else None
+                chain = _build_image_message_chain(image)
                 if chain is not None:
-                    await self._send_checked(umo, chain, payload)
-                    return
+                    return await self._send_checked(umo, chain, payload)
             except Exception as exc:
                 logger.warning("维护卡片推送失败，改发纯文本：%s", format_http_error(exc))
-        await self._send_checked(
-            umo, MessageChain().message(payload.maintenance_text or payload.plain_text), payload
-        )
+                data = card_options["radar_data"]
+                payload = self.subscriptions.remaining_push(umo, data, payload)
+        if not payload or not payload.maintenance_text:
+            return False
+        text = MessageChain().message(payload.maintenance_text)
+        return await self._send_checked(umo, text, payload)
 
-    async def _push_codes(self, umo: str, payload: PushPayload, **card_options: Any) -> None:
-        image = ""
-        if callable(getattr(self, "html_render", None)):
-            try:
-                html = build_codes_card_html(
-                    codes_by_game=payload.codes_by_game,
-                    title_override="新增有效兑换码速报",
-                    **card_options,
-                )
-                image = await self._render_card_image(html, "兑换码推送卡片")
-            except Exception as exc:
-                logger.warning("兑换码卡片生成失败：%s", format_http_error(exc))
+    async def _push_codes(self, umo: str, queued: PushPayload, **card_options: Any) -> bool:
+        data = card_options["radar_data"]
+        payload, image = await self._prepare_push_card(umo, queued, "codes", **card_options)
+        if payload is None:
+            return False
 
         supports_forward, uin = self._umo_supports_forward(umo)
         if supports_forward and payload.codes_nodes:
@@ -597,28 +626,48 @@ class GameRadarPlugin(Star):
                 await self._send_checked(umo, MessageChain().message(intro), payload)
             except Exception as exc:
                 logger.warning("摘要发送失败，继续发送兑换码：%s", format_http_error(exc))
-            accepted, _ = await self._send_code_batches(
-                umo, uin, payload.codes_nodes, image, payload.codes_overview_node, payload
-            )
-            if accepted < len(payload.codes_nodes) and self._push_still_wanted(umo, payload):
-                # The batch sender already retried just the rejected portion as text.
-                raise RuntimeError(f"平台仅接受了前 {accepted} 个兑换码")
-            return
+            if not self.subscriptions.push_still_wanted(umo, payload):
+                payload, image = await self._prepare_push_card(
+                    umo, payload, "codes", **card_options
+                )
 
-        if image and payload.codes_pure_text:
+            sent = 0
+            overview_sent = False
+            while payload is not None and payload.codes_nodes:
+                accepted, _, external = await self._send_code_batches(
+                    umo, uin, payload.codes_nodes, image,
+                    None if overview_sent else payload.codes_overview_node, payload,
+                )
+                sent += accepted
+                overview_sent = overview_sent or external or accepted > 0
+                if accepted == len(payload.codes_nodes):
+                    return True
+                if self.subscriptions.push_still_wanted(umo, payload):
+                    raise RuntimeError(f"平台仅接受了前 {sent} 个兑换码")
+                # Never replay an accepted batch or reuse the now obsolete overview.
+                payload = self.subscriptions.remaining_push(
+                    umo, data, payload, sent_codes=accepted, rank_offset=sent
+                )
+                image = ""
+            return sent > 0
+
+        if image:
             try:
                 chain = _build_image_message_chain(image)
                 if chain is not None:
                     await self._send_checked(umo, chain, payload)
-                    await self._send_checked(
-                        umo, MessageChain().message(payload.codes_pure_text), payload
-                    )
-                    return
+                    payload = self.subscriptions.remaining_push(umo, data, payload)
+                    if not payload or not payload.codes_pure_text:
+                        return False
+                    text = MessageChain().message(payload.codes_pure_text)
+                    return await self._send_checked(umo, text, payload)
             except Exception as exc:
                 logger.warning("兑换码图文推送失败，改发纯文本：%s", format_http_error(exc))
-        await self._send_checked(
-            umo, MessageChain().message(payload.codes_plain_fallback or payload.plain_text), payload
-        )
+                payload = self.subscriptions.remaining_push(umo, data, payload)
+        if not payload or not payload.codes_plain_fallback:
+            return False
+        text = MessageChain().message(payload.codes_plain_fallback)
+        return await self._send_checked(umo, text, payload)
 
     async def _push_once(self) -> int:
         if not self.subscriptions.list_targets():
@@ -636,31 +685,22 @@ class GameRadarPlugin(Star):
         }
         sent = 0
         for umo, payload in payloads.items():
-            if not self._push_still_wanted(umo, payload):
-                continue
             # A maintenance failure should not prevent codes going to the same session.
             complete = True
+            delivered = False
             if payload.maintenance_by_game:
                 try:
-                    await self._push_maintenance(umo, payload, **card_options)
+                    delivered = await self._push_maintenance(umo, payload, **card_options)
                 except Exception as exc:
                     logger.warning("推送维护到 %s 失败：%s", umo, format_http_error(exc))
                     complete = False
-            if payload.codes_by_game and self._push_still_wanted(umo, payload):
+            if payload.codes_by_game:
                 try:
-                    await self._push_codes(umo, payload, **card_options)
+                    delivered |= await self._push_codes(umo, payload, **card_options)
                 except Exception as exc:
                     logger.warning("推送兑换码到 %s 失败：%s", umo, format_http_error(exc))
                     complete = False
-            if not payload.maintenance_by_game and not payload.codes_by_game:
-                try:
-                    await self._send_checked(
-                        umo, MessageChain().message(payload.plain_text), payload
-                    )
-                except Exception as exc:
-                    logger.warning("推送消息到 %s 失败：%s", umo, format_http_error(exc))
-                    complete = False
-            if complete and self._push_still_wanted(umo, payload):
+            if complete and delivered:
                 sent += 1
         return sent
 
@@ -912,11 +952,11 @@ class GameRadarPlugin(Star):
             async for res in self.radar_status(event, rest):
                 yield res
             return
-        if subcmd in {"codes", "code"}:
+        if subcmd in {"codes", "code", "兑换码"}:
             async for res in self.radar_codes(event, rest):
                 yield res
             return
-        if subcmd in {"maint", "maintenance"}:
+        if subcmd in {"maint", "maintenance", "维护"}:
             async for res in self.radar_maint(event, rest):
                 yield res
             return
@@ -1243,7 +1283,7 @@ class GameRadarPlugin(Star):
                             theme=self.card_theme,
                         )
                         img_url = await self._render_card_image(codes_html, "LLM 兑换码卡片")
-                    accepted, mixed_delivery = await self._send_code_batches(
+                    accepted, mixed_delivery, _ = await self._send_code_batches(
                         event.unified_msg_origin,
                         uin,
                         bundle.pure_code_nodes,

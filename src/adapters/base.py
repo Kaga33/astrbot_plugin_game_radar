@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
@@ -20,7 +21,51 @@ from ..extractors import (
 )
 from ..llm_parser import LLMAnnouncement, LLMParser
 from ..logger import logger
-from ..models import MaintenanceInfo, RedeemCode, ServerRegion
+from ..models import MaintenanceInfo, RedeemCode, ServerRegion, normalize_cn_datetime
+
+_OLD_ISSUE = re.compile(
+    r"上期|往期|历史|上次|上一期|已(?:经)?(?:过期|失效|作废|结束)|\b(?:old|expired|previous)\b",
+    re.I,
+)
+_ISSUE_DEADLINE = re.compile(
+    r"[ \t]*(?:\([^()\n]{0,100}\)|:[ \t]*[\u4e00-\u9fff]{1,16}[ \t]*[×*x][ \t]*\d{1,8})?"
+    r"[\s。:、,，;!*】」]*"
+    r"(?:(?:本次|本期|以上|上述|该|此)?(?:兑换码|礼包码|激活码|福利码|直播码))?"
+    r"\s*(?:有效期|兑换期限|截止|截至|(?:将)?于(?=\s*\d)|valid until|expires?\b)", re.I,
+)
+
+
+def _has_own_deadline(
+    text: str, ref: datetime, code: str, others: set[str], expiry: datetime, structured: bool,
+) -> bool:
+    """Require stronger attribution for lifting a correction than for everyday parsing."""
+    normalized = unicodedata.normalize("NFKC", text).upper()
+    lines = [s.strip() for s in normalized.splitlines() if s.strip()]
+    chars = "A-Z0-9" if code.isascii() else r"A-Z0-9\u4e00-\u9fff"
+    token = re.compile(rf"(?<![{chars}]){re.escape(code)}(?![{chars}])")
+    for i, line in enumerate(lines):
+        match = token.search(line)
+        if not match or _OLD_ISSUE.search(line):
+            continue
+        if i and _OLD_ISSUE.search(lines[i - 1]) and not re.search(
+            r"本期|本次|新(?:的)?兑换码", line
+        ):
+            continue
+        if structured:
+            return True
+        # Only accept a redemption deadline directly after this code and optional
+        # reward. Do not borrow a neighbouring code, mail or event's deadline.
+        tail = line[match.end():]
+        if i + 1 < len(lines) and not _ISSUE_DEADLINE.match(tail):
+            tail += "\n" + lines[i + 1]
+        if (
+            not _ISSUE_DEADLINE.match(tail) or _OLD_ISSUE.search(tail)
+            or any(other in tail for other in others)
+        ):
+            continue
+        if extract_code_expire_at(code + tail, ref, code=code, require_code_context=True) == expiry:
+            return True
+    return False
 
 
 def compute_maintenance_status(
@@ -57,6 +102,8 @@ class BaseGameAdapter(ABC):
         self._llm_cache: dict[str, LLMAnnouncement | None] = {}
         self._succeeded_authoritative_code_scopes: set[tuple[str, ServerRegion]] = set()
         self.listed_codes: set[tuple[str, ServerRegion, str]] = set()
+        # Retain the entire dated post before another source wins display deduplication.
+        self.official_issues: list[tuple[RedeemCode, datetime]] = []
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
         self.source_issues: set[str] = set()
@@ -69,6 +116,7 @@ class BaseGameAdapter(ABC):
         """Clear runtime tracking of authoritative (source_prefix, server) scopes."""
         self._succeeded_authoritative_code_scopes.clear()
         self.listed_codes.clear()
+        self.official_issues.clear()
         self.expired_code_keys.clear()
         self.hold_undated_keys.clear()
 
@@ -210,6 +258,7 @@ class BaseGameAdapter(ABC):
         extra_expiry_texts: Sequence[str] = (),
         structured_codes: Sequence[tuple[str, str, datetime | None]] | None = None,
         published_at: datetime | None = None,
+        official_post: bool = False,
     ) -> list[RedeemCode]:
         """Extract RedeemCode entries and run the 4-layer expiry confirmation chain."""
         items: list[tuple[str, str, datetime | None]] = []
@@ -227,6 +276,7 @@ class BaseGameAdapter(ABC):
         date_ref = published_at or self.now
 
         results: list[RedeemCode] = []
+        post_codes = {raw.strip().upper() for raw, _, _ in items if raw.strip()}
         for raw_code, reward, api_expiry in items:
             code = raw_code.strip().upper()
             if not code:
@@ -241,6 +291,17 @@ class BaseGameAdapter(ABC):
                     code=code,
                     require_code_context=False,
                 )
+
+            # Only dated first-party posts can establish a *new issue* after a manual
+            # correction. Do not promote related posts, inferred dates or LLM answers.
+            own_deadline = (
+                official_post and published_at is not None and expire_at is not None
+                and published_at <= self.now < expire_at and source_url.startswith("https://")
+                and not _OLD_ISSUE.search(title)
+                and _has_own_deadline(
+                    text, date_ref, code, post_codes - {code}, expire_at, api_expiry is not None,
+                )
+            )
 
             if expire_at is None and extra_expiry_texts:
                 # 3a: prefer related posts that explicitly mention this code
@@ -317,4 +378,6 @@ class BaseGameAdapter(ABC):
                     updated_at=self.now,
                 )
             )
+            if own_deadline and published_at is not None:
+                self.official_issues.append((results[-1], normalize_cn_datetime(published_at)))
         return results

@@ -122,6 +122,23 @@ async def test_unsub_all_aliases_and_no_match(plugin_module, token):
     assert not plugin.subscriptions.list_targets()
 
 
+@pytest.mark.parametrize(("zh", "en"), [("兑换码", "codes"), ("维护", "maint")])
+async def test_radar_chinese_subcommands_preserve_server_and_flags(plugin_module, zh, en):
+    plugin = _plugin(plugin_module)
+    event = plugin_module.AstrMessageEvent()
+
+    async def query(subcommand, mode):
+        event.message_str = f"[主人(1234)] /radar {subcommand} 绝区零/国际服 {mode}"
+        return await _collect(plugin.cmd_radar(event))
+
+    chinese = await query(zh, "text")
+    assert chinese == await query(en, "text")
+    assert ("CODE0001" if en == "codes" else "菲林×300") in chinese[0]
+    assert "CODE0000" not in chinese[0]
+    await query(zh, "light")
+    assert 'class="theme-light"' in plugin.html_render.await_args.args[0]
+
+
 async def test_refresh_requires_confirmed_admin_and_errors_are_private(plugin_module):
     plugin = _plugin(plugin_module)
     event = plugin_module.AstrMessageEvent(message_str="/radar refresh")
@@ -230,7 +247,7 @@ async def test_recheck_queued_sessions_and_regions_after_render_and_send(plugin_
     sends = []
 
     async def send(umo, chain):
-        sends.append(umo)
+        sends.append((umo, chain))
         plugin.subscriptions.unsubscribe("withdrawn")
 
     async def render(*args, **kwargs):
@@ -240,8 +257,69 @@ async def test_recheck_queued_sessions_and_regions_after_render_and_send(plugin_
 
     plugin.html_render = render
     plugin.context.send_message = send
+    assert await plugin._push_once() == 2
+    assert [umo for umo, _ in sends] == ["first"] * 3 + ["changed"] * 2
+    assert sends[2][1].parts == ["CODE0000\nCODE0001"]
+    assert sends[-1][1].parts == ["CODE0000"]
+    assert await plugin._push_once() == 0
+
+
+async def test_partial_unsubscribe_rebuilds_both_private_fallbacks(plugin_module, tmp_path):
+    plugin = _plugin(plugin_module)
+    data = _data()
+    data.games["genshin"] = GameData(
+        name="原神",
+        codes=[data.games["zzz"].codes[0].model_copy(update={
+            "game_id": "genshin", "code": "GONEGAME",
+        })],
+        maintenance=[data.games["zzz"].maintenance[0].model_copy(update={
+            "game_id": "genshin", "title": "退订公告", "compensation": "原石×300",
+        })],
+    )
+    plugin.service.get_data = AsyncMock(return_value=(data, "remote"))
+    umo = "qq:FriendMessage:123"
+    plugin.subscriptions.subscribe(umo, ["zzz", "genshin"])
+    plugin.subscriptions.compute_push_payloads(RadarData(generated_at=NOW))
+    attempts = []
+
+    async def send(target, chain):
+        attempts.append(chain)
+        if len(attempts) == 1:  # The maintenance image was rejected during a partial withdrawal.
+            plugin.subscriptions.unsubscribe(target, ["genshin"])
+            return False
+        if len(attempts) == 3:  # The codes image was rejected during a region change.
+            plugin.subscriptions.unsubscribe_targets(target, {"zzz": ["global"]})
+            return False
+        return True
+
+    plugin.context.send_message = send
     assert await plugin._push_once() == 1
-    assert sends == ["first"] * 3
+    assert len(attempts) == 4
+    maintenance, codes = attempts[1].parts[0], attempts[3].parts[0]
+    assert "菲林×300" in maintenance and "原石" not in maintenance
+    assert "CODE0000" in codes and "CODE0001" not in codes
+    assert "GONEGAME" not in codes and "GONEGAME" not in plugin.html_render.await_args.args[0]
+    assert await plugin._push_once() == 0
+    assert plugin_module.SubscriptionStore(tmp_path).compute_push_payloads(data) == {}
+
+
+async def test_unsubscribe_after_private_image_sends_only_remaining_pure_codes(plugin_module):
+    plugin = _plugin(plugin_module)
+    data = _data()
+    data.games["zzz"].maintenance.clear()
+    plugin.service.get_data = AsyncMock(return_value=(data, "remote"))
+    umo = "qq:FriendMessage:123"
+    plugin.subscriptions.subscribe(umo, ["zzz"])
+    plugin.subscriptions.compute_push_payloads(RadarData(generated_at=NOW))
+    sent = []
+
+    async def send(target, chain):
+        sent.append(chain)
+        plugin.subscriptions.unsubscribe_targets(target, {"zzz": ["cn"]})
+
+    plugin.context.send_message = send
+    assert await plugin._push_once() == 1
+    assert len(sent) == 2 and sent[-1].parts == ["CODE0001"]
 
 
 async def test_push_rejecting_all_paths_does_not_count_as_success(plugin_module):

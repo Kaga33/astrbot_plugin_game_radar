@@ -38,6 +38,17 @@ def _post(mock, pid, body, published="2026-12-15", official=True):
     mock.get(url).respond(text=f'<script data-hid="moment-ld-json">{json.dumps(post)}</script>')
 
 
+async def test_pgr_global_menu_is_reused_only_within_one_adapter_instance() -> None:
+    async with httpx.AsyncClient() as client, respx.mock() as mock:
+        menu = mock.get(_MENU).respond(json=[_row(1, "Fan Art")])
+        adapter = PGRAdapter(client, None, _NOW)
+        await adapter._global_articles(maintenance=False)
+        await adapter._global_articles(maintenance=True)
+        assert menu.call_count == 1
+        await PGRAdapter(client, None, _NOW)._global_articles(maintenance=False)
+        assert menu.call_count == 2
+
+
 async def test_pgr_maintenance_g167_sorted_utc_and_partial_failures() -> None:
     with respx.mock() as mock:
         mock.get(_MENU).respond(

@@ -620,6 +620,11 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             candidates.sort(key=lambda p: _post_priority(str(p.get("subject") or "")))
             candidates = candidates[:10]
             published = {str(p.get("post_id")): _published(p, self.now) for p in candidates}
+            # A game news category alone does not establish the issuing account.
+            official_ids = {
+                str(p.get("post_id")) for p in candidates
+                if str(p.get("uid") or "") == self.miyoushe_official_uid
+            }
 
             detail_results = await self._miyoushe_details(candidates)
             fetched_posts: list[tuple[str, str, str, str]] = []
@@ -703,6 +708,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     server="cn",
                     extra_expiry_texts=others,
                     published_at=published.get(pid),
+                    official_post=pid in official_ids,
                 )
                 for item in parsed:
                     codes_by_key.setdefault(item.code, item)
@@ -726,6 +732,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                         channel="前瞻直播" if _program_version(article.title) else "",
                         structured_codes=tokens, extra_expiry_texts=deadline_for(article.title),
                         published_at=article.published,
+                        official_post=True,
                     )
                 except Exception as exc:
                     cms_ok = False

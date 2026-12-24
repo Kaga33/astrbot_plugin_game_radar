@@ -202,15 +202,13 @@ class BaseKuroAdapter(BaseGameAdapter):
                 if not pid or pid in seen:
                     continue
                 seen.add(pid)
+                posted = item.get("firstPublishTime") or item.get("publishTime")
                 results.append(
                     {
                         "postId": pid,
                         "postTitle": str(item["postTitle"]),
-                        "createTimestamp": (
-                            item.get("publishTime")
-                            or item.get("firstPublishTime")
-                            or item.get("shelveTime")
-                        ),
+                        "_can_confirm_issue": bool(posted),
+                        "createTimestamp": posted or item.get("shelveTime"),
                     }
                 )
             ok_calls += 1
@@ -265,7 +263,7 @@ class BaseKuroAdapter(BaseGameAdapter):
                         not uid and uname in self.kurobbs_official_names
                     ):
                         seen.add(pid)
-                        results.append(post)
+                        results.append({**post, "_can_confirm_issue": bool(uid)})
 
         if ok_calls == 0:
             raise last_exc or RuntimeError("KuroBBS official post list failed")
@@ -378,6 +376,7 @@ class BaseKuroAdapter(BaseGameAdapter):
                     title=title,
                     text=text,
                     source_url=self.article_web_url.format(aid=aid),
+                    official_post=True,
                     published_at=(
                         datetime.fromtimestamp(article_times[aid], CN_TZ)
                         if aid in article_times else None
@@ -404,6 +403,8 @@ class BaseKuroAdapter(BaseGameAdapter):
         # Source 2: KuroBBS official posts
         try:
             posts = await self._get_kurobbs_official_posts()
+            # A display name or just the time of shelving cannot lift a correction.
+            verified_ids = {str(p["postId"]) for p in posts if p.get("_can_confirm_issue")}
             post_candidates: list[tuple[str, str]] = []
             post_times: dict[str, float] = {}
             for p in posts:
@@ -442,6 +443,7 @@ class BaseKuroAdapter(BaseGameAdapter):
                     server="cn",
                     channel=infer_channel(title),
                     extra_expiry_texts=others,
+                    official_post=pid in verified_ids,
                     published_at=(
                         datetime.fromtimestamp(post_times[pid], CN_TZ)
                         if pid in post_times else None

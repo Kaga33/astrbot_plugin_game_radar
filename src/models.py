@@ -95,6 +95,22 @@ class RedeemCode(StrictModel):
     def validate_tags(cls, v: list[str]) -> list[str]:
         return _normalize_tags(v)
 
+    @property
+    def reissue_published_at(self) -> datetime | None:
+        """Read the publisher's date without adding fields to the strict v1 schema."""
+        if self.expire_at is None or not self.source_url.startswith("https://"):
+            return None
+        for tag in self.tags:
+            if tag.startswith("官方重发 "):
+                try:
+                    posted = datetime.strptime(tag, "官方重发 %Y-%m-%d %H:%M:%S")
+                    posted = posted.replace(tzinfo=CN_TZ)
+                except ValueError:
+                    continue
+                if posted <= self.first_seen_at < self.expire_at:
+                    return posted
+        return None
+
 
 def maintenance_region_key(server: ServerRegion, title: str) -> str:
     """Keep explicitly labelled JP windows distinct within the global bucket."""

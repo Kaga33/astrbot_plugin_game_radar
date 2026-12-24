@@ -607,6 +607,36 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
     assert "绝区零" in games_out.read_text(encoding="utf-8")
 
 
+def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 22, 12, tzinfo=CN_TZ)
+    records = []
+    for days, (server, title) in enumerate([
+        ("global", "国际服最近维护"), ("cn", "国服最近维护"), ("global", "国际服上次维护"),
+        ("global", "国际服更早维护"), ("global", "[日服] 最近维护"),
+    ], start=1):
+        start = now - timedelta(days=days)
+        records.append(MaintenanceInfo(
+            game_id="blue_archive", server=server, title=title, start_time=start,
+            end_time=start + timedelta(hours=2), status="completed", updated_at=now,
+        ))
+    data = RadarData(generated_at=now, games={
+        "blue_archive": GameData(name="蔚蓝档案", maintenance=records),
+    })
+    full = tmp_path / "latest_v2.json"
+    full.write_text(data.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "latest.json")
+    target = tmp_path / "maint.html"
+    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案"]
+    assert cli_main(args) == 0
+    html = target.read_text(encoding="utf-8")
+    assert "日服" in html and "国际服更早维护" not in html
+    assert html.index("国服最近维护") < html.index("[日服]") < html.index("国际服上次维护")
+
+    assert cli_main([*args, "--server", "国服"]) == 0
+    html = target.read_text(encoding="utf-8")
+    assert "国服最近维护" in html and "日服" not in html and "国际服最近维护" not in html
+
+
 @pytest.mark.asyncio
 async def test_card_renderer_adapter_backend_and_fallback(tmp_path: Path) -> None:
     class _FakeBackend:

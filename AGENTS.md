@@ -50,6 +50,8 @@
 
 ## 4. 改动后必跑校验
 
+涉及过期、保留期或缓存的测试应固定项目时钟。验证远程地址选择与回退时，隔离随包人工规则并断言返回码仍然有效。验证人工规则时使用独立样本，分别覆盖截止前后和重复合并。
+
 ```powershell
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m pytest -q

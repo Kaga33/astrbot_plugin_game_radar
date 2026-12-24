@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from ..config import CN_TZ, get_code_ttl_days
-from ..extractors import extract_codes
+from ..extractors import extract_codes, parse_cn_datetime
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import (
@@ -90,6 +90,82 @@ _REL_DATE_MDY_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(20\d{2})$")
 _REL_DATE_YMD_RE = re.compile(r"^(20\d{2})-(\d{1,2})-(\d{1,2})$")
 _REL_DATE_MY_RE = re.compile(r"^(\d{1,2})/(20\d{2})$")
 _REL_DATE_Y_RE = re.compile(r"^(20\d{2})$")
+
+_CN_DATE = (
+    r"(?:(?:20\d{2}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日|20\d{2}[-/]\d{1,2}[-/]\d{1,2})"
+    r"(?:\s*[（(](?:星期|周)[一二三四五六日天][）)])?"
+)
+_CN_PERIOD = r"凌晨|上午|中午|下午|晚上|晚间|正午|午夜"
+_CN_PERIOD_ALIASES = {"正午": "中午", "午夜": "凌晨"}
+_CN_CLOCK = r"\d{1,2}\s*(?:点(?!\s*(?:\d|半|一刻|三刻))|[:：]\d{2}(?:[:：]\d{2})?(?!\d))"
+_CN_HOUR_RANGE = re.compile(
+    rf"(?<!\d)(?P<date>{_CN_DATE})\s*(?:北京时间\s*)?"
+    rf"(?:(?P<period>{_CN_PERIOD})\s*)?(?P<clock>{_CN_CLOCK})"
+    r"(?:\s*(?:至|到|[-~～—–])\s*"
+    rf"(?:(?P<end_date>{_CN_DATE}|次日|翌日)\s*)?(?:(?P<end_period>{_CN_PERIOD})\s*)?"
+    rf"(?P<end_clock>{_CN_CLOCK}))?"
+)
+_CN_CLAUSE = re.compile(r"[，,。；;！？\n]")
+_CN_SCHEDULE = re.compile(
+    r"(?P<outage>停服(?:维护|更新|时间)|维护(?:时间|时段)|更新维护|临时维护)"
+    r"|(?P<other>活动|预下载|领取|领奖|发放(?:时间|日期))"
+)
+
+
+def _cn_window(match: re.Match[str], published: datetime) -> str:
+    if not match["end_clock"]:
+        return match[0]
+    period = match["period"] or ""
+    period = _CN_PERIOD_ALIASES.get(period, period)
+    clock = match["clock"].replace("点", ":00")
+    start = parse_cn_datetime(f"{match['date']} {period}{clock}", published)
+    if not start:
+        return match[0]
+
+    date = match["end_date"] or ""
+    if date in {"次日", "翌日"}:
+        # 晚上12点 already belongs to the following calendar day.
+        tomorrow = parse_cn_datetime(f"{match['date']} 24:00", published)
+        if not tomorrow:
+            return match[0]
+        date = f"{tomorrow:%Y-%m-%d}"
+    end_period = match["end_period"] or ""
+    end_period = _CN_PERIOD_ALIASES.get(end_period, end_period)
+    end_clock = match["end_clock"].replace("点", ":00").replace("：", ":")
+    raw_hour, _, rest = end_clock.partition(":")
+    hour = int(raw_hour)
+    # A single PM marker often covers both clocks (下午2点至5点). An explicit
+    # date or period takes precedence, and 晚上10点至2点 crosses midnight.
+    if not date and not end_period and period and 1 <= hour <= 12:
+        crosses_noon = period in {"上午", "中午"} and start.hour == 11 and hour < 11
+        if crosses_noon or (12 <= start.hour <= hour + 12 and start.hour != hour):
+            hour += 12
+    return f"{start:%Y-%m-%d %H:%M:%S}至{date} {end_period}{hour}:{rest}"
+
+
+def _cn_maintenance_text(text: str, published: datetime) -> str:
+    """Prefer an explicitly named outage and exclude event and claim dates."""
+    text = text[:900]
+    selected = None
+    for match in _CN_HOUR_RANGE.finditer(text):
+        before = _CN_CLAUSE.split(text[:match.start()].rstrip())[-1]
+        after = _CN_CLAUSE.split(text[match.end():], maxsplit=1)[0]
+        labels = list(_CN_SCHEDULE.finditer(before))
+        suffix = _CN_SCHEDULE.search(after)
+        label = labels[-1] if labels else suffix
+        # “活动更新将于…进行停服维护” still explicitly names an outage.
+        if suffix and suffix["outage"] and after[:suffix.start()].strip() in {"进行", "实施"}:
+            label = suffix
+        if label and label["other"]:
+            continue
+        if label or selected is None:
+            selected = match.start()
+        if label:
+            break
+    # Keep the rest of the bulletin available for version and compensation parsing.
+    return _CN_HOUR_RANGE.sub(
+        lambda m: _cn_window(m, published) if m.start() == selected else "", text
+    )
 
 
 def _parse_release_date(raw: str) -> datetime | None:
@@ -735,14 +811,9 @@ class NikkeAdapter(BaseGameAdapter):
                 continue
             if not re.search(r"停服(?:维护|更新)|预计维护时间", text[:450]):
                 continue
-            if match := re.search(
-                r"(\d{1,2}月\d{1,2}日)(?:凌晨|上午)?(\d{1,2})点至(\d{1,2})点", text[:300]
-            ):
-                text = text.replace(
-                    match[0], f"{match[1]} {match[2]}:00至{match[3]}:00", 1
-                )
             info = await self.build_maintenance_from_text(
-                title=title, text=text[:900], source_url=url, server="cn",
+                title=title, text=_cn_maintenance_text(text, published),
+                source_url=url, server="cn",
             )
             if (
                 info and info.end_time

@@ -12,7 +12,8 @@ from src.adapters.genshin import GenshinAdapter
 from src.adapters.hsr import HSRAdapter
 from src.adapters.zzz import ZZZAdapter
 from src.config import CN_TZ
-from src.merger import run_adapter
+from src.merger import merge, run_adapter
+from src.models import ManualCode, ManualOverride
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=CN_TZ)
 YS = "https://act-api-takumi-static.mihoyo.com/content_v2_user/app/16471662a82d418a/getContentList"
@@ -76,11 +77,65 @@ async def test_cms_stands_alone_when_all_other_sources_fail(
     (code,) = result.codes
     assert (code.code, code.server, code.source_url) == ("NEWS2026", "cn", article_url + "100")
     assert code.expire_at == NOW.replace(day=22)
+    assert result.official_issues == ((code, NOW.replace(day=19, hour=15)),)
     (m,) = result.maintenance
     assert m.source_url == article_url + "101" and m.server == "cn"
     assert m.start_time == NOW.replace(day=23, hour=6)
     assert m.end_time == NOW.replace(day=23, hour=11)
     assert not m.end_time_estimated and m.compensation == "星琼*300"
+
+
+@pytest.mark.parametrize("old_post", [True, False])
+async def test_new_announcement_deadline_cannot_be_borrowed_or_hidden_by_old_post(old_post):
+    html = (
+        "<p>兑换码：NEWS2026（原石*50）</p><p>有效期至12月22日 12:00</p>"
+        if old_post else
+        "<p>上期兑换码：NEWS2026（原石*50）已过期</p>"
+        "<p>本次兑换码：NEWER2027（原石*90）</p><p>兑换码有效期至12月22日 12:00</p>"
+    )
+    post = {"post": {
+        "post_id": "321", "subject": "《原神》7.3版本前瞻特别节目",
+        "content": "兑换码：NEWS2026（原石*10）。有效期至12月15日 12:00",
+        "created_at": int(NOW.replace(day=14).timestamp()),
+    }}
+    with respx.mock(assert_all_called=False) as router:
+        router.get(YS).respond(200, json=_feed(_article(100, "国服通用福利", html, "721")))
+        feed = _feed(post) if old_post else _feed()
+        router.get(hoyo.MIYOUSHE_USER_POST_URL).respond(200, json=feed)
+        router.get(hoyo.MIYOUSHE_NEWS_URL).respond(200, json=_feed())
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(GenshinAdapter(client, None, NOW))
+    manual = ManualOverride(codes=[ManualCode(
+        game_id="genshin", code="NEWS2026", expire_at=NOW.replace(day=15),
+        source_url="https://ys.mihoyo.com/main/news/detail/99",
+    )])
+    data = merge(None, {"genshin": result}, manual, [GenshinAdapter], NOW)
+    (active,) = [c for c in data.games["genshin"].codes if c.status == "active"]
+    assert active.code == ("NEWS2026" if old_post else "NEWER2027")
+    assert active.source_url == "https://ys.mihoyo.com/main/news/detail/100"
+    assert active.expire_at == NOW.replace(day=22)
+
+
+@pytest.mark.parametrize("uid", [GenshinAdapter.miyoushe_official_uid, "99999", None])
+async def test_only_confirmed_miyoushe_account_can_lift_an_old_deadline(uid):
+    post = {"post": {
+        "post_id": "321", "uid": uid, "subject": "《原神》7.3版本前瞻特别节目",
+        "content": "兑换码：NEWS2026（原石*100）。有效期至12月22日 12:00",
+        "created_at": int(NOW.replace(day=19).timestamp()),
+    }}
+    with respx.mock() as router:
+        router.get(YS).respond(200, json=_feed())
+        router.get(hoyo.MIYOUSHE_USER_POST_URL).respond(200, json=_feed())
+        router.get(hoyo.MIYOUSHE_NEWS_URL).respond(200, json=_feed(post))
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(GenshinAdapter(client, None, NOW))
+    (code,) = result.codes
+    assert code.expire_at == NOW.replace(day=22)
+    assert bool(result.official_issues) == (uid == GenshinAdapter.miyoushe_official_uid)
 
 
 async def test_expiry_only_recap_matches_same_version_stream_when_detail_is_blocked():
@@ -111,6 +166,7 @@ async def test_expiry_only_recap_matches_same_version_stream_when_detail_is_bloc
     assert code.code == "测试口令" and code.server == "cn"
     assert code.source_url == hoyo.MIYOLIVE_WEB_URL.format(act_id="sample2026")
     assert code.expire_at == NOW.replace(day=21)
+    assert not adapter.official_issues  # The deadline came from a different post.
     assert "cn/米游社详情" in adapter.source_issues
 
 

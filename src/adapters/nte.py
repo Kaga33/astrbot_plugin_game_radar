@@ -705,6 +705,7 @@ class NTEAdapter(BaseGameAdapter):
                         server=server,
                         channel=channel,
                         published_at=article.published_at,
+                        official_post=True,
                         structured_codes=candidates,
                     )
 

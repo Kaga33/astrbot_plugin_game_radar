@@ -26,6 +26,7 @@ from .render_card import (
 )
 from .render_readme import has_radar_markers, render_dashboard, update_readme
 from .service import (
+    collect_maintenance_by_game,
     format_codes_message,
     format_games_message,
     format_maintenance_message,
@@ -330,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             return _export_card(args.export_codes_html, html_doc, fallback, "兑换码总览卡片")
         html_doc = build_maintenance_card_html(
             radar_data=history,
+            maint_by_game=collect_maintenance_by_game(history, gid, server=srv) if history else [],
             game_id=gid,
             server=srv,
             data_source=src,

@@ -98,6 +98,54 @@ async def test_multi_game_push_and_tool_send_all_ranked_nodes(monkeypatch, tmp_p
     _check_batches([chain.chain for _, chain in sent], expected)
 
 
+@pytest.mark.parametrize("during", ["render", "intro", "batch", "rejected"])
+async def test_withdrawal_shrinks_onebot_queue_without_replaying_batches(
+    monkeypatch, tmp_path, during
+):
+    plugin, event, sent, expected = _setup(monkeypatch, tmp_path, 107, multi=True)
+    umo = event.unified_msg_origin
+    original = plugin.context.send_message
+    renders = []
+    changed = False
+
+    def withdraw():
+        nonlocal changed
+        changed = True
+        plugin.subscriptions.unsubscribe(umo, ["genshin"])
+
+    async def render(html, *args, **kwargs):
+        renders.append(html)
+        if during == "render" and not changed:
+            withdraw()
+        return f"https://example.invalid/{len(renders)}.jpg"
+
+    async def send(target, chain):
+        if not changed and during == "rejected" and len(sent) == 1:
+            withdraw()
+            return False
+        await original(target, chain)
+        if (during == "intro" and len(sent) == 1) or (during == "batch" and len(sent) == 2):
+            withdraw()
+
+    plugin.html_render = render
+    plugin.context.send_message = send
+    assert await plugin._push_once() == 1 and changed
+    assert await plugin._push_once() == 0
+    assert len(sent) == 3
+    if during == "render":
+        assert "53 个有效兑换码" in sent[0][1].parts[0] and "原神" not in sent[0][1].parts[0]
+    groups = [_extract_forward_nodes(msg.chain) for _, msg in sent[1:]]
+    overview = groups[0].pop(0)[2]
+    if during in ("render", "intro"):
+        assert "BATCH0107" in renders[0] and "BATCH0107" not in renders[1]
+        assert "2.jpg" in overview
+    if during == "rejected":
+        assert "BATCH0053" in overview and "BATCH0054" not in overview
+    rows = groups[0] + groups[1]
+    assert [row[2] for row in rows] == expected[:53]
+    assert [row[1].split()[0] for row in rows] == [f"#{i}" for i in range(1, 54)]
+
+
 @pytest.mark.parametrize("target", ["query", "push", "llm"])
 async def test_only_rejected_batch_falls_back_to_text(monkeypatch, tmp_path, target):
     plugin, event, sent, expected = _setup(monkeypatch, tmp_path, 103)
@@ -139,6 +187,47 @@ async def test_only_rejected_batch_falls_back_to_text(monkeypatch, tmp_path, tar
     assert [row[2] for row in first[1:]] == expected[:50]
     assert chains[1].splitlines() == expected[50:100]
     assert [row[2] for row in _extract_forward_nodes(chains[2])] == expected[100:]
+
+
+async def test_partial_withdrawal_during_external_card_does_not_duplicate_overview(
+    monkeypatch, tmp_path,
+):
+    plugin, _, sent, expected = _setup(monkeypatch, tmp_path, 107, multi=True)
+    from astrbot.api.message_components import Image, Nodes
+
+    original = plugin.context.send_message
+
+    async def send(umo, chain):
+        component = chain.chain[0]
+        if isinstance(component, Nodes) and isinstance(component.nodes[0].content[0], Image):
+            return False
+        await original(umo, chain)
+        if isinstance(component, Image):
+            plugin.subscriptions.unsubscribe(umo, ["genshin"])
+
+    plugin.context.send_message = send
+    assert await plugin._push_once() == 1
+    assert len(sent) == 4 and isinstance(sent[1][1].chain[0], Image)
+    rows = [row for _, msg in sent[2:] for row in _extract_forward_nodes(msg.chain)]
+    assert [row[2] for row in rows] == expected[:53]
+
+
+async def test_last_unsubscribe_and_immediate_resubscribe_discards_queued_push(
+    monkeypatch, tmp_path,
+):
+    plugin, event, sent, _ = _setup(monkeypatch, tmp_path, 51)
+    umo = event.unified_msg_origin
+
+    async def render(*args, **kwargs):
+        plugin.subscriptions.unsubscribe(umo)
+        plugin.subscriptions.subscribe(umo, ["zzz"])
+        return "https://example.invalid/discard.jpg"
+
+    plugin.html_render = render
+    assert await plugin._push_once() == 0
+    assert not plugin.subscriptions.initialized
+    assert await plugin._push_once() == 0 and plugin.subscriptions.initialized
+    assert not sent
 
 
 async def test_push_image_rejection_retries_pure_nodes_once(monkeypatch, tmp_path):
