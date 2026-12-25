@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-25 23:36:49 +0800`（东八区）
+> 最后更新：`2026-12-26 04:52:22 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -58,7 +58,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://www.taptap.cn/moment/874410736900638427) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
+| - | [国服] [「穿越甚大蘑境与你相逢」版本更新说明](https://endfield.hypergryph.com/news/5979) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | 【嵌晶玉】×900 |
 | - | [国际服] [\[Meeting You in the World o'Shrooms\] Version Update Notes](https://endfield.gryphline.com/en-us/news/0740) | 2026-11-25 06:00 | 2026-11-25 12:00 | 🟢 已完成 | \[Oroberyl\]×900 |
 
 #### 有效兑换码

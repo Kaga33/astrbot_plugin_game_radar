@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T23:36:49+08:00",
+  "generated_at": "2026-12-26T04:52:22+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -386,8 +386,8 @@
           "end_time_estimated": false,
           "compensation": "【嵌晶玉】×900",
           "status": "completed",
-          "source_url": "https://www.taptap.cn/moment/874410736900638427",
-          "updated_at": "2026-12-25T23:36:49+08:00"
+          "source_url": "https://endfield.hypergryph.com/news/5979",
+          "updated_at": "2026-12-26T04:52:22+08:00"
         },
         {
           "game_id": "endfield",
