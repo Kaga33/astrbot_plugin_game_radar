@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-24 15:52:35 +0800`（东八区）
+> 最后更新：`2026-12-25 09:12:32 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -48,7 +48,9 @@
 
 #### 有效兑换码
 
-暂无有效兑换码。
+| 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
+| --- | --- | --- | --- | --- |
+| `SNOWYTEAPARTY26` | 国际服 (global) | Pyroxene x300 | 2026-12-31 22:59 | [Christmas Celebration Special Coupon Notice!](https://forum.nexon.com/bluearchive-en/board_view?board=3028&thread=3609682) |
 
 ### 明日方舟：终末地 (`endfield`)
 
