@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T15:45:30+08:00",
+  "generated_at": "2026-12-25T23:36:49+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -274,19 +274,6 @@
           "status": "completed",
           "source_url": "https://bluearchive-cn.com/news/2026",
           "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "game_id": "blue_archive",
-          "server": "global",
-          "version": null,
-          "title": "[日服] メンテナンスのお知らせ（11/25 11:00 - 19:00予定）",
-          "start_time": "2026-11-25T10:00:00+08:00",
-          "end_time": "2026-11-25T18:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "",
-          "status": "completed",
-          "source_url": "https://bluearchive.jp/news/newsJump/717",
-          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
@@ -399,8 +386,8 @@
           "end_time_estimated": false,
           "compensation": "【嵌晶玉】×900",
           "status": "completed",
-          "source_url": "https://endfield.hypergryph.com/news/5979",
-          "updated_at": "2026-12-24T15:52:35+08:00"
+          "source_url": "https://www.taptap.cn/moment/874410736900638427",
+          "updated_at": "2026-12-25T23:36:49+08:00"
         },
         {
           "game_id": "endfield",
@@ -2402,6 +2389,20 @@
     "nte": {
       "name": "异环",
       "codes": [
+        {
+          "code": "WINTERGIFTNTE",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Fons ×50,000, Senior Hunter Guide ×3, Annulith ×30",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": "2027-01-31T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-25T23:36:49+08:00",
+          "updated_at": "2026-12-25T23:36:49+08:00"
+        },
         {
           "code": "COMEBACK",
           "game_id": "nte",
