@@ -1,11 +1,24 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T09:12:32+08:00",
+  "generated_at": "2026-12-25T15:45:30+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
       "codes": [],
       "maintenance": [
+        {
+          "game_id": "arknights",
+          "server": "global",
+          "version": null,
+          "title": "国际服停服维护（官号公告转载）",
+          "start_time": "2026-12-24T13:00:00+08:00",
+          "end_time": "2026-12-24T13:10:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "completed",
+          "source_url": "https://arknights-global-news.tumblr.com/post/836937266101354496",
+          "updated_at": "2026-12-25T15:45:30+08:00"
+        },
         {
           "game_id": "arknights",
           "server": "cn",
