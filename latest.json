@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-26T04:52:22+08:00",
+  "generated_at": "2026-12-26T15:10:11+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -2542,19 +2542,6 @@
           "compensation": "环石*300",
           "status": "completed",
           "source_url": "https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html",
-          "updated_at": "2026-12-08T01:52:04+08:00"
-        },
-        {
-          "game_id": "nte",
-          "server": "cn",
-          "version": null,
-          "title": "《异环》11月26日停服维护公告",
-          "start_time": "2026-11-26T06:00:00+08:00",
-          "end_time": "2026-11-26T11:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "环石*300",
-          "status": "completed",
-          "source_url": "https://yh.wanmei.com/news/gamebroad/20261125/265226.html",
           "updated_at": "2026-12-08T01:52:04+08:00"
         }
       ]

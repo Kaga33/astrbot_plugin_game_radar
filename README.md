@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-26 04:52:22 +0800`（东八区）
+> 最后更新：`2026-12-26 15:10:11 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -154,7 +154,6 @@
 | 1.6 | [国际服] [1.6版本「绯愿的终幕曲」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261221/265732.html) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟢 已完成 | 环石\*300 |
 | 1.6 | [国服] [《异环》延迟开服公告](https://yh.wanmei.com/news/gamebroad/20261217/265659.html) | 2026-12-17 06:00 | 未公布 | 🟠 延期，开服时间未确认 | 环石\*300，每延迟1小时将追加环石\*100 |
 | - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石\*300 |
-| - | [国服] [《异环》11月26日停服维护公告](https://yh.wanmei.com/news/gamebroad/20261125/265226.html) | 2026-11-26 06:00 | 2026-11-26 11:00 | 🟢 已完成 | 环石\*300 |
 
 #### 有效兑换码
 
