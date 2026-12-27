@@ -5,8 +5,9 @@ import json
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -2152,11 +2153,26 @@ class SubscriptionStore:
             self.pushed_codes.update(extended)
             return {}, self._prune_pushed_keys(known_keys, data.generated_at) or bool(extended)
 
+        @lru_cache(maxsize=64)
+        def compose(scope: tuple[tuple[str, tuple[Scope, ...]], ...]) -> PushPayload | None:
+            return _build_push_payload(data, dict(scope), new_codes_by_game, new_maint_by_game)
+
         payloads: dict[str, PushPayload] = {}
         for umo, sub_games in self.targets.items():
-            payload = _build_push_payload(data, sub_games, new_codes_by_game, new_maint_by_game)
+            # Preserve the configured game order. Only share immutable text and
+            # source snapshot rows, not the mutable lists used by delivery code.
+            payload = compose(tuple((gid, tuple(v)) for gid, v in sub_games.items()))
             if payload is not None:
-                payloads[umo] = payload
+                payloads[umo] = replace(
+                    payload,
+                    codes_nodes=payload.codes_nodes.copy(),
+                    codes_by_game=[
+                        (gid, name, rows.copy()) for gid, name, rows in payload.codes_by_game
+                    ],
+                    maintenance_by_game=[
+                        (gid, name, rows.copy()) for gid, name, rows in payload.maintenance_by_game
+                    ],
+                )
 
         self.pushed_codes.update(processed_codes)
         self.pushed_maintenance.update(active_maint_keys.keys())

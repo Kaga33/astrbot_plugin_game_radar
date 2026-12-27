@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import lru_cache
 
-from .briefing import active, code_page, expiring, scoped_data, today
+from .briefing import Briefing, active, code_page, expiring, scoped_data, today
 from .delivery import DeliveryReceipt, DeliveryState, Topic, event_key, next_daily
 from .models import MaintenanceInfo, RadarData, RedeemCode
 from .regions import Scope
@@ -83,10 +84,39 @@ def _retry_jobs(
     return result
 
 
+@dataclass
+class _ScheduleView:
+    """Read-only public content shared only within a single synchronous plan."""
+
+    data: RadarData
+    now: datetime
+    deadlines: dict[int, list[tuple[str, str, RedeemCode]]] = field(default_factory=dict)
+    summaries: dict[str, tuple[Briefing, str]] = field(default_factory=dict)
+
+    def expiring(self, days: int) -> list[tuple[str, str, RedeemCode]]:
+        if days not in self.deadlines:
+            self.deadlines[days] = [
+                (event_key(row, "expiry"), event_key(row, "codes"), row)
+                for row in expiring(self.data, self.now, days)
+            ]
+        return self.deadlines[days]
+
+    def digest(self, mode: str) -> tuple[Briefing, str]:
+        if mode not in self.summaries:
+            report = today(
+                self.data, self.now, "当前订阅", codes=mode != "maintenance",
+                maintenance=mode != "codes",
+            )
+            signature = hashlib.sha256(repr((report.rows, report.more)).encode()).hexdigest()
+            self.summaries[mode] = report, signature
+        return self.summaries[mode]
+
+
 def _scheduled_jobs(
-    umo: str, state: DeliveryState, view: RadarData, now: datetime, announcing: set[str],
+    umo: str, state: DeliveryState, prepared: _ScheduleView, announcing: set[str],
 ) -> list[Job]:
     """Suppress unchanged or empty digests and remember each explicit deadline only once."""
+    view, now = prepared.data, prepared.now
     prefs = state.prefs
     result = []
     retry = state.pending.get("daily")
@@ -96,12 +126,8 @@ def _scheduled_jobs(
         if (retry and now >= retry.due) or now >= state.next_digest:
             state.pending.pop("daily", None)
             state.next_digest = next_daily(now, prefs.daily)
-            report = today(
-                view, now, "当前订阅", codes=prefs.mode != "maintenance",
-                maintenance=prefs.mode != "codes",
-            )
             # Neither a new sync timestamp nor a different wall clock is a new story.
-            signature = hashlib.sha256(repr((report.rows, report.more)).encode()).hexdigest()
+            report, signature = prepared.digest(prefs.mode)
             if report.rows and (retry or signature != state.last_digest):
                 result.append(Job(
                     umo, "daily", ("daily",), retry.attempt if retry else 0,
@@ -111,13 +137,11 @@ def _scheduled_jobs(
     state.reminders = {k: v for k, v in state.reminders.items() if v > now}
     if not prefs.wants("expiry"):
         return result
-    due = expiring(view, now, prefs.expiry_days)
     grouped: dict[int, list[RedeemCode]] = {}
     keys = set()
-    for row in due:
-        key = event_key(row, "expiry")
+    for key, code_key, row in prepared.expiring(prefs.expiry_days):
         keys.add(key)
-        if event_key(row, "codes") in announcing:
+        if code_key in announcing:
             # The new-code message already contains the same deadline. A refused
             # batch has its own retry ledger, so never send it again as a reminder.
             state.pending.pop(key, None)
@@ -161,6 +185,10 @@ def _plan_sessions(
     store: SubscriptionStore, data: RadarData, now: datetime, discovered: dict[str, PushPayload],
     updates: dict[str, DeliveryState],
 ) -> list[Job]:
+    @lru_cache(maxsize=64)
+    def prepare(scope: tuple[tuple[str, tuple[Scope, ...]], ...]) -> _ScheduleView:
+        return _ScheduleView(scoped_data(data, targets=dict(scope)), now)
+
     jobs = []
     for umo, targets in store.targets.items():
         original = store.delivery.get(umo)
@@ -179,12 +207,13 @@ def _plan_sessions(
             continue
         state = original.model_copy(deep=True) if scheduled or quiet else None
         if scheduled:
-            view = scoped_data(data, targets=targets)
+            # Never share preferences, pending keys, receipts or a mutable Job.
+            prepared = prepare(tuple(sorted((gid, tuple(v)) for gid, v in targets.items())))
             announcing = {k for k, v in state.pending.items() if v.topic == "codes"}
             if payload and prefs.wants("codes"):
                 announcing.update(payload_keys(payload, "codes"))
-            jobs.extend(_retry_jobs(umo, state, view, targets, now))
-            jobs.extend(_scheduled_jobs(umo, state, view, now, announcing))
+            jobs.extend(_retry_jobs(umo, state, prepared.data, targets, now))
+            jobs.extend(_scheduled_jobs(umo, state, prepared, announcing))
             if state != original:
                 updates[umo] = state
         if not payload:
@@ -200,12 +229,14 @@ def _plan_sessions(
                 updates[umo] = state
                 continue
             # Keep topics independent during a render-time subscription change.
-            groups = payload.codes_by_game if topic == "codes" else payload.maintenance_by_game
-            selected = {gid: items for gid, _, items in groups}
-            piece = _build_push_payload(
-                data, targets, selected if topic == "codes" else {},
-                selected if topic == "maintenance" else {},
-            )
+            piece = payload
+            if payload.codes_by_game and payload.maintenance_by_game:
+                groups = payload.codes_by_game if topic == "codes" else payload.maintenance_by_game
+                selected = {gid: items for gid, _, items in groups}
+                piece = _build_push_payload(
+                    data, targets, selected if topic == "codes" else {},
+                    selected if topic == "maintenance" else {},
+                )
             if piece:
                 jobs.append(Job(umo, topic, keys, payload=piece))
     return jobs

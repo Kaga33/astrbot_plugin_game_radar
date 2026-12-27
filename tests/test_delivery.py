@@ -627,6 +627,62 @@ def test_expiry_requires_real_deadline_and_dedupes_retries_after_restart(tmp_pat
     assert not scheduler.plan(SubscriptionStore(tmp_path), data, NOW + MIN * 30)
 
 
+def test_schedule_reuses_content_per_scope_and_keeps_receipts_independent(tmp_path, monkeypatch):
+    store = SubscriptionStore(tmp_path)
+    data = snapshot(2, lifetime=DAY * 2)
+    data.games["zzz"].codes[1].server = "global"
+    for name, server, days in [
+        ("a", "cn", 3), ("b", "cn", 3), ("c", "cn", 1), ("d", "global", 3),
+    ]:
+        store.subscribe_targets(name, {"zzz": [server]})
+        store.configure(name, f"临期 {days}天", NOW)
+        store.configure(name, "日报 21:31", NOW)
+    assert not scheduler.plan(store, data, NOW)
+    scope = Mock(wraps=scheduler.scoped_data)
+    expiry = Mock(wraps=scheduler.expiring)
+    daily = Mock(wraps=scheduler.today)
+    monkeypatch.setattr(scheduler, "scoped_data", scope)
+    monkeypatch.setattr(scheduler, "expiring", expiry)
+    monkeypatch.setattr(scheduler, "today", daily)
+    jobs = scheduler.plan(store, data, NOW + MIN)
+    assert scope.call_count == daily.call_count == 2 and expiry.call_count == 3
+    reminders = {j.umo: j for j in jobs if j.topic == "expiry"}
+    assert set(reminders) == {"a", "b", "d"}
+    assert "CODE0000" in reminders["a"].text and "CODE0001" not in reminders["a"].text
+    assert "CODE0001" in reminders["d"].text and "CODE0000" not in reminders["d"].text
+    assert reminders["a"] is not reminders["b"]
+    scheduler.finish(store, reminders["a"], NOW + MIN, refused=True)
+    assert not store.delivery["b"].pending
+    retry, = scheduler.plan(SubscriptionStore(tmp_path), data, NOW + 2 * MIN)
+    assert retry.umo == "a" and retry.attempt == 1
+    assert scope.call_count == 4 and expiry.call_count == 6
+    # No cached events can survive into a later plan with a new deadline.
+    data.games["zzz"].codes[0].expire_at = NOW + MIN * 4
+    jobs = scheduler.plan(store, data, NOW + MIN * 3)
+    assert {j.umo for j in jobs} == {"a", "b", "c"}
+    assert all(len(j.keys) == 1 and "CODE0000" in j.keys[0] for j in jobs)
+
+
+def test_discovery_reuses_matched_scopes_with_independent_batches(tmp_path, monkeypatch):
+    from src import service
+
+    store = SubscriptionStore(tmp_path)
+    for name, server in (("a", "cn"), ("b", "cn"), ("c", "global")):
+        store.subscribe_targets(name, {"zzz": [server]})
+    assert not store.compute_push_payloads(snapshot(0))
+    build = Mock(wraps=service._build_push_payload)
+    monkeypatch.setattr(service, "_build_push_payload", build)
+    items = store.compute_push_payloads(snapshot(2, maint=True))
+    assert set(items) == {"a", "b"} and build.call_count == 2
+    assert items["a"] == items["b"]
+    items["a"].codes_nodes.clear()
+    items["a"].codes_by_game[0][2].clear()
+    items["a"].maintenance_by_game[0][2].clear()
+    assert len(items["b"].codes_nodes) == len(items["b"].codes_by_game[0][2]) == 2
+    assert len(items["b"].maintenance_by_game[0][2]) == 1
+    assert not store.compute_push_payloads(snapshot(2, maint=True))
+
+
 def test_digest_is_opt_in_once_per_day_no_restart_repeat_or_unchanged_content(tmp_path):
     store = store_for(tmp_path, "日报 22:00", "仅日报")
     data = snapshot(lifetime=DAY * 6)

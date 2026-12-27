@@ -155,11 +155,13 @@ def code_list(data: RadarData, now: datetime) -> list[RedeemCode]:
 def expiring(data: RadarData, now: datetime, days: int) -> list[RedeemCode]:
     """Unknown expiry, including TTL-based retirement, is never a redeem deadline."""
     until = now + timedelta(days=days)
-    return sorted(
-        (c for c in code_list(data, now)
-         if c.expire_at and c.expire_at <= until and EXPIRY_CONFLICT not in c.tags),
-        key=lambda c: c.expire_at,
-    )
+    # Rank only candidates. Most live codes have no date and cannot be reminders.
+    due = [
+        c for game in data.games.values() for c in game.codes
+        if c.expire_at and c.expire_at <= until and EXPIRY_CONFLICT not in c.tags
+        and active(c, now)
+    ]
+    return sorted(sort_codes_by_reward_value(due), key=lambda c: c.expire_at)
 
 
 def code_matches(data: RadarData, code: str) -> list[RedeemCode]:
