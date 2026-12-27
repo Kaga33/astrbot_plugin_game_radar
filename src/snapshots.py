@@ -12,11 +12,13 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
+from .code_ranking import is_valid_active_code
 from .config import atomic_write_text
 from .merger import ScrapeResult
 from .models import CNDateTime, OptionalCNDateTime, RadarData
 
 SnapshotKind = Literal["full", "legacy", "custom", "direct", "unknown"]
+DIRECT_GRACE = timedelta(hours=6)
 KIND_LABELS = {
     "full": "完整快照", "legacy": "兼容快照", "custom": "自建快照",
     "direct": "直连", "unknown": "未知",
@@ -25,6 +27,25 @@ KIND_LABELS = {
 
 class SnapshotRejected(ValueError):
     """Only raised with a fixed, safe diagnostic. Never include the requested URL."""
+
+
+class BehindDirect(SnapshotRejected):
+    """The default feed is still publishing its pre-fallback version."""
+
+
+def live_inventory(data: RadarData) -> set[tuple]:
+    """Compare user-visible changes without treating a crawl timestamp as new evidence."""
+    codes = {
+        (gid, c.server, c.code, c.expire_at, c.reissue_published_at, c.rewards,
+         c.channel, tuple(sorted(c.tags)))
+        for gid, g in data.games.items() for c in g.codes if is_valid_active_code(c)
+    }
+    windows = {
+        (gid, m.region_key, m.start_time, m.end_time, m.end_time_estimated,
+         m.title, m.compensation)
+        for gid, g in data.games.items() for m in g.maintenance if m.status != "completed"
+    }
+    return codes | windows
 
 
 def source_key(identity: str) -> str:
@@ -63,6 +84,7 @@ class SnapshotMeta(BaseModel):
     checked_at: OptionalCNDateTime = None
     published_at: OptionalCNDateTime = None
     full_at: OptionalCNDateTime = None
+    direct_changed_at: OptionalCNDateTime = None
     kind: SnapshotKind = "unknown"
     project: bool = False
     source: str = ""
@@ -125,6 +147,16 @@ class SnapshotMeta(BaseModel):
             raise SnapshotRejected("项目快照缺少已收录游戏")
         if data.generated_at > now + timedelta(minutes=5):
             raise SnapshotRejected("快照时间在未来")
+        if (
+            project and self.kind == "direct" and self.direct_changed_at
+            and timedelta(0) <= now - self.direct_changed_at < DIRECT_GRACE
+            and any(
+                data.generated_at <= version <= now + timedelta(minutes=5)
+                for fmt in ("full", "legacy")
+                if (version := self.versions.get(source_key(f"project/{fmt}")))
+            )
+        ):
+            raise BehindDirect("仍为直连前的版本，暂用直连缓存")
         previous = self.versions.get(source)
         if previous and data.generated_at < previous <= now + timedelta(minutes=5):
             raise SnapshotRejected("旧版镜像")

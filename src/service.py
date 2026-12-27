@@ -49,9 +49,11 @@ from .regions import (
 )
 from .snapshots import (
     KIND_LABELS,
+    BehindDirect,
     SnapshotMeta,
     SnapshotRejected,
     direct_issues,
+    live_inventory,
     snapshot_kind,
     source_key,
 )
@@ -607,6 +609,7 @@ class RadarService:
 
     async def _fetch_remote(self, now: datetime) -> RadarData:
         errors: list[str] = []
+        behind = False
         remote_data: RadarData | None = None
         candidate_urls = _expand_remote_fetch_urls(self.data_urls)
         adapters = discover_adapters()
@@ -640,11 +643,15 @@ class RadarService:
                     )
                     if isinstance(exc, SnapshotRejected):
                         reason = str(exc)
+                    if isinstance(exc, BehindDirect):
+                        behind = True
                     logger.debug("远程快照候选 %d 读取失败：%s", index, reason)
                     errors.append(f"候选 {index} ({reason})")
 
         if remote_data is None:
             self.sync_errors = errors
+            if behind:
+                raise BehindDirect("远程尚未更新")
             raise RuntimeError("远程快照不可用：" + "、".join(errors))
 
         self._remote_failed_at = None
@@ -675,15 +682,27 @@ class RadarService:
             raise RuntimeError("所有游戏数据源直连抓取均失败")
 
         self._use_shipped_rules = True
+        manual = self._load_manual_safe(now=now)
         data = merge(
             history=history,
             scraped=scraped,
-            manual=self._load_manual_safe(now=now),
+            manual=manual,
             adapters=adapters,
             now=now,
         )
+        changed_at = self.snapshot.direct_changed_at
+        if (
+            self.fetch_mode == "auto" and history and self.snapshot.versions
+            and all(_is_project_snapshot(url) for url in self.data_urls)
+        ):
+            # Recompute expiry and local overrides on both sides. A clock tick
+            # alone is no reason to defer switching back to the project feed.
+            local = merge(history, {}, manual, adapters, now)
+            if live_inventory(data) != live_inventory(local):
+                changed_at = now
         self.snapshot = SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind="direct", issues=issues,
+            direct_changed_at=changed_at,
             source=self._direct_source,
             versions=self.snapshot.versions, full_at=self.snapshot.full_at,
             full_source=self.snapshot.full_source, full_digest=self.snapshot.full_digest,
@@ -816,6 +835,13 @@ class RadarService:
                 self._fallback_served_at = None
                 self._save_cache(data, now)
                 return data, "remote"
+            except BehindDirect:
+                # We reached a valid publisher. Do not start another full crawl
+                # or claim the previously verified direct cache was just synced.
+                self._remote_failed_at = None
+                if existing is not None:
+                    self._fallback_served_at = now
+                    return refresh(existing), "stale"
             except Exception as exc:
                 last_exc = exc
                 self._remote_failed_at = now

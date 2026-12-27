@@ -193,6 +193,74 @@ async def test_direct_fallback_cannot_follow_a_custom_feed_change(tmp_path, monk
     assert await RadarService(tmp_path, data_url=url, fetch_mode="remote").local_data() is None
 
 
+async def to_direct(tmp_path, monkeypatch, *, extra=True, url=DEFAULT_DATA_URL):
+    request = AsyncMock(return_value=snapshot("OLD1"))
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = RadarService(tmp_path, data_url=url)
+    assert (await svc.get_data())[1] == "remote"
+
+    async def partial(adapter):
+        result = ScrapeResult()
+        if adapter.game_id == "nikke":
+            fresh = RadarData.model_validate(snapshot("NEW2", minutes=0))
+            result.codes = fresh.games["nikke"].codes if extra else []
+        return adapter.game_id, result
+
+    scrape = AsyncMock(side_effect=partial)
+    monkeypatch.setattr("src.service.run_adapter", scrape)
+    request.side_effect = TimeoutError()
+    data, source = await svc.get_data(force_refresh=True)
+    assert source == "direct" and ("NEW2" in format_codes_message(data)) == extra
+    request.reset_mock(side_effect=True)
+    scrape.reset_mock()
+    return svc, request, scrape
+
+
+async def test_auto_does_not_lose_direct_results_on_old_mirrors(tmp_path, monkeypatch):
+    svc, request, scrape = await to_direct(tmp_path, monkeypatch)
+    before = svc.cache_path.read_bytes(), svc.meta_path.read_bytes()
+    assert svc.snapshot.direct_changed_at == NOW
+    restarted = RadarService(tmp_path)
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW + timedelta(minutes=1))
+    data, source = await restarted.get_data(force_refresh=True)
+    assert source == "stale" and "NEW2" in format_codes_message(data)
+    assert request.await_count == 4
+    scrape.assert_not_awaited()
+    assert restarted.get_last_checked_at() == NOW
+    assert (svc.cache_path.read_bytes(), svc.meta_path.read_bytes()) == before
+    assert "暂用直连缓存" in "".join(restarted.diagnostics())
+    # The local expiry clock keeps advancing even while we are holding a newer copy.
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW + timedelta(minutes=10))
+    assert "NEW2" not in format_codes_message((await restarted.get_data(force_refresh=True))[0])
+    # Protection is bounded even if an upstream change is never published.
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW + timedelta(hours=6))
+    assert (await restarted.get_data(force_refresh=True))[1] == "remote"
+    assert restarted.snapshot.direct_changed_at is None
+    scrape.assert_not_awaited()
+
+
+async def test_auto_tries_updated_mirror_and_respects_removal(tmp_path, monkeypatch):
+    svc, request, scrape = await to_direct(tmp_path, monkeypatch)
+    request.side_effect = [snapshot("OLD1"), snapshot("", minutes=1)]
+    data, source = await svc.get_data(force_refresh=True)
+    assert request.await_count == 2 and source == "remote"
+    assert svc.snapshot.kind == "full" and svc.snapshot.direct_changed_at is None
+    assert not data.games["nikke"].codes
+    scrape.assert_not_awaited()
+
+
+@pytest.mark.parametrize("extra,url", [
+    (False, DEFAULT_DATA_URL), (True, "https://example.invalid/custom/latest.json"),
+])
+async def test_no_delay_without_local_change_or_for_a_fork(tmp_path, monkeypatch, extra, url):
+    svc, request, scrape = await to_direct(tmp_path, monkeypatch, extra=extra, url=url)
+    assert svc.snapshot.direct_changed_at is None
+    data, source = await svc.get_data(force_refresh=True)
+    assert source == "remote" and "NEW2" not in format_codes_message(data)
+    assert request.await_count == 1
+    scrape.assert_not_awaited()
+
+
 async def test_mismatched_cache_and_metadata_block_reuse(tmp_path, monkeypatch):
     request = AsyncMock(side_effect=[snapshot(), snapshot("NEWCODE", minutes=5)])
     monkeypatch.setattr("src.service.request_json", request)
