@@ -31,7 +31,9 @@ from .models import CNDateTime, GameData, MaintenanceInfo, OptionalCNDateTime, R
 
 _GAME = "arknights"
 _INTERVAL = timedelta(minutes=15)
+_DETAIL_DELAYS = (timedelta(minutes=30), timedelta(hours=1))
 _TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+_DetailStatus = Literal["ok", "retry", "blocked", "limited"]
 
 
 class FlashEntry(BaseModel):
@@ -41,6 +43,16 @@ class FlashEntry(BaseModel):
     window: MaintenanceInfo | None = None
     withdrawn: bool = False
     missing_detail: bool = False
+    detail_attempts: int = Field(default=0, ge=0)
+    retry_at: OptionalCNDateTime = None
+
+    def retry_due(self, now: datetime) -> bool:
+        if not self.missing_detail or self.withdrawn:
+            return False
+        if self.window and self.window.end_time and self.window.end_time <= now:
+            return False
+        # Older caches had only missing_detail, with no retry clock.
+        return not self.detail_attempts or bool(self.retry_at and now >= self.retry_at)
 
 
 class WatchState(BaseModel):
@@ -54,7 +66,7 @@ class WatchState(BaseModel):
 
 async def _parse_window(
     adapter: ArknightsAdapter, cid: str, title: str, brief: str,
-) -> tuple[MaintenanceInfo | None, bool]:
+) -> tuple[MaintenanceInfo | None, _DetailStatus]:
     """Accept an exact short server window only. An excerpt cannot promise compensation."""
     url = AK_CN_DETAIL_URL.format(cid=cid)
 
@@ -74,24 +86,29 @@ async def _parse_window(
 
     preview = await parse(brief)
     if preview and preview.status == "completed":
-        return None, False
+        return None, "ok"
+    result: _DetailStatus = "retry"
     try:
         page = await request_text(
             adapter.client, "GET", url, timeout=_TIMEOUT, max_retries=0,
         )
         text = strip_style_script_html(extract_nextjs_article_html(page) or page)
         if re.search(r"取消(?:本次|原定)?(?:服务器)?闪断|不停服更新", text[:400]):
-            return None, False
+            return None, "ok"
         full = await parse(text)
         if full:
-            return full, False
+            return full, "ok"
     except Exception as exc:
-        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
-            raise
+        if isinstance(exc, httpx.HTTPStatusError):
+            status = exc.response.status_code
+            if status == 429:
+                result = "limited"
+            elif status in (401, 403):
+                result = "blocked"
         logger.debug("方舟闪断公告详情读取失败：%s", format_http_error(exc))
     if preview:
         preview = preview.model_copy(update={"compensation": "", "title": f"[公告预告] {title}"})
-    return preview, True
+    return preview, result
 
 
 class FlashWatch:
@@ -132,6 +149,7 @@ class FlashWatch:
                 adapter = ArknightsAdapter(client, None, now)
                 parsed = 0
                 partial = False
+                limited = False
                 changes = 0
                 for item in items[:20]:
                     if not isinstance(item, dict):
@@ -147,8 +165,12 @@ class FlashWatch:
                     brief = str(item.get("brief") or "")
                     signature = hashlib.sha256(f"{title}\n{brief}".encode()).hexdigest()
                     previous = state.entries.get(cid)
-                    if previous and signature == previous.signature:
-                        partial |= previous.missing_detail
+                    unchanged = previous is not None and signature == previous.signature
+                    if unchanged and not previous.retry_due(now):
+                        partial |= previous.missing_detail and (
+                            not previous.window or not previous.window.end_time
+                            or previous.window.end_time > now
+                        )
                         continue
                     if "闪断" not in title or not _is_ak_cn_maint_title(title) or "取消" in title:
                         if previous:
@@ -156,18 +178,30 @@ class FlashWatch:
                                 signature=signature, published=posted, withdrawn=True,
                             )
                         continue
-                    if changes >= 3:
-                        break
-                    changes += 1
-                    window, missing = await _parse_window(adapter, cid, title, brief)
-                    partial |= missing
-                    if window is None and missing and previous:
+                    if changes >= 3 or limited:
+                        # Still process any explicit cancellations later in the list.
+                        partial = True
                         continue
+                    changes += 1
+                    window, detail = await _parse_window(adapter, cid, title, brief)
+                    missing = detail != "ok"
+                    limited = detail == "limited"
+                    partial |= missing
+                    attempts = previous.detail_attempts + 1 if unchanged else 1
+                    retry_at = None
+                    if detail in ("retry", "limited") and attempts <= len(_DETAIL_DELAYS):
+                        retry_at = now + _DETAIL_DELAYS[attempts - 1]
+                    if window is None and missing and previous:
+                        window = previous.window
                     same_start = bool(
                         previous and previous.window and window
                         and previous.window.start_time == window.start_time
                     )
                     detected = previous.detected_at if same_start else (now if window else None)
+                    if same_start and missing and previous.window.compensation:
+                        window = window.model_copy(update={
+                            "compensation": previous.window.compensation,
+                        })
                     if same_start and previous.window.end_time != window.end_time:
                         window = window.model_copy(update={
                             "title": f"[开服时间更新] {window.title}",
@@ -175,13 +209,19 @@ class FlashWatch:
                     state.entries[cid] = FlashEntry(
                         signature=signature, published=posted, window=window,
                         detected_at=detected, missing_detail=missing,
+                        detail_attempts=attempts, retry_at=retry_at,
                         withdrawn=bool(previous and previous.window and not window and not missing),
                     )
                 if not parsed:
                     raise ValueError("国服公告清单没有可核验的条目")
                 state.checked_at = now
-                state.failures = 0
-                state.issue = "部分详情不可用" if partial else ""
+                if limited:
+                    state.failures = min(4, state.failures + 1)
+                    state.next_at = now + _INTERVAL * 2 ** state.failures
+                    state.issue = "限流退避"
+                else:
+                    state.failures = 0
+                    state.issue = "部分详情不可用" if partial else ""
         except Exception as exc:
             state.failures = min(4, state.failures + 1)
             limited = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429

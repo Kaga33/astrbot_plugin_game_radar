@@ -110,6 +110,82 @@ async def test_old_non_outage_missing_end_and_future_are_not_previews(tmp_path):
     assert watch.overlay(snapshot(), NOW) == snapshot()
 
 
+async def test_missing_end_is_retried_once_detail_recovers_across_restart(tmp_path):
+    brief = {**headline(), "brief": "计划于2026年12月23日20:30进行服务器闪断更新。"}
+    watch = FlashWatch(tmp_path / "flash.json")
+    with respx.mock() as mock:
+        mock.get(LIST).respond(json={"data": {"list": [brief]}})
+        article = mock.get(AK_CN_DETAIL_URL.format(cid="6237")).mock(side_effect=[
+            httpx.Response(503), httpx.Response(200, text=headline()["brief"]),
+        ])
+        await watch.check(NOW)
+        assert not watch.state.entries["6237"].window
+        watch = FlashWatch(watch.path)
+        await watch.check(NOW + timedelta(minutes=15))
+        assert article.call_count == 1
+        for m in (30, 45, 60, 90):
+            await watch.check(NOW + timedelta(minutes=m))
+        assert article.call_count == 2
+    entry = FlashWatch(watch.path).state.entries["6237"]
+    assert entry.detected_at == NOW + timedelta(minutes=30)
+    assert entry.window.start_time == START and not entry.missing_detail
+    assert not watch.state.issue and not entry.retry_at
+
+
+@pytest.mark.parametrize("status,count", [(503, 3), (403, 1), (401, 1)])
+async def test_detail_retry_budget_and_precise_excerpt(tmp_path, status, count):
+    watch = FlashWatch(tmp_path / "flash.json")
+    with respx.mock() as mock:
+        mock.get(LIST).respond(json={"data": {"list": [headline()]}})
+        article = mock.get(AK_CN_DETAIL_URL.format(cid="6237")).respond(status)
+        for m in range(0, 181, 15):
+            await watch.check(NOW + timedelta(minutes=m))
+        assert article.call_count == count
+    row = watch.state.entries["6237"]
+    assert row.detected_at == NOW and not row.retry_at
+    assert row.window.compensation == "" and not watch.state.issue
+    assert watch.overlay(snapshot(), START + timedelta(minutes=10)) == snapshot()
+
+
+async def test_detail_rate_limit_keeps_preview_and_stops_other_details(tmp_path):
+    watch = FlashWatch(tmp_path / "flash.json")
+    with respx.mock() as mock:
+        feed = mock.get(LIST).respond(json={"data": {"list": [headline(), headline(cid="2")]}})
+        first = mock.get(AK_CN_DETAIL_URL.format(cid="6237")).mock(side_effect=[
+            httpx.Response(429), httpx.Response(200, text="已取消本次闪断更新"),
+        ])
+        second = mock.get(AK_CN_DETAIL_URL.format(cid="2")).respond(200, text=headline()["brief"])
+        await watch.check(NOW)
+        assert watch.state.issue == "限流退避"
+        assert len(watch.overlay(snapshot(), NOW).games["arknights"].maintenance) == 1
+        await watch.check(NOW + timedelta(minutes=15))
+        assert feed.call_count == 1 and not second.called
+        await watch.check(NOW + timedelta(minutes=30))
+        assert first.call_count == 2 and second.call_count == 1
+    assert watch.state.entries["6237"].withdrawn and not watch.state.issue
+    assert watch.state.entries["2"].window.start_time == START
+
+
+async def test_changed_brief_without_window_keeps_last_evidence_and_backs_off(tmp_path):
+    watch = FlashWatch(tmp_path / "flash.json")
+    with respx.mock() as mock:
+        feed = mock.get(LIST).respond(json={"data": {"list": [headline()]}})
+        article = mock.get(AK_CN_DETAIL_URL.format(cid="6237")).mock(side_effect=[
+            httpx.Response(200, text=headline()["brief"]), httpx.Response(503),
+            httpx.Response(200, text=headline(minutes=30)["brief"]),
+        ])
+        await watch.check(NOW)
+        feed.respond(json={"data": {"list": [{**headline(), "brief": "闪断时间调整"}]}})
+        await watch.check(NOW + timedelta(minutes=15))
+        await watch.check(NOW + timedelta(minutes=30))
+        assert article.call_count == 2
+        assert watch.state.entries["6237"].window.end_time == START + timedelta(minutes=10)
+        await watch.check(NOW + timedelta(minutes=45))
+    entry = watch.state.entries["6237"]
+    assert entry.window.end_time == START + timedelta(minutes=30)
+    assert entry.window.confirmed_revision and entry.detected_at == NOW
+
+
 @pytest.mark.parametrize("bad", [[], [None, {}], [{**headline(), "title": ""}]])
 async def test_empty_or_malformed_feed_cannot_clear_a_valid_notice(tmp_path, bad):
     watch = FlashWatch(tmp_path / "flash.json")
