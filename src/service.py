@@ -1656,6 +1656,7 @@ class SubscriptionStore:
         self.path = Path(data_dir) / "subscriptions.json"
         self._clock = clock
         self.initialized: bool = False
+        self.read_error = ""
         self.legacy_baseline_at: datetime | None = None
         self.targets: dict[str, dict[str, list[Scope]]] = {}
         self.session_meta: dict[str, dict[str, str]] = {}
@@ -1674,87 +1675,103 @@ class SubscriptionStore:
         return set()
 
     def _load(self) -> None:
-        if not self.path.exists():
-            return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                self.initialized = raw.get("initialized") is True
-                targets = raw.get("targets") or {}
-                parsed_targets: dict[str, dict[str, list[Scope]]] = {}
-                if isinstance(targets, dict):
-                    for umo, val in targets.items():
-                        umo_key = str(umo)
-                        if isinstance(val, list):
-                            # Legacy format: list[game_id] -> subscribe all servers
-                            game_map: dict[str, list[Scope]] = {}
-                            for g in val:
-                                gid = g.strip() if isinstance(g, str) else ""
-                                if gid and gid not in game_map:
-                                    game_map[gid] = list(ALL_SERVERS)
-                            if game_map:
-                                parsed_targets[umo_key] = game_map
-                        elif isinstance(val, dict):
-                            game_map = {}
-                            for g, srvs in val.items():
-                                gid = str(g).strip()
-                                norm_srvs = _normalize_loaded_servers(srvs)
-                                if gid and norm_srvs:
-                                    game_map[gid] = norm_srvs
-                            if game_map:
-                                parsed_targets[umo_key] = game_map
-                self.targets = parsed_targets
-                if not self.targets:
-                    self.initialized = False
-                raw_meta = raw.get("session_meta") or {}
-                parsed_meta: dict[str, dict[str, str]] = {}
-                if isinstance(raw_meta, dict):
-                    for umo, val in raw_meta.items():
-                        if not isinstance(val, dict):
-                            continue
-                        entry: dict[str, str] = {}
-                        plat = str(val.get("platform") or "").strip().lower()
-                        sid = str(val.get("self_id") or "").strip()
-                        if plat:
-                            entry["platform"] = plat
-                        if sid:
-                            entry["self_id"] = sid
-                        if entry:
-                            parsed_meta[str(umo)] = entry
-                self.session_meta = parsed_meta
-                saved = raw.get("delivery")
-                if isinstance(saved, dict):
-                    for umo, entry in saved.items():
-                        if umo in self.targets:
-                            try:
-                                self.delivery[umo] = DeliveryState.model_validate(entry)
-                            except ValueError:
-                                # Corrupt settings must not implicitly disable quiet hours.
-                                logger.warning("推送设置异常，暂停该会话直至重新配置")
-                                self.delivery[umo] = DeliveryState(prefs=Preferences(mode="off"))
-                self.pushed_codes = self._load_pushed_keys(
-                    raw.get("pushed_codes"), "pushed_codes"
-                )
-                self.pushed_maintenance = self._load_pushed_keys(
-                    raw.get("pushed_maintenance"), "pushed_maintenance"
-                )
-                cutoff = raw.get("legacy_baseline_at")
-                if self.initialized and isinstance(cutoff, str):
-                    try:
-                        baseline = datetime.fromisoformat(cutoff)
-                        if baseline.tzinfo is not None:
-                            self.legacy_baseline_at = baseline.astimezone(CN_TZ)
-                    except (ValueError, OverflowError):
-                        pass
-                last_seen = raw.get("pushed_last_seen") or {}
-                if isinstance(last_seen, dict):
-                    self.pushed_last_seen = {
-                        str(k): str(v) for k, v in last_seen.items()
-                    }
-        except (OSError, ValueError) as exc:
-            logger.warning("读取订阅文件 %s 失败，将使用空状态：%s", self.path, exc)
+            if (
+                not isinstance(raw, dict)
+                or raw.get("schema_version", 1) not in (1, 2)
+                or not isinstance(raw.get("targets"), dict)
+                or not isinstance(raw.get("delivery", {}), dict)
+                or any(not isinstance(v, (dict, list)) for v in raw["targets"].values())
+            ):
+                raise ValueError("无法识别订阅文件格式")
+            self.initialized = raw.get("initialized") is True
+            targets = raw["targets"]
+            parsed_targets: dict[str, dict[str, list[Scope]]] = {}
+            for umo, val in targets.items():
+                umo_key = str(umo)
+                if isinstance(val, list):
+                    # Legacy format: list[game_id] -> subscribe all servers
+                    game_map: dict[str, list[Scope]] = {}
+                    for g in val:
+                        gid = g.strip() if isinstance(g, str) else ""
+                        if gid and gid not in game_map:
+                            game_map[gid] = list(ALL_SERVERS)
+                    if game_map:
+                        parsed_targets[umo_key] = game_map
+                elif isinstance(val, dict):
+                    game_map = {}
+                    for g, srvs in val.items():
+                        gid = str(g).strip()
+                        norm_srvs = _normalize_loaded_servers(srvs)
+                        if gid and norm_srvs:
+                            game_map[gid] = norm_srvs
+                    if game_map:
+                        parsed_targets[umo_key] = game_map
+            if any(value and umo not in parsed_targets for umo, value in targets.items()):
+                raise ValueError("无法识别会话订阅范围")
+            self.targets = parsed_targets
+            if not self.targets:
+                self.initialized = False
+            raw_meta = raw.get("session_meta") or {}
+            parsed_meta: dict[str, dict[str, str]] = {}
+            if isinstance(raw_meta, dict):
+                for umo, val in raw_meta.items():
+                    if not isinstance(val, dict):
+                        continue
+                    entry: dict[str, str] = {}
+                    plat = str(val.get("platform") or "").strip().lower()
+                    sid = str(val.get("self_id") or "").strip()
+                    if plat:
+                        entry["platform"] = plat
+                    if sid:
+                        entry["self_id"] = sid
+                    if entry:
+                        parsed_meta[str(umo)] = entry
+            self.session_meta = parsed_meta
+            saved = raw.get("delivery")
+            if isinstance(saved, dict):
+                for umo, entry in saved.items():
+                    if umo in self.targets:
+                        try:
+                            self.delivery[umo] = DeliveryState.model_validate(entry)
+                        except ValueError:
+                            # Corrupt settings must not implicitly disable quiet hours.
+                            logger.warning("推送设置异常，暂停该会话直至重新配置")
+                            self.delivery[umo] = DeliveryState(prefs=Preferences(mode="off"))
+            self.pushed_codes = self._load_pushed_keys(
+                raw.get("pushed_codes"), "pushed_codes"
+            )
+            self.pushed_maintenance = self._load_pushed_keys(
+                raw.get("pushed_maintenance"), "pushed_maintenance"
+            )
+            cutoff = raw.get("legacy_baseline_at")
+            if self.initialized and isinstance(cutoff, str):
+                try:
+                    baseline = datetime.fromisoformat(cutoff)
+                    if baseline.tzinfo is not None:
+                        self.legacy_baseline_at = baseline.astimezone(CN_TZ)
+                except (ValueError, OverflowError):
+                    pass
+            last_seen = raw.get("pushed_last_seen") or {}
+            if isinstance(last_seen, dict):
+                self.pushed_last_seen = {
+                    str(k): str(v) for k, v in last_seen.items()
+                }
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, RecursionError) as exc:
+            self.initialized = False
+            self.targets.clear()
+            self.read_error = (
+                "订阅文件无法读取，已暂停推送和订阅更改并保留原文件。"
+                "请管理员检查 subscriptions.json 后重载插件。"
+            )
+            logger.warning("%s（%s）", self.read_error, type(exc).__name__)
 
     def _save(self) -> None:
+        if self.read_error:
+            raise OSError(self.read_error)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload: dict[str, object] = {
             "schema_version": 2,
@@ -1817,6 +1834,8 @@ class SubscriptionStore:
         return state.prefs
 
     def delivery_summary(self, umo: str) -> str:
+        if self.read_error:
+            return self.read_error
         state = self.delivery.get(umo, DeliveryState())
         waiting = sum(not entry.attempt for entry in state.pending.values())
         summary = (

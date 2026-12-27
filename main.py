@@ -1174,6 +1174,11 @@ class GameRadarPlugin(Star):
         subcmd = parts[0].lower()
         rest = parts[1].strip() if len(parts) > 1 else ""
 
+        if self.subscriptions.read_error and subcmd in {
+            "sub", "unsub", "subs", "推送设置", "settings",
+        }:
+            yield event.plain_result(self.subscriptions.read_error)
+            return
         if subcmd in _BRIEF_COMMANDS:
             async for res in self.radar_briefing(event, _BRIEF_COMMANDS[subcmd], rest):
                 yield res

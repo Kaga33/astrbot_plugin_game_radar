@@ -100,6 +100,23 @@ def test_legacy_baseline_follows_transaction_and_last_unsubscribe(tmp_path, monk
     assert store.legacy_baseline_at is None
 
 
+async def test_damaged_file_pauses_push_and_blocks_subscription_changes(tmp_path, monkeypatch):
+    _install_astrbot_stubs(monkeypatch, tmp_path)
+    module = _load_plugin_as_package(monkeypatch)
+    path = tmp_path / "subscriptions.json"
+    damaged = b'{"targets":{"private-session":'
+    path.write_bytes(damaged)
+    plugin = module.GameRadarPlugin(module.Context())
+    plugin.service.get_data = AsyncMock()
+    assert await plugin._push_once() == 0
+    for command in ("sub 绝区零", "unsub", "subs", "推送设置 日报 09:00", "doctor"):
+        event = module.AstrMessageEvent(message_str=f"/radar {command}", is_admin=True)
+        (message,) = await _collect(plugin.cmd_radar(event))
+        assert "保留原文件" in message and "private-session" not in message
+    assert path.read_bytes() == damaged
+    plugin.service.get_data.assert_not_awaited()
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     _install_astrbot_stubs(monkeypatch, tmp_path)
