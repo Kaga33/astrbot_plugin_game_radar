@@ -1225,12 +1225,16 @@ class GameRadarPlugin(Star):
             if not await _is_admin(event):
                 yield event.plain_result("权限不足，仅管理员可执行 /radar doctor。")
                 return
+            if rest.lower() not in {"", "云端", "upstream"}:
+                yield event.plain_result("用法为 /radar doctor 或 /radar doctor 云端。")
+                return
+            upstream = await self.service.upstream_report() if rest else ""
             push = f"开启 · 每 {self.push_interval_minutes} 分钟" if self.enable_push else "关闭"
             watch = "已启用" if self._watch_needed() else "未启用或无国服订阅"
             lines = [
                 f"雷达诊断 · v{get_project_version()} · 北京时间",
                 f"推送 {push} · 闪断检查 {watch}",
-                *self.service.diagnostics(),
+                *self.service.diagnostics(upstream=upstream),
                 self.subscriptions.delivery_summary(event.unified_msg_origin),
             ]
             yield event.plain_result("\n".join(lines))

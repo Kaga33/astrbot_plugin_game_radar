@@ -35,6 +35,7 @@ from .service import (
     parse_game_and_server,
 )
 from .source_audit import audit_genshin
+from .upstream import UpstreamProbe
 
 
 def _outcome(issues: tuple[str, ...]) -> str:
@@ -245,6 +246,10 @@ def main(argv: list[str] | None = None) -> int:
         "--export-today-html", help="从本地快照导出今日雷达卡片",
     )
     parser.add_argument(
+        "--audit-upstream", action="store_true",
+        help="仅核对项目公开的 GitHub 更新任务，不读取凭据、不刷新快照",
+    )
+    parser.add_argument(
         "--audit-genshin", action="store_true",
         help="单独读取公开的 Pocket Tactics 清单，与本地原神国际服快照核对，不写入数据",
     )
@@ -297,6 +302,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     exports = [value for name, value in vars(args).items() if name.startswith("export_") and value]
+    if args.audit_upstream:
+        if (
+            exports or args.audit_genshin or args.only_game or args.snapshot
+            or args.out or args.full_out or args.readme_out
+        ):
+            logger.error("云端任务核对请单独运行，无需指定快照或输出路径")
+            return 2
+        check = asyncio.run(UpstreamProbe().check(now_cn()))
+        print("Update Radar · 北京时间")
+        print(check.report())
+        return 0 if check.available else 1
     if args.audit_genshin:
         if exports or args.only_game or args.out or args.full_out or args.readme_out:
             logger.error("来源核对请单独运行，可以用 --snapshot 选择本地快照")

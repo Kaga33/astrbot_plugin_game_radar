@@ -58,6 +58,7 @@ from .snapshots import (
     source_key,
 )
 from .source_audit import source_summary
+from .upstream import UpstreamProbe
 
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
@@ -488,6 +489,7 @@ class RadarService:
         self.snapshot = SnapshotMeta.load(self.meta_path, self.cache_path)
         self.last_attempt: datetime | None = None
         self.watch: FlashWatch | None = None
+        self._upstream = UpstreamProbe()
         self.sync_errors: list[str] = []
         self.manual_path = self.data_dir / "manual_override.json"
         self.fetch_mode = fetch_mode
@@ -755,7 +757,12 @@ class RadarService:
             data = self.watch.overlay(data, now_cn())
         return data
 
-    def diagnostics(self) -> list[str]:
+    async def upstream_report(self) -> str:
+        if self.fetch_mode == "direct" or not all(map(_is_project_snapshot, self.data_urls)):
+            return "当前为直连或自建数据源，未查询项目的 GitHub 更新任务。"
+        return (await self._upstream.check(now_cn())).report()
+
+    def diagnostics(self, *, upstream: str = "") -> list[str]:
         """Safe to show in a group. No configured URLs, exception bodies or session IDs."""
         meta = self.snapshot
         changed = meta.published_at or getattr(self._memory_data, "generated_at", None)
@@ -771,7 +778,9 @@ class RadarService:
             lines.append(summary)
         if meta.kind == "direct":
             lines.append(f"直连检查 {_fmt_dt(meta.checked_at)}")
-        else:
+        if upstream:
+            lines.append(upstream)
+        elif meta.kind != "direct":
             lines.append("上游最近检查时间未知，内容未变时不会更新快照时间。")
         if self.watch:
             state = self.watch.state

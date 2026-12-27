@@ -1780,8 +1780,8 @@ def build_help_card_html(
         <div class="sw-cmd-title">管理与帮助</div>
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
-            <code class="cmd-code">/radar doctor · /radar refresh</code>
-            <span class="sw-cmd-desc">管理员可查看来源与补发情况，或强制刷新数据</span>
+            <code class="cmd-code">/radar doctor [云端] · /radar refresh</code>
+            <span class="sw-cmd-desc">管理员查同步和补发，加“云端”查更新任务，refresh 刷新</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar help [dark|light|text]</code>
@@ -2814,6 +2814,7 @@ def build_help_text(
         "• /radar subs [dark|light|text] — 查看当前会话订阅看板（带 text 输出纯文本）",
         "• /radar 推送设置 — 选择内容、免打扰时段、日报与临期提醒",
         "• /radar doctor — 查看快照、异常来源和本会话投递情况（管理员）",
+        "• /radar doctor 云端 — 额外核对项目最近的 GitHub 更新任务（管理员）",
         "• /radar refresh — 强制立即刷新数据（管理员）",
         "• /radar help [dark|light|text] — 显示帮助卡片（支持切换深/浅色，带 text 输出纯文本）",
         "",
