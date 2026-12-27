@@ -35,6 +35,7 @@ from .models import (
     ManualOverride,
     RadarData,
     RedeemCode,
+    is_legacy_ascii_code,
 )
 from .regions import (
     PRECISE_FEEDS,
@@ -1620,6 +1621,7 @@ class SubscriptionStore:
         self.path = Path(data_dir) / "subscriptions.json"
         self._clock = clock
         self.initialized: bool = False
+        self.legacy_baseline_at: datetime | None = None
         self.targets: dict[str, dict[str, list[Scope]]] = {}
         self.session_meta: dict[str, dict[str, str]] = {}
         self.delivery: dict[str, DeliveryState] = {}
@@ -1701,6 +1703,14 @@ class SubscriptionStore:
                 self.pushed_maintenance = self._load_pushed_keys(
                     raw.get("pushed_maintenance"), "pushed_maintenance"
                 )
+                cutoff = raw.get("legacy_baseline_at")
+                if self.initialized and isinstance(cutoff, str):
+                    try:
+                        baseline = datetime.fromisoformat(cutoff)
+                        if baseline.tzinfo is not None:
+                            self.legacy_baseline_at = baseline.astimezone(CN_TZ)
+                    except (ValueError, OverflowError):
+                        pass
                 last_seen = raw.get("pushed_last_seen") or {}
                 if isinstance(last_seen, dict):
                     self.pushed_last_seen = {
@@ -1719,6 +1729,8 @@ class SubscriptionStore:
             "pushed_maintenance": sorted(self.pushed_maintenance),
             "pushed_last_seen": dict(sorted(self.pushed_last_seen.items())),
         }
+        if self.initialized and self.legacy_baseline_at is not None:
+            payload["legacy_baseline_at"] = self.legacy_baseline_at.isoformat()
         if self.delivery:
             payload["delivery"] = {
                 umo: state.model_dump(mode="json", exclude_defaults=True)
@@ -1970,7 +1982,7 @@ class SubscriptionStore:
 
     @contextmanager
     def reserve_pushes(
-        self, data: RadarData,
+        self, data: RadarData, *, now: datetime | None = None,
     ) -> Iterator[tuple[dict[str, PushPayload], dict[str, DeliveryState]]]:
         """Commit discovery and per-session reservations together before sending.
 
@@ -1979,11 +1991,11 @@ class SubscriptionStore:
         """
         previous = (
             self.initialized, self.pushed_codes.copy(), self.pushed_maintenance.copy(),
-            self.pushed_last_seen.copy(), self.delivery,
+            self.pushed_last_seen.copy(), self.delivery, self.legacy_baseline_at,
         )
         updates: dict[str, DeliveryState] = {}
         try:
-            payloads, changed = self._discover(data)
+            payloads, changed = self._discover(data, now or self._clock())
             yield payloads, updates
             if updates:
                 self.delivery = {**self.delivery, **updates}
@@ -1992,7 +2004,7 @@ class SubscriptionStore:
         except BaseException:
             (
                 self.initialized, self.pushed_codes, self.pushed_maintenance,
-                self.pushed_last_seen, self.delivery,
+                self.pushed_last_seen, self.delivery, self.legacy_baseline_at,
             ) = previous
             raise
 
@@ -2000,12 +2012,13 @@ class SubscriptionStore:
         with self.reserve_pushes(data) as (payloads, _):
             return payloads
 
-    def _discover(self, data: RadarData) -> tuple[dict[str, PushPayload], bool]:
+    def _discover(self, data: RadarData, now: datetime) -> tuple[dict[str, PushPayload], bool]:
         """Determine unseen active codes & upcoming/ongoing maintenance to push."""
         active_code_keys: dict[str, tuple[str, RedeemCode]] = {}
         processed_codes: set[str] = set()
         active_maint_keys: dict[str, tuple[str, MaintenanceInfo]] = {}
         known_keys: set[str] = set()
+        baseline = self.legacy_baseline_at
 
         for gid, gdata in data.games.items():
             for c in gdata.codes:
@@ -2021,6 +2034,13 @@ class SubscriptionStore:
                     known_keys.add(issue_key)
                 if is_valid_active_code(c):
                     processed_codes.update((c_key, issue_key))
+                    # A v1 baseline could not see these codes. Keep this boundary
+                    # through partial recoveries, even if another game returns first.
+                    if (
+                        baseline is not None and (published or c.first_seen_at) <= baseline <= now
+                        and not is_legacy_ascii_code(c.code)
+                    ):
+                        continue
                     if published is None or not self._already_pushed_issue(c_key, published):
                         active_code_keys[issue_key] = (gid, c)
             for m in gdata.maintenance:
@@ -2040,6 +2060,8 @@ class SubscriptionStore:
                     active_maint_keys[m_key] = (gid, m)
 
         if not self.initialized:
+            # Use the first successful observation, not the possibly old publication date.
+            self.legacy_baseline_at = now if data._snapshot_notice else None
             self.pushed_codes.update(processed_codes)
             self.pushed_maintenance.update(active_maint_keys.keys())
             self._prune_pushed_keys(known_keys, data.generated_at)

@@ -151,7 +151,7 @@ def _scheduled_jobs(
 def plan(store: SubscriptionStore, data: RadarData, now: datetime) -> list[Job]:
     """Reserve work before sending. Only explicit refusals will be rescheduled."""
     initialized = store.initialized
-    with store.reserve_pushes(data) as (discovered, updates):
+    with store.reserve_pushes(data, now=now) as (discovered, updates):
         if not initialized:
             return []
         return _plan_sessions(store, data, now, discovered, updates)

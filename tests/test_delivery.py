@@ -41,6 +41,65 @@ def snapshot(count=2, *, maint=False, lifetime=DAY * 3):
     return RadarData(generated_at=NOW, games={"zzz": game})
 
 
+def test_legacy_first_sync_recovers_only_new_chinese_codes_across_restarts(tmp_path):
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("group", {"zzz": ["cn"]})
+    legacy = snapshot(1)
+    legacy.generated_at = NOW - DAY
+    legacy._snapshot_notice = "兼容数据，中文码暂无法确认"
+    assert not scheduler.plan(store, legacy, NOW)
+    # Multiple v1 reads and a partial direct recovery must not shift the boundary.
+    assert not scheduler.plan(store, legacy, NOW + MIN * 2)
+    assert not scheduler.plan(store, snapshot(1), NOW + MIN * 3)
+    full = snapshot(5)
+    old, fresh, reissued = full.games["zzz"].codes[2:]
+    old.code = "旧码归来"
+    fresh.code = "真正新码"
+    fresh.first_seen_at = NOW + MIN
+    reissued.code = "官方重发"
+    reissued.tags = ["官方重发 2026-12-27 21:32:00"]
+    reissued.source_url = "https://example.invalid/issue"
+    reissued.first_seen_at = NOW + MIN * 3
+    restored = SubscriptionStore(tmp_path)
+    (job,) = scheduler.plan(restored, full, NOW + MIN * 4)
+    assert set(job.keys) == {
+        scheduler.event_key(c, "codes") for c in (full.games["zzz"].codes[1], fresh, reissued)
+    }
+    assert "zzz:cn:旧码归来" in SubscriptionStore(tmp_path).pushed_codes
+    assert not scheduler.plan(SubscriptionStore(tmp_path), full, NOW + MIN * 5)
+
+
+def test_legacy_interruption_after_full_baseline_does_not_hide_codes(tmp_path):
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("group", {"zzz": ["cn"]})
+    assert not scheduler.plan(store, snapshot(0), NOW)
+    legacy = snapshot(0)
+    legacy._snapshot_notice = "兼容数据，中文码暂无法确认"
+    assert not scheduler.plan(store, legacy, NOW + MIN * 3)
+    full = snapshot(1)
+    full.games["zzz"].codes[0].code = "刚刚上架"
+    full.games["zzz"].codes[0].first_seen_at = NOW + MIN
+    assert len(scheduler.plan(SubscriptionStore(tmp_path), full, NOW + MIN * 5)) == 1
+
+
+def test_legacy_baseline_follows_transaction_and_last_unsubscribe(tmp_path, monkeypatch):
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("group", {"zzz": ["cn"]})
+    legacy = snapshot(0)
+    legacy._snapshot_notice = "兼容数据，中文码暂无法确认"
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_save", Mock(side_effect=OSError))
+        with pytest.raises(OSError):
+            scheduler.plan(store, legacy, NOW)
+    assert not store.initialized and store.legacy_baseline_at is None
+    assert not scheduler.plan(store, legacy, NOW)
+    store.unsubscribe("group")
+    assert SubscriptionStore(tmp_path).legacy_baseline_at is None
+    store.subscribe_targets("other", {"zzz": ["cn"]})
+    assert not scheduler.plan(store, snapshot(0), NOW + MIN)
+    assert store.legacy_baseline_at is None
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     _install_astrbot_stubs(monkeypatch, tmp_path)
