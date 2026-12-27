@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T02:57:40+08:00",
+  "generated_at": "2026-12-27T23:39:00+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -1023,6 +1023,76 @@
       "name": "胜利女神：妮姬",
       "codes": [
         {
+          "code": "COUNTERS2027GIFT",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "Advanced Recruit Voucher ×2, Burst Manual Box ×2",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2027-01-27T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-27T23:39:00+08:00",
+          "updated_at": "2026-12-27T23:39:00+08:00"
+        },
+        {
+          "code": "DOROTHY2027GIFT",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "Advanced Recruit Voucher ×2, Growth Set: 24H ×1",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2026-12-27T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-27T23:39:00+08:00",
+          "updated_at": "2026-12-27T23:39:00+08:00"
+        },
+        {
+          "code": "EDEN2027GIFT",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "Advanced Recruit Voucher ×2, Ultra Boost Module ×50",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2027-01-27T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-27T23:39:00+08:00",
+          "updated_at": "2026-12-27T23:39:00+08:00"
+        },
+        {
+          "code": "GODDESS2027GIFT",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "Advanced Recruit Voucher ×2, Code Manual Selection Box ×20, Darling for a Day ×3",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2027-01-27T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-27T23:39:00+08:00",
+          "updated_at": "2026-12-27T23:39:00+08:00"
+        },
+        {
+          "code": "MATIS2027GIFT",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "前瞻直播",
+          "tags": [],
+          "rewards": "Advanced Recruit Voucher ×2, Skill Manual Box ×2",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2027-01-27T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-27T23:39:00+08:00",
+          "updated_at": "2026-12-27T23:39:00+08:00"
+        },
+        {
           "code": "SLNSZB1",
           "game_id": "nikke",
           "server": "cn",
@@ -1494,7 +1564,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Recruit Voucher x10",
           "source_title": "NIKKE CD Keys Guide",
@@ -1502,7 +1573,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "BECOMMANDERNOW",
@@ -1631,14 +1702,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "300 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "EEEEEEEEENTERTAINMENT",
@@ -1676,14 +1749,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "FORYOURSUPPORT",
@@ -1704,14 +1779,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "300 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "IAMNAYUTA",
@@ -2090,42 +2167,48 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "STELLARNIKKEMYSG",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "STOPN0924",
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "300 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "TACTICALBUBBLE",
@@ -2190,14 +2273,16 @@
           "game_id": "nikke",
           "server": "global",
           "channel": "",
-          "tags": [],
+          "tags": [
+            "已归档"
+          ],
           "rewards": "100 gems",
           "source_title": "PocketTactics NIKKE Codes",
           "source_url": "https://www.pockettactics.com/nikke/codes",
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-05T03:31:33+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "THXFOR990000",
@@ -2205,7 +2290,8 @@
           "server": "global",
           "channel": "",
           "tags": [
-            "往期"
+            "往期",
+            "已归档"
           ],
           "rewards": "Growth Box: 1H x1",
           "source_title": "NIKKE CD Keys Guide",
@@ -2213,7 +2299,7 @@
           "expire_at": null,
           "status": "expired",
           "first_seen_at": "2026-12-02T17:45:00+08:00",
-          "updated_at": "2026-12-17T04:34:37+08:00"
+          "updated_at": "2026-12-27T23:39:00+08:00"
         },
         {
           "code": "THXMISSILIS",
@@ -2746,6 +2832,22 @@
     "zzz": {
       "name": "绝区零",
       "codes": [
+        {
+          "code": "SEASUNBRINGER",
+          "game_id": "zzz",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "",
+          "source_title": "Prydwen 绝区零 Codes",
+          "source_url": "https://www.prydwen.gg/zenless/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-27T23:39:00+08:00",
+          "updated_at": "2026-12-27T23:39:00+08:00"
+        },
         {
           "code": "RETURN2ZZZ",
           "game_id": "zzz",

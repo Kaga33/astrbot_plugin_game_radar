@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-27 02:57:40 +0800`（东八区）
+> 最后更新：`2026-12-27 23:39:00 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -139,6 +139,11 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
+| `EDEN2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Ultra Boost Module ×50 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
+| `GODDESS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Code Manual Selection Box ×20, Darling for a Day ×3 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
+| `COUNTERS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Burst Manual Box ×2 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
+| `MATIS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Skill Manual Box ×2 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
+| `DOROTHY2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Growth Set: 24H ×1 | 2026-12-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 | `与娜由塔共聚胜机` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 | `庆典此刻有妮有我` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 | `相伴一载半有妮更精彩` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
@@ -210,3 +215,4 @@
 | `HOLLOWRUN34` | 国际服 (global) [在架] | Polychrome ×20, Denny ×2,222 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `INKSHIFT34` | 国际服 (global) [在架] | Polychrome ×20, Denny ×2,222 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `LEVELUP34` | 国际服 (global) [在架] | Polychrome ×20, Denny ×2,222 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
+| `SEASUNBRINGER` | 国际服 (global) [在架] | - | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
