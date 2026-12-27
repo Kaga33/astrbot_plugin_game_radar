@@ -626,7 +626,7 @@ def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypat
     full.write_text(data.model_dump_json(), encoding="utf-8")
     monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "latest.json")
     target = tmp_path / "maint.html"
-    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案"]
+    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案", "--card-time", "snapshot"]
     assert cli_main(args) == 0
     html = target.read_text(encoding="utf-8")
     assert "日服" in html and "国际服更早维护" not in html

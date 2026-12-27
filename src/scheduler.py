@@ -1,0 +1,230 @@
+"""Plan per-session deliveries from the existing discovery baseline and a fresh snapshot."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from .briefing import active, code_page, expiring, scoped_data, today
+from .delivery import DeliveryState, Topic, event_key, next_daily
+from .models import MaintenanceInfo, RadarData, RedeemCode
+from .regions import Scope
+from .service import PushPayload, SubscriptionStore, _build_push_payload
+
+
+@dataclass(frozen=True)
+class Job:
+    umo: str
+    topic: Topic
+    keys: tuple[str, ...]
+    attempt: int = 0
+    compact: bool = False
+    payload: PushPayload | None = None
+    text: str = ""
+
+
+def payload_keys(payload: PushPayload, topic: Topic) -> tuple[str, ...]:
+    groups = payload.codes_by_game if topic == "codes" else payload.maintenance_by_game
+    return tuple(event_key(row, topic) for _, _, rows in groups for row in rows)
+
+
+def _events(
+    view: RadarData, now: datetime,
+) -> dict[str, RedeemCode | MaintenanceInfo]:
+    rows: dict[str, RedeemCode | MaintenanceInfo] = {}
+    for game in view.games.values():
+        for code in game.codes:
+            if active(code, now):
+                rows[event_key(code, "codes")] = code
+        for item in game.maintenance:
+            if item.status != "completed" and (not item.end_time or item.end_time > now):
+                rows[event_key(item, "maintenance")] = item
+    return rows
+
+
+def _retry_jobs(
+    umo: str, state: DeliveryState, view: RadarData, targets: dict[str, list[Scope]], now: datetime,
+) -> list[Job]:
+    if not state.pending:
+        return []
+    events = _events(view, now)
+    grouped = {}
+    for key, pending in list(state.pending.items()):
+        if pending.topic in {"daily", "expiry"} or pending.due > now:
+            continue
+        row = events.get(key)
+        # A temporary fallback to the ASCII feed gives no evidence about Chinese codes.
+        if (
+            row is None and view._snapshot_notice and pending.topic == "codes"
+            and not key.isascii() and now - pending.due < timedelta(days=1)
+        ):
+            continue
+        del state.pending[key]
+        if row is None or now - pending.due >= timedelta(days=1):
+            continue
+        if not state.prefs.wants(pending.topic):
+            continue
+        group = (pending.topic, pending.attempt, pending.compact)
+        grouped.setdefault(group, {}).setdefault(row.game_id, []).append(row)
+    result = []
+    for (topic, attempt, compact), rows in grouped.items():
+        payload = _build_push_payload(
+            view, targets, rows if topic == "codes" else {}, rows if topic == "maintenance" else {},
+        )
+        if payload:
+            result.append(Job(umo, topic, payload_keys(payload, topic), attempt, compact, payload))
+    return result
+
+
+def _scheduled_jobs(
+    umo: str, state: DeliveryState, view: RadarData, now: datetime, announcing: set[str],
+) -> list[Job]:
+    """Suppress unchanged or empty digests and remember each explicit deadline only once."""
+    prefs = state.prefs
+    result = []
+    retry = state.pending.get("daily")
+    if prefs.wants("daily") and prefs.daily is not None:
+        if state.next_digest is None:
+            state.next_digest = next_daily(now, prefs.daily)
+        if (retry and now >= retry.due) or now >= state.next_digest:
+            state.pending.pop("daily", None)
+            state.next_digest = next_daily(now, prefs.daily)
+            report = today(
+                view, now, "当前订阅", codes=prefs.mode != "maintenance",
+                maintenance=prefs.mode != "codes",
+            )
+            # Neither a new sync timestamp nor a different wall clock is a new story.
+            signature = hashlib.sha256(repr((report.rows, report.more)).encode()).hexdigest()
+            if report.rows and (retry or signature != state.last_digest):
+                result.append(Job(
+                    umo, "daily", ("daily",), retry.attempt if retry else 0,
+                    text=report.text(now),
+                ))
+            state.last_digest = signature
+    state.reminders = {k: v for k, v in state.reminders.items() if v > now}
+    if not prefs.wants("expiry"):
+        return result
+    due = expiring(view, now, prefs.expiry_days)
+    grouped: dict[int, list[RedeemCode]] = {}
+    keys = set()
+    for row in due:
+        key = event_key(row, "expiry")
+        keys.add(key)
+        if event_key(row, "codes") in announcing:
+            # The new-code message already contains the same deadline. A refused
+            # batch has its own retry ledger, so never send it again as a reminder.
+            state.pending.pop(key, None)
+            state.reminders[key] = row.expire_at
+            continue
+        pending = state.pending.get(key)
+        if pending and now < pending.due:
+            continue
+        if not pending and key in state.reminders:
+            continue
+        state.pending.pop(key, None)
+        grouped.setdefault(pending.attempt if pending else 0, []).append(row)
+        state.reminders[key] = row.expire_at
+    for key, entry in list(state.pending.items()):
+        if entry.topic != "expiry" or key in keys:
+            continue
+        missing_chinese = view._snapshot_notice and not key.isascii()
+        if not missing_chinese or now - entry.due >= timedelta(days=1):
+            del state.pending[key]
+    for attempt, rows in grouped.items():
+        for start in range(0, len(rows), 10):
+            batch = rows[start:start + 10]
+            heading = f"临期提醒 · 未来 {prefs.expiry_days} 天内到期"
+            text, _ = code_page(view, batch, heading)
+            result.append(Job(
+                umo, "expiry", tuple(event_key(c, "expiry") for c in batch), attempt, text=text,
+            ))
+    return result
+
+
+def plan(store: SubscriptionStore, data: RadarData, now: datetime) -> list[Job]:
+    """Reserve work before sending. Only explicit refusals will be rescheduled."""
+    initialized = store.initialized
+    discovered = store.compute_push_payloads(data)
+    if not initialized:
+        return []
+    jobs = []
+    changed = False
+    for umo, targets in store.targets.items():
+        state = store.delivery.get(umo)
+        if state is None and umo not in discovered:
+            continue
+        prefs = store.preferences(umo)
+        quiet = prefs.is_quiet(now)
+        payload = discovered.get(umo)
+        if state and not quiet and prefs.mode != "off":
+            before = state.model_dump()
+            view = scoped_data(data, targets=targets)
+            announcing = {k for k, v in state.pending.items() if v.topic == "codes"}
+            if payload and prefs.wants("codes"):
+                announcing.update(payload_keys(payload, "codes"))
+            jobs.extend(_retry_jobs(umo, state, view, targets, now))
+            jobs.extend(_scheduled_jobs(umo, state, view, now, announcing))
+            changed |= state.model_dump() != before
+        if not payload:
+            continue
+        for topic in ("maintenance", "codes"):
+            if not prefs.wants(topic):
+                continue
+            keys = payload_keys(payload, topic)
+            if not keys:
+                continue
+            if quiet and state:
+                state.defer(list(keys), topic, now, attempt=0)
+                changed = True
+                continue
+            # Keep topics independent during a render-time subscription change.
+            groups = payload.codes_by_game if topic == "codes" else payload.maintenance_by_game
+            selected = {gid: items for gid, _, items in groups}
+            piece = _build_push_payload(
+                data, targets, selected if topic == "codes" else {},
+                selected if topic == "maintenance" else {},
+            )
+            if piece:
+                jobs.append(Job(umo, topic, keys, payload=piece))
+    if changed:
+        store.save_delivery()
+    return jobs
+
+
+def current_text(job: Job, store: SubscriptionStore, data: RadarData, now: datetime) -> str:
+    """Recheck time-sensitive text after other sessions' deliveries have yielded."""
+    prefs = store.preferences(job.umo)
+    if job.umo not in store.targets or not prefs.wants(job.topic) or prefs.is_quiet(now):
+        return ""
+    view = scoped_data(data, targets=store.targets[job.umo])
+    if job.topic == "daily":
+        report = today(
+            view, now, "当前订阅", codes=prefs.mode != "maintenance",
+            maintenance=prefs.mode != "codes",
+        )
+        return report.text(now) if report.rows else ""
+    rows = [c for c in expiring(view, now, prefs.expiry_days) if event_key(c, "expiry") in job.keys]
+    return code_page(view, rows, f"临期提醒 · 未来 {prefs.expiry_days} 天内到期")[0] if rows else ""
+
+
+def finish(
+    store: SubscriptionStore, job: Job, now: datetime, *, refused: bool = False,
+    uncertain: bool = False, remaining: PushPayload | None = None, compact: bool = False,
+) -> None:
+    if not (job.attempt or refused or uncertain) or job.umo not in store.targets:
+        return
+    state = store.delivery.setdefault(job.umo, DeliveryState())
+    if refused:
+        keys = payload_keys(remaining, job.topic) if remaining is not None else job.keys
+        state.defer(
+            list(keys), job.topic, now, attempt=job.attempt + 1,
+            compact=compact or job.compact,
+        )
+        if job.topic != "daily":
+            state.narrow(store.targets[job.umo])
+    elif uncertain:
+        state.uncertain += 1
+    else:
+        state.recovered += 1
+    store.save_delivery()

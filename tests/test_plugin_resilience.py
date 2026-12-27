@@ -18,7 +18,9 @@ NOW = datetime(2026, 12, 21, 12, tzinfo=CN_TZ)
 @pytest.fixture
 def plugin_module(monkeypatch, tmp_path):
     _install_astrbot_stubs(monkeypatch, tmp_path)
-    return _load_plugin_as_package(monkeypatch)
+    module = _load_plugin_as_package(monkeypatch)
+    monkeypatch.setattr(module, "now_cn", lambda: NOW)
+    return module
 
 
 def _data(count=2):

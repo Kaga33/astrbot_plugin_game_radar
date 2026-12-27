@@ -1,0 +1,162 @@
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+import respx
+from test_astrbot_plugin import _collect, _install_astrbot_stubs, _load_plugin_as_package
+
+from src.adapters.arknights import AK_CN_DETAIL_URL, AK_CN_NEWS_URL
+from src.config import CN_TZ
+from src.flash_watch import FlashWatch
+from src.models import GameData, RadarData
+from src.service import RadarService, SubscriptionStore
+
+START = datetime(2026, 12, 23, 20, 30, tzinfo=CN_TZ)
+NOW = START - timedelta(minutes=110)
+LIST = AK_CN_NEWS_URL + "?category=ANNOUNCEMENT&page=1"
+
+
+def headline(start=START, cid="6237", minutes=10):
+    end = start + timedelta(minutes=minutes)
+    return {
+        "cid": cid, "displayTime": int((start - timedelta(hours=2)).timestamp()),
+        "title": f"[明日方舟]{start:%m月%d日%H:%M}闪断更新公告",
+        "brief": f"《明日方舟》计划将于{start:%Y年%m月%d日%H:%M} ~ "
+                 f"{end:%H:%M}期间进行服务器闪断更新。届时将造成玩家强制掉线。",
+    }
+
+
+def snapshot():
+    return RadarData(generated_at=NOW, games={"arknights": GameData(name="明日方舟")})
+
+
+@pytest.mark.parametrize(("start", "cid"), [
+    (START, "6237"), (datetime(2026, 12, 24, 4, 20, tzinfo=CN_TZ), "4911"),
+])
+async def test_two_flash_notices_before_during_and_after_no_repeat(tmp_path, start, cid):
+    now = start - timedelta(minutes=110)
+    watch = FlashWatch(tmp_path / "flash.json")
+    url = AK_CN_DETAIL_URL.format(cid=cid)
+    with respx.mock() as mock:
+        feed = mock.get(LIST).respond(json={"code": 0, "data": {"list": [headline(start, cid)]}})
+        article = mock.get(url).respond(503)
+        await watch.check(now)
+        await watch.check(now + timedelta(minutes=12))
+        assert feed.call_count == article.call_count == 1
+        await watch.check(now + timedelta(minutes=15))
+        assert feed.call_count == 2 and article.call_count == 1
+    watch = FlashWatch(watch.path)
+    baseline = snapshot()
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("cn", {"arknights": ["cn"]})
+    store.subscribe_targets("gl", {"arknights": ["global"]})
+    assert not store.compute_push_payloads(baseline)
+    seen = watch.overlay(baseline, now)
+    assert not baseline.games["arknights"].maintenance
+    row, = seen.games["arknights"].maintenance
+    assert row.start_time == start and row.end_time == start + timedelta(minutes=10)
+    assert row.status == "upcoming" and row.compensation == "" and "预告" in row.title
+    assert list(store.compute_push_payloads(seen)) == ["cn"]
+    # Cloud publication of the same window supersedes the summary without a duplicate.
+    published = seen.model_copy(deep=True)
+    cloud = published.games["arknights"].maintenance[0]
+    cloud.title = "正式公告"
+    cloud.compensation = "合成玉×200"
+    assert watch.overlay(published, now) is published
+    assert not store.compute_push_payloads(published)
+    ongoing = watch.overlay(baseline, start)
+    assert "维护中" in store.compute_push_notifications(ongoing)["cn"]
+    assert watch.overlay(baseline, row.end_time) is baseline
+    assert not store.compute_push_notifications(baseline)
+
+
+async def test_old_non_outage_missing_end_and_future_are_not_previews(tmp_path):
+    watch = FlashWatch(tmp_path / "flash.json")
+    rows = [
+        headline(START - timedelta(days=4)),
+        {**headline(cid="2"), "title": "不停服更新"},
+        {**headline(cid="../3")},
+        {**headline(cid="4"), "brief": "计划于2026年12月23日20:30进行服务器闪断更新。"},
+        headline(START + timedelta(days=1), cid="5"),
+    ]
+    with respx.mock() as mock:
+        mock.get(LIST).respond(json={"data": {"list": rows}})
+        mock.get(AK_CN_DETAIL_URL.format(cid="4")).respond(503)
+        await watch.check(NOW)
+        assert len(mock.calls) == 2
+    assert watch.overlay(snapshot(), NOW) == snapshot()
+
+
+async def test_edited_and_withdrawn_announcement_and_backoff(tmp_path):
+    watch = FlashWatch(tmp_path / "flash.json")
+    row = headline()
+    changed = headline(START + timedelta(minutes=10))
+    cancelled = {**changed, "title": "取消闪断更新"}
+    responses = [
+        httpx.Response(200, json={"data": {"list": [entry]}})
+        for entry in [row, changed, cancelled]
+    ]
+    with respx.mock() as mock:
+        route = mock.get(LIST).mock(side_effect=[
+            responses[0], httpx.Response(429), responses[1], responses[2],
+        ])
+        article = mock.get(AK_CN_DETAIL_URL.format(cid="6237")).mock(side_effect=[
+            httpx.Response(200, text=entry["brief"]) for entry in (row, changed)
+        ])
+        await watch.check(NOW)
+        first = watch.overlay(snapshot(), NOW)
+        assert len(first.games["arknights"].maintenance) == 1
+        await watch.check(NOW + timedelta(minutes=15))
+        await watch.check(NOW + timedelta(minutes=30))
+        assert route.call_count == 2 and watch.state.issue == "限流退避"
+        assert watch.overlay(snapshot(), NOW).games["arknights"].maintenance
+        await watch.check(NOW + timedelta(minutes=45))
+        later, = watch.overlay(first, NOW + timedelta(minutes=45)).games["arknights"].maintenance
+        assert later.start_time == START + timedelta(minutes=10)
+        await watch.check(NOW + timedelta(minutes=60))
+        assert article.call_count == 2
+        assert not watch.overlay(first, NOW + timedelta(minutes=60)).games["arknights"].maintenance
+
+
+async def test_local_tick_never_refreshes_remote(tmp_path, monkeypatch):
+    svc = RadarService(tmp_path, fetch_mode="remote", cache_ttl_minutes=0)
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW)
+    request = AsyncMock(return_value=snapshot().model_dump(mode="json"))
+    monkeypatch.setattr("src.service.request_json", request)
+    assert await svc.local_data() is None
+    await svc.get_data()
+    assert (await svc.local_data())[1] == "cache"
+    request.assert_awaited_once()
+
+
+@pytest.mark.parametrize("mode,enabled,subscription,expected", [
+    ("auto", True, "cn", True), ("direct", True, "cn", True), ("remote", True, "cn", False),
+    ("auto", False, "cn", False), ("auto", True, "global", False), ("auto", True, "", False),
+])
+async def test_watch_gates_and_private_doctor(
+    tmp_path, monkeypatch, mode, enabled, subscription, expected,
+):
+    _install_astrbot_stubs(monkeypatch, tmp_path)
+    module = _load_plugin_as_package(monkeypatch)
+    monkeypatch.setattr(module.GameRadarPlugin, "_ensure_push_task", lambda self: None)
+    plugin = module.GameRadarPlugin(module.Context(), {
+        "fetch_mode": mode, "enable_push": True, "enable_ak_watch": enabled,
+        "data_url": "https://user:password@example.org/secret?key=private-token",
+    })
+    for name in ("group-1", "group-2"):
+        if subscription:
+            plugin.subscriptions.subscribe_targets(name, {"arknights": [subscription]})
+    check = AsyncMock()
+    if plugin.service.watch:
+        plugin.service.watch.check = check
+    plugin.service.get_data = AsyncMock(return_value=(snapshot(), "cache"))
+    await plugin._push_once()
+    assert check.await_count == int(expected)
+    event = module.AstrMessageEvent(message_str="/radar doctor", is_admin=False)
+    assert "权限不足" in (await _collect(plugin.cmd_radar(event)))[0]
+    event.is_admin = AsyncMock(return_value=True)
+    result, = await _collect(plugin.cmd_radar(event))
+    assert "雷达诊断" in result and "上游最近检查时间未知" in result
+    for secret in ("group-1", "group-2", "password", "example.org", "private-token"):
+        assert secret not in result

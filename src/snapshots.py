@@ -67,6 +67,8 @@ class SnapshotMeta(BaseModel):
     project: bool = False
     source: str = ""
     digest: str = ""
+    full_source: str = ""
+    full_digest: str = ""
     versions: dict[str, CNDateTime] = Field(default_factory=dict)
     coverage: list[str] = Field(default_factory=list)
     project_games: list[str] = Field(default_factory=list)
@@ -84,11 +86,25 @@ class SnapshotMeta(BaseModel):
 
     def save(self, path: Path, cache: Path) -> None:
         self.digest = hashlib.sha256(cache.read_bytes()).hexdigest()
+        if self.kind == "full":
+            self.full_digest = self.digest
         atomic_write_text(path, self.model_dump_json(indent=2) + "\n")
+
+    def previous_full(self, path: Path) -> RadarData | None:
+        """Historical lookup only. Never merge missing records into an active snapshot."""
+        if self.kind != "legacy" or not self.full_at or not self.full_digest:
+            return None
+        try:
+            raw = path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() == self.full_digest:
+                return RadarData.model_validate_json(raw)
+        except (OSError, ValueError):
+            pass
+        return None
 
     def accept(
         self, data: RadarData, *, source: str, kind: SnapshotKind, project: bool,
-        known_games: set[str], now: datetime, issues: Sequence[str],
+        known_games: set[str], now: datetime, issues: Sequence[str], full_source: str,
     ) -> SnapshotMeta:
         coverage = sorted(known_games.intersection(data.games))
         if data.schema_version != 1 or not coverage:
@@ -105,9 +121,12 @@ class SnapshotMeta(BaseModel):
         previous = self.versions.get(source)
         if previous and data.generated_at < previous <= now + timedelta(minutes=5):
             raise SnapshotRejected("旧版镜像")
+        same_feed = self.full_source == full_source
         return SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind=kind, source=source,
-            full_at=data.generated_at if kind == "full" else self.full_at,
+            full_source=full_source,
+            full_at=data.generated_at if kind == "full" else (self.full_at if same_feed else None),
+            full_digest=self.full_digest if same_feed else "",
             versions={**self.versions, source: data.generated_at}, project=project,
             coverage=coverage, project_games=coverage if project else self.project_games,
             issues=list(issues),

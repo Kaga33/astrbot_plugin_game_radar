@@ -158,9 +158,16 @@ def code_matches(data: RadarData, code: str) -> list[RedeemCode]:
     return [c for game in data.games.values() for c in game.codes if c.code == code]
 
 
-def lookup(data: RadarData, code: str, now: datetime) -> str:
+def lookup(
+    data: RadarData, code: str, now: datetime, *, previous: RadarData | None = None,
+) -> str:
     rows = code_matches(data, code)
     if not rows:
+        if data._snapshot_notice and previous and not code.isascii():
+            old = code_matches(previous, code)
+            if old:
+                names = "、".join(dict.fromkeys(row_name(previous, row) for row in old))
+                return f"{data._snapshot_notice}。\n仅作历史核对，上次完整快照曾收录于{names}。"
         return data._snapshot_notice or "当前快照未收录该码或所选区服，无法确认有效性。"
     lines = [f"兑换码 · {code}"]
     for row in rows[:8]:
@@ -248,7 +255,8 @@ def code_page(
         lines.append(" · ".join(s for s in (deadline, _short(row.rewards, 40), source) if s))
     if section.stop < len(rows):
         lines.append(f"在原指令末尾加 第{page + 1}页 继续查看。")
-    pure = "\n".join(dict.fromkeys(c.code for c in rows[section]))
+    distinct = dict.fromkeys((c.game_id, c.code) for c in rows[section])
+    pure = "\n".join(code for _, code in distinct)
     return "\n".join(lines), pure
 
 

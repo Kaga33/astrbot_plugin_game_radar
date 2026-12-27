@@ -1,0 +1,234 @@
+"""Small opt-in Arknights CN check between regular snapshot refreshes."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from pydantic import BaseModel, Field
+
+from .adapters._web_utils import (
+    extract_nextjs_article_html,
+    request_text,
+    strip_style_script_html,
+)
+from .adapters.arknights import (
+    AK_CN_DETAIL_URL,
+    AK_CN_NEWS_URL,
+    ArknightsAdapter,
+    _is_ak_cn_maint_title,
+    _published_at,
+)
+from .adapters.base import compute_maintenance_status
+from .config import atomic_write_text
+from .http_client import build_client, format_http_error, request_json
+from .logger import logger
+from .models import CNDateTime, GameData, MaintenanceInfo, OptionalCNDateTime, RadarData
+
+_GAME = "arknights"
+_INTERVAL = timedelta(minutes=15)
+_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+
+
+class FlashEntry(BaseModel):
+    signature: str
+    published: CNDateTime
+    window: MaintenanceInfo | None = None
+    withdrawn: bool = False
+
+
+class WatchState(BaseModel):
+    entries: dict[str, FlashEntry] = Field(default_factory=dict)
+    attempt_at: OptionalCNDateTime = None
+    checked_at: OptionalCNDateTime = None
+    next_at: OptionalCNDateTime = None
+    failures: int = 0
+    issue: Literal["", "列表不可用", "限流退避", "部分详情不可用"] = ""
+
+
+async def _parse_window(
+    adapter: ArknightsAdapter, cid: str, title: str, brief: str,
+) -> tuple[MaintenanceInfo | None, bool]:
+    """Accept an exact short server window only. An excerpt cannot promise compensation."""
+    url = AK_CN_DETAIL_URL.format(cid=cid)
+
+    async def parse(text: str) -> MaintenanceInfo | None:
+        if not re.search(r"闪断更新|服务器闪断", text):
+            return None
+        row = await adapter.build_maintenance_from_text(
+            title=title, text=text, source_url=url, server="cn",
+        )
+        if (
+            row and row.end_time and not row.end_time_estimated
+            and timedelta(0) < row.end_time - row.start_time <= timedelta(hours=1)
+            and adapter.now - timedelta(days=2) <= row.start_time <= adapter.now + timedelta(days=2)
+        ):
+            return row
+        return None
+
+    preview = await parse(brief)
+    if preview and preview.status == "completed":
+        return None, False
+    try:
+        page = await request_text(
+            adapter.client, "GET", url, timeout=_TIMEOUT, max_retries=0,
+        )
+        text = strip_style_script_html(extract_nextjs_article_html(page) or page)
+        if re.search(r"取消(?:本次|原定)?(?:服务器)?闪断|不停服更新", text[:400]):
+            return None, False
+        full = await parse(text)
+        if full:
+            return full, False
+    except Exception as exc:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            raise
+        logger.debug("方舟闪断公告详情读取失败：%s", format_http_error(exc))
+    if preview:
+        preview = preview.model_copy(update={"compensation": "", "title": f"[公告预告] {title}"})
+    return preview, True
+
+
+class FlashWatch:
+    """One bounded list request shared by all sessions. No API keys or LLM usage."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        try:
+            self.state = WatchState.model_validate_json(path.read_bytes())
+        except (OSError, ValueError):
+            self.state = WatchState()
+
+    def due(self, now: datetime) -> bool:
+        state = self.state
+        return not state.next_at or now >= state.next_at or bool(
+            state.attempt_at and state.attempt_at > now
+        )
+
+    async def check(self, now: datetime) -> None:
+        if not self.due(now):
+            return
+        state = self.state
+        state.attempt_at = now
+        state.next_at = now + _INTERVAL
+        state.entries = {
+            k: v for k, v in state.entries.items()
+            if now - timedelta(days=2) <= v.published <= now
+        }
+        try:
+            async with build_client() as client:
+                raw = await request_json(
+                    client, "GET", AK_CN_NEWS_URL, params={"category": "ANNOUNCEMENT", "page": 1},
+                    timeout=_TIMEOUT, max_retries=0,
+                )
+                items = raw.get("data", {}).get("list")
+                if raw.get("code", 0) != 0 or not isinstance(items, list):
+                    raise ValueError("国服公告清单结构缺失")
+                adapter = ArknightsAdapter(client, None, now)
+                partial = False
+                changes = 0
+                for item in items[:20]:
+                    if not isinstance(item, dict):
+                        continue
+                    cid = str(item.get("cid") or "").strip()
+                    title = str(item.get("title") or "").strip()
+                    posted = _published_at(item)
+                    if (
+                        not re.fullmatch(r"[0-9]{1,14}", cid) or not posted
+                        or not now - timedelta(days=2) <= posted <= now
+                    ):
+                        continue
+                    brief = str(item.get("brief") or "")
+                    signature = hashlib.sha256(f"{title}\n{brief}".encode()).hexdigest()
+                    previous = state.entries.get(cid)
+                    if previous and signature == previous.signature:
+                        continue
+                    if "闪断" not in title or not _is_ak_cn_maint_title(title) or "取消" in title:
+                        if previous:
+                            state.entries[cid] = FlashEntry(
+                                signature=signature, published=posted, withdrawn=True,
+                            )
+                        continue
+                    if changes >= 3:
+                        break
+                    changes += 1
+                    window, missing = await _parse_window(adapter, cid, title, brief)
+                    partial |= missing
+                    if window is None and missing and previous:
+                        continue
+                    if (
+                        previous and previous.window and window
+                        and previous.window.start_time == window.start_time
+                        and previous.window.end_time != window.end_time
+                    ):
+                        window = window.model_copy(update={
+                            "title": f"[开服时间更新] {window.title}",
+                        })
+                    state.entries[cid] = FlashEntry(
+                        signature=signature, published=posted, window=window,
+                    )
+                state.checked_at = now
+                state.failures = 0
+                state.issue = "部分详情不可用" if partial else ""
+        except Exception as exc:
+            state.failures = min(4, state.failures + 1)
+            limited = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
+            state.issue = "限流退避" if limited else "列表不可用"
+            state.next_at = now + _INTERVAL * 2 ** state.failures
+            logger.warning("方舟闪断检查失败，保留原结果：%s", format_http_error(exc))
+        try:
+            atomic_write_text(self.path, state.model_dump_json(indent=2) + "\n")
+        except OSError as exc:
+            logger.warning("方舟闪断缓存未写入：%s", type(exc).__name__)
+
+    def overlay(self, data: RadarData, now: datetime) -> RadarData:
+        """Local previews never modify the shared feed. Prefer published corrections."""
+        if not self.state.entries:
+            return data
+        game = data.games.get(_GAME, GameData(name="明日方舟"))
+        rows = list(game.maintenance)
+        for cid, entry in self.state.entries.items():
+            if not now - timedelta(days=2) <= entry.published <= now:
+                continue
+            url = AK_CN_DETAIL_URL.format(cid=cid)
+            if entry.withdrawn:
+                rows = [m for m in rows if m.source_url != url or m.status == "completed"]
+                continue
+            row = entry.window
+            if row is None or row.game_id != _GAME or row.server != "cn" or not row.end_time:
+                continue
+            if row.source_url != url or not re.fullmatch(r"[0-9]{1,14}", cid):
+                continue
+            status = compute_maintenance_status(now, row.start_time, row.end_time)
+            if status == "completed":
+                continue
+            # A local update to the same article can move its start. Never announce both.
+            rows = [
+                m for m in rows if not (
+                    m.source_url == url and m.start_time != row.start_time
+                    and m.status != "completed" and m.updated_at < row.updated_at
+                    and not (m.confirmed_revision or m.unresolved_delay)
+                )
+            ]
+            if row.confirmed_revision:
+                rows = [
+                    m for m in rows if not (
+                        m.source_url == url and m.start_time == row.start_time
+                        and not m.confirmed_revision and not m.unresolved_delay
+                        and m.updated_at < row.updated_at
+                    )
+                ]
+            if any(
+                m.server == "cn" and (m.start_time == row.start_time or m.source_url == url)
+                for m in rows
+            ):
+                continue
+            rows.append(row.model_copy(update={"status": status}))
+        if rows == game.maintenance:
+            return data
+        rows.sort(key=lambda m: m.start_time, reverse=True)
+        games = {**data.games, _GAME: game.model_copy(update={"maintenance": rows})}
+        return data.model_copy(update={"games": games})

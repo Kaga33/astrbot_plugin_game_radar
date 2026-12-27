@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
+import httpx
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
@@ -22,9 +23,10 @@ except ImportError:  # pragma: no cover - fallback when message_components is un
     Plain = None  # type: ignore[assignment]
 
 if __package__:
-    from .src import briefing
+    from .src import briefing, scheduler
     from .src.claims import ClaimStore
     from .src.config import now_cn
+    from .src.flash_watch import FlashWatch
     from .src.http_client import format_http_error
     from .src.llm_parser import LLMParser
     from .src.regions import REGION_NAMES, excludes_region
@@ -36,6 +38,7 @@ if __package__:
         build_maintenance_card_html,
         build_subs_card_html,
         build_today_card_html,
+        get_project_version,
     )
     from .src.service import (
         ALL_TARGET_TOKENS,
@@ -57,9 +60,10 @@ if __package__:
         subscription_summary,
     )
 else:  # pragma: no cover - fallback when loaded directly as top-level module
-    from src import briefing
+    from src import briefing, scheduler
     from src.claims import ClaimStore
     from src.config import now_cn
+    from src.flash_watch import FlashWatch
     from src.http_client import format_http_error
     from src.llm_parser import LLMParser
     from src.regions import REGION_NAMES, excludes_region
@@ -71,6 +75,7 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
         build_maintenance_card_html,
         build_subs_card_html,
         build_today_card_html,
+        get_project_version,
     )
     from src.service import (
         ALL_TARGET_TOKENS,
@@ -91,6 +96,21 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
         parse_subscription_targets,
         subscription_summary,
     )
+
+
+class _DeliveryRefused(RuntimeError):
+    """The platform explicitly rejected a message. Keep only the unsent suffix."""
+
+    def __init__(self, payload: PushPayload | None):
+        super().__init__("平台未接受消息")
+        self.remaining = payload
+        self.accepted = 0
+        self.compact = False
+
+
+class _DeliveryUncertain(RuntimeError):
+    """The platform may already have the message. Do not retry on a timeout."""
+
 
 def _build_command_patterns(subcommand: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
     escaped = re.escape(subcommand)
@@ -451,7 +471,12 @@ class GameRadarPlugin(Star):
             llm_parser=llm_parser,
             bundled_latest_path=bundled_latest,
         )
-        self.subscriptions = SubscriptionStore(self.data_dir)
+        self.subscriptions = SubscriptionStore(self.data_dir, clock=lambda: now_cn())
+        if (
+            self.enable_push and fetch_mode != "remote"
+            and _config_enabled(self.config.get("enable_ak_watch"))
+        ):
+            self.service.watch = FlashWatch(self.data_dir / "ak_watch.json")
         self.claims = ClaimStore(self.data_dir)
         self._push_task: asyncio.Task[None] | None = None
 
@@ -533,8 +558,12 @@ class GameRadarPlugin(Star):
         if push is not None and not self.subscriptions.push_still_wanted(umo, push):
             return False
         # Some adapters return None on success. Only an explicit refusal is a failure.
-        if await self.context.send_message(umo, chain) is False:
-            raise RuntimeError("平台未接受消息")
+        try:
+            accepted = await self.context.send_message(umo, chain)
+        except (TimeoutError, httpx.TimeoutException, ConnectionError) as exc:
+            raise _DeliveryUncertain("平台投递结果未知") from exc
+        if accepted is False:
+            raise _DeliveryRefused(push)
         return True
 
     async def _send_code_batches(
@@ -551,6 +580,7 @@ class GameRadarPlugin(Star):
         mixed = False
         external_overview = False
         for offset, batch in _code_batches(sections):
+            ambiguous = False
             card = image if offset == 0 else ""
             try:
                 nodes, _ = _build_codes_nodes_component(
@@ -563,7 +593,10 @@ class GameRadarPlugin(Star):
                 if not await self._send_checked(umo, chain, push):
                     return offset, mixed, external_overview
                 continue
+            except _DeliveryUncertain:
+                raise
             except Exception as exc:
+                ambiguous = not isinstance(exc, _DeliveryRefused)
                 logger.warning(
                     "从第 %d 条兑换码起的合并转发失败：%s", offset + 1, format_http_error(exc)
                 )
@@ -576,6 +609,8 @@ class GameRadarPlugin(Star):
                         if not await self._send_checked(umo, chain, push):
                             return offset, mixed, external_overview
                         external_overview = True
+                except _DeliveryUncertain:
+                    raise
                 except Exception as exc:
                     logger.warning("外发卡片失败，继续发送纯码：%s", format_http_error(exc))
                 try:
@@ -584,7 +619,10 @@ class GameRadarPlugin(Star):
                     if not await self._send_checked(umo, chain, push):
                         return offset, mixed, external_overview
                     continue
+                except _DeliveryUncertain:
+                    raise
                 except Exception as exc:
+                    ambiguous |= not isinstance(exc, _DeliveryRefused)
                     logger.warning("纯码转发失败，降级纯文本：%s", format_http_error(exc))
             try:
                 text = "\n".join(code for _, code in batch)
@@ -592,6 +630,10 @@ class GameRadarPlugin(Star):
                     return offset, mixed, external_overview
                 mixed = True
             except Exception as exc:
+                if push and not ambiguous and isinstance(exc, _DeliveryRefused):
+                    exc.accepted = offset
+                    exc.compact = external_overview or offset > 0
+                    raise
                 logger.warning(
                     "仅发送了前 %d 个兑换码，纯文本投递失败：%s", offset, format_http_error(exc)
                 )
@@ -604,6 +646,7 @@ class GameRadarPlugin(Star):
     ) -> tuple[PushPayload | None, str]:
         """A render may await a remote service. Discard a stale image before any delivery."""
         data = card_options["radar_data"]
+        rendered = card_options.pop("rendered", {})
         payload = self.subscriptions.remaining_push(umo, data, queued)
         while payload is not None:
             codes = topic == "codes"
@@ -625,9 +668,16 @@ class GameRadarPlugin(Star):
                         title_override="游戏雷达维护更新播报",
                         **card_options,
                     )
-                image = await self._render_card_image(
-                    html, "兑换码推送卡片" if codes else "维护推送卡片"
-                )
+                # Share only identical public cards within this run. No personal data in HTML.
+                reuse = self._umo_supports_forward(umo)[0]
+                if reuse and html in rendered:
+                    image = rendered[html]
+                else:
+                    image = await self._render_card_image(
+                        html, "兑换码推送卡片" if codes else "维护推送卡片"
+                    )
+                    if reuse and image and len(rendered) < 32:
+                        rendered[html] = image
             except Exception as exc:
                 logger.warning("推送卡片生成失败：%s", format_http_error(exc))
             remaining = self.subscriptions.remaining_push(umo, data, payload)
@@ -648,6 +698,8 @@ class GameRadarPlugin(Star):
                 chain = _build_image_message_chain(image)
                 if chain is not None:
                     return await self._send_checked(umo, chain, payload)
+            except _DeliveryUncertain:
+                raise
             except Exception as exc:
                 logger.warning("维护卡片推送失败，改发纯文本：%s", format_http_error(exc))
                 data = card_options["radar_data"]
@@ -657,9 +709,16 @@ class GameRadarPlugin(Star):
         text = MessageChain().message(payload.maintenance_text)
         return await self._send_checked(umo, text, payload)
 
-    async def _push_codes(self, umo: str, queued: PushPayload, **card_options: Any) -> bool:
+    async def _push_codes(
+        self, umo: str, queued: PushPayload, *, retry: bool = False, compact: bool = False,
+        **card_options: Any,
+    ) -> bool:
         data = card_options["radar_data"]
-        payload, image = await self._prepare_push_card(umo, queued, "codes", **card_options)
+        if compact:
+            payload = self.subscriptions.remaining_push(umo, data, queued)
+            image = ""
+        else:
+            payload, image = await self._prepare_push_card(umo, queued, "codes", **card_options)
         if payload is None:
             return False
 
@@ -667,7 +726,8 @@ class GameRadarPlugin(Star):
         if supports_forward and payload.codes_nodes:
             intro = payload.codes_intro or "🎁 新增有效兑换码推送"
             try:
-                await self._send_checked(umo, MessageChain().message(intro), payload)
+                if not retry:
+                    await self._send_checked(umo, MessageChain().message(intro), payload)
             except Exception as exc:
                 logger.warning("摘要发送失败，继续发送兑换码：%s", format_http_error(exc))
             if not self.subscriptions.push_still_wanted(umo, payload):
@@ -676,12 +736,21 @@ class GameRadarPlugin(Star):
                 )
 
             sent = 0
-            overview_sent = False
+            overview_sent = compact
             while payload is not None and payload.codes_nodes:
-                accepted, _, external = await self._send_code_batches(
-                    umo, uin, payload.codes_nodes, image,
-                    None if overview_sent else payload.codes_overview_node, payload,
-                )
+                try:
+                    accepted, _, external = await self._send_code_batches(
+                        umo, uin, payload.codes_nodes, image,
+                        None if overview_sent else payload.codes_overview_node, payload,
+                    )
+                except _DeliveryRefused as exc:
+                    exc.remaining = self.subscriptions.remaining_push(
+                        umo, data, payload, sent_codes=exc.accepted,
+                    )
+                    if exc.remaining is None:
+                        return sent + exc.accepted > 0
+                    exc.compact |= overview_sent
+                    raise
                 sent += accepted
                 overview_sent = overview_sent or external or accepted > 0
                 if accepted == len(payload.codes_nodes):
@@ -695,70 +764,124 @@ class GameRadarPlugin(Star):
                 image = ""
             return sent > 0
 
+        image_accepted = compact
         if image:
             try:
                 chain = _build_image_message_chain(image)
                 if chain is not None:
-                    await self._send_checked(umo, chain, payload)
+                    image_accepted = await self._send_checked(umo, chain, payload)
                     payload = self.subscriptions.remaining_push(umo, data, payload)
                     if not payload or not payload.codes_pure_text:
                         return False
                     text = MessageChain().message(payload.codes_pure_text)
                     return await self._send_checked(umo, text, payload)
+            except _DeliveryUncertain:
+                raise
             except Exception as exc:
                 logger.warning("兑换码图文推送失败，改发纯文本：%s", format_http_error(exc))
                 payload = self.subscriptions.remaining_push(umo, data, payload)
         if not payload or not payload.codes_plain_fallback:
             return False
-        text = MessageChain().message(payload.codes_plain_fallback)
-        return await self._send_checked(umo, text, payload)
+        # A private chat may have received the image while rejecting the copyable text.
+        text = payload.codes_pure_text if compact else payload.codes_plain_fallback
+        try:
+            return await self._send_checked(umo, MessageChain().message(text), payload)
+        except _DeliveryRefused as exc:
+            exc.compact = image_accepted
+            raise
 
-    async def _push_once(self) -> int:
+    def _watch_needed(self) -> bool:
+        return bool(
+            self.enable_push and self.service.watch and self.service.fetch_mode != "remote"
+            and any(
+                "cn" in subs.get("arknights", ())
+                and self.subscriptions.preferences(umo).wants("maintenance")
+                for umo, subs in self.subscriptions.targets.items()
+            )
+        )
+
+    async def _push_once(self, *, refresh: bool = True) -> int:
         if not self.subscriptions.list_targets():
             return 0
-        data, source = await self.service.get_data(force_refresh=True)
+        if self._watch_needed():
+            await self.service.watch.check(now_cn())
+        if refresh:
+            data, source = await self.service.get_data(force_refresh=True)
+        else:
+            local = await self.service.local_data()
+            if local is None:
+                return 0
+            data, source = local
         if not self.subscriptions.list_targets():
             # The last user may have unsubscribed while the refresh was in flight.
             return 0
-        payloads = self.subscriptions.compute_push_payloads(data)
+        jobs = scheduler.plan(self.subscriptions, data, now_cn())
+        targets = self.subscriptions.list_target_details()
+        prefs = {job.umo: self.subscriptions.preferences(job.umo) for job in jobs}
         card_options = {
-            "radar_data": data,
-            "data_source": source,
-            "checked_at": self.service.get_last_checked_at(),
-            "theme": self.card_theme,
+            "radar_data": data, "data_source": source, "rendered": {},
+            "checked_at": self.service.get_last_checked_at(), "theme": self.card_theme,
         }
-        sent = 0
-        for umo, payload in payloads.items():
-            # A maintenance failure should not prevent codes going to the same session.
-            complete = True
-            delivered = False
-            if payload.maintenance_by_game:
-                try:
-                    delivered = await self._push_maintenance(umo, payload, **card_options)
-                except Exception as exc:
-                    logger.warning("推送维护到 %s 失败：%s", umo, format_http_error(exc))
-                    complete = False
-            if payload.codes_by_game:
-                try:
-                    delivered |= await self._push_codes(umo, payload, **card_options)
-                except Exception as exc:
-                    logger.warning("推送兑换码到 %s 失败：%s", umo, format_http_error(exc))
-                    complete = False
-            if complete and delivered:
-                sent += 1
-        return sent
+        sent: set[str] = set()
+        failed: set[str] = set()
+        for job in jobs:
+            umo = job.umo
+            current = self.subscriptions.preferences(umo)
+            if not current.wants(job.topic) or current.is_quiet(now_cn()):
+                continue
+            try:
+                if job.topic == "maintenance":
+                    delivered = await self._push_maintenance(umo, job.payload, **card_options)
+                elif job.topic == "codes":
+                    delivered = await self._push_codes(
+                        umo, job.payload, retry=bool(job.attempt), compact=job.compact,
+                        **card_options,
+                    )
+                else:
+                    # An earlier send may have yielded to a settings change or unsubscribe.
+                    if (
+                        not self.subscriptions.initialized or current != prefs[umo]
+                        or targets[umo] != self.subscriptions.targets.get(umo)
+                    ):
+                        continue
+                    text = scheduler.current_text(job, self.subscriptions, data, now_cn())
+                    if not text:
+                        continue
+                    delivered = await self._send_checked(umo, MessageChain().message(text))
+            except _DeliveryRefused as exc:
+                failed.add(umo)
+                scheduler.finish(
+                    self.subscriptions, job, now_cn(), refused=True, remaining=exc.remaining,
+                    compact=exc.compact,
+                )
+            except Exception as exc:
+                failed.add(umo)
+                scheduler.finish(self.subscriptions, job, now_cn(), uncertain=True)
+                logger.warning("推送结果未知，不自动重发：%s", type(exc).__name__)
+            else:
+                if delivered:
+                    sent.add(umo)
+                    scheduler.finish(self.subscriptions, job, now_cn())
+        return len(sent - failed)
 
     async def _push_loop(self) -> None:
         try:
             await asyncio.sleep(10)
+            next_refresh = 0.0
             while True:
                 try:
-                    await self._push_once()
+                    if not self.subscriptions.targets:
+                        next_refresh = 0.0
+                    else:
+                        refresh = time.monotonic() >= next_refresh
+                        if refresh:
+                            next_refresh = time.monotonic() + self.push_interval_minutes * 60
+                        await self._push_once(refresh=refresh)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
                     logger.warning("定时雷达检查异常：%s", format_http_error(exc))
-                await asyncio.sleep(self.push_interval_minutes * 60)
+                await asyncio.sleep(60)
         except asyncio.CancelledError:
             logger.info("GameRadarPlugin 定时推送任务已停止")
 
@@ -1042,6 +1165,35 @@ class GameRadarPlugin(Star):
             async for res in self.radar_games(event, rest):
                 yield res
             return
+        if subcmd in {"推送设置", "settings"}:
+            umo = event.unified_msg_origin
+            if rest and not await self._may_manage(event):
+                yield event.plain_result("权限不足，仅管理员可更改群推送设置。")
+                return
+            try:
+                prefs = self.subscriptions.configure(umo, rest, now_cn()) if rest else (
+                    self.subscriptions.preferences(umo)
+                )
+                yield event.plain_result(prefs.text(self.enable_push))
+            except ValueError as exc:
+                yield event.plain_result(str(exc))
+            except OSError:
+                yield event.plain_result("推送设置未保存，请检查插件数据目录是否可写。")
+            return
+        if subcmd in {"doctor", "诊断"}:
+            if not await _is_admin(event):
+                yield event.plain_result("权限不足，仅管理员可执行 /radar doctor。")
+                return
+            push = f"开启 · 每 {self.push_interval_minutes} 分钟" if self.enable_push else "关闭"
+            watch = "已启用" if self._watch_needed() else "未启用或无国服订阅"
+            lines = [
+                f"雷达诊断 · v{get_project_version()} · 北京时间",
+                f"推送 {push} · 闪断检查 {watch}",
+                *self.service.diagnostics(),
+                self.subscriptions.delivery_summary(event.unified_msg_origin),
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
         if subcmd == "refresh":
             async for res in self.radar_refresh(event):
                 yield res
@@ -1102,10 +1254,17 @@ class GameRadarPlugin(Star):
                 return
             if topic in {"lookup", "claim", "undo"}:
                 code, gid, region = briefing.split_code(raw)
-                data, _ = await self._briefing_data()
+                data, source = await self._briefing_data()
                 view = briefing.scoped_data(data, gid, region)
                 if topic == "lookup":
-                    result = briefing.lookup(view, code, now_cn())
+                    previous = None
+                    if view._snapshot_notice and not code.isascii():
+                        full = self.service.previous_full()
+                        if full:
+                            previous = briefing.scoped_data(full, gid, region)
+                    result = briefing.lookup(view, code, now_cn(), previous=previous)
+                    if source in {"stale", "bundled"}:
+                        result += "\n当前使用离线快照，实际状态可能已变化。"
                 else:
                     result = self._record_claim(view, owner, code, undo=topic == "undo")
                 yield event.plain_result(result)
@@ -1135,6 +1294,8 @@ class GameRadarPlugin(Star):
                     scope = subscription_summary({gid: subs[gid]})
             if region:
                 scope += " · " + REGION_NAMES[region]
+            if source in {"stale", "bundled"}:
+                scope += " · 离线快照"
             if not view.games:
                 yield event.plain_result("所选范围暂无可用数据。用“全部”可查询订阅外的游戏。")
                 return

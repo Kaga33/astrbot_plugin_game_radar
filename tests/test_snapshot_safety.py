@@ -5,9 +5,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.briefing import lookup, scoped_data
 from src.config import CN_TZ
 from src.models import GameData, RadarData, RedeemCode
-from src.render_card import _derive_game_status, build_codes_card_html
+from src.render_card import _derive_game_status, build_codes_card_html, build_subs_card_html
 from src.service import (
     DEFAULT_DATA_URL,
     RadarService,
@@ -99,6 +100,17 @@ async def test_legacy_warning_survives_reload_without_reinserting_codes(tmp_path
             assert "中文码暂无法确认" in output and "11:30" in output
             assert "新的中文码" not in output
     assert svc.full_path.read_bytes() == full
+    earlier = service(tmp_path).previous_full()
+    assert earlier
+    result = lookup(restored, "新的中文码", NOW, previous=earlier)
+    assert "仅作历史核对" in result and "妮姬 · 国服" in result and "无法确认" in result
+    assert "妮姬" not in lookup(
+        restored, "新的中文码", NOW, previous=scoped_data(earlier, region="global"),
+    )
+    svc.full_path.write_bytes(b"{}")
+    assert svc.previous_full() is None
+    assert "暂无有效码" not in build_subs_card_html({"nikke": ["cn"]}, radar_data=restored)
+    assert "当前暂无有效兑换码" not in build_codes_card_html(radar_data=restored)
 
 
 async def test_try_next_mirror_and_allow_empty_per_game(tmp_path, monkeypatch):
@@ -121,7 +133,10 @@ async def test_source_isolation_and_unchanged_content_sync_time(tmp_path, monkey
     await service(tmp_path).get_data()
     fork_url = "https://example.invalid/x/latest.json?key=private-value"
     fork = service(tmp_path, fork_url)
-    data, _ = await fork.get_data(force_refresh=True)
+    assert await fork.local_data() is None
+    assert fork.get_last_checked_at() is None
+    data, kind = await fork.get_data()
+    assert kind == "remote"
     assert set(data.games) == {"nikke"}
     assert "FORK" in format_codes_message(data)
     monkeypatch.setattr("src.service.now_cn", lambda: NOW + timedelta(minutes=2))
@@ -131,3 +146,28 @@ async def test_source_isolation_and_unchanged_content_sync_time(tmp_path, monkey
     assert not restarted._use_shipped_rules
     assert restarted.get_last_checked_at() == NOW + timedelta(minutes=2)
     assert restarted.snapshot.published_at == NOW - timedelta(minutes=120)
+
+
+async def test_mismatched_cache_and_metadata_block_reuse(tmp_path, monkeypatch):
+    request = AsyncMock(side_effect=[snapshot(), snapshot("NEWCODE", minutes=5)])
+    monkeypatch.setattr("src.service.request_json", request)
+    first = service(tmp_path)
+    await first.get_data()
+    first.cache_path.write_text(RadarData.model_validate(snapshot("OTHER")).model_dump_json())
+    restarted = service(tmp_path)
+    assert await restarted.local_data() is None
+    data, kind = await restarted.get_data()
+    assert kind == "remote" and "NEWCODE" in format_codes_message(data)
+
+
+async def test_legacy_warning_also_applies_to_long_llm_previews(tmp_path, monkeypatch):
+    legacy = snapshot("", second_game=True)
+    row = snapshot("LONGENTRY")["games"]["nikke"]["codes"][0]
+    legacy["games"]["hsr"]["codes"] = [{**row, "game_id": "hsr"}]
+    request = AsyncMock(side_effect=[TimeoutError(), TimeoutError(), legacy])
+    monkeypatch.setattr("src.service.request_json", request)
+    data, _ = await service(tmp_path).get_data()
+    for forwarded in (False, True):
+        text = format_llm_radar_result(data, plain_max_codes=0, forwarded_codes=forwarded)
+        assert "中文码暂无法确认" in text
+        assert "暂无有效兑换码" not in text and "共 0 个" not in text

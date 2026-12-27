@@ -34,6 +34,7 @@ from .service import (
     format_maintenance_message,
     parse_game_and_server,
 )
+from .source_audit import audit_genshin
 
 
 def _outcome(issues: tuple[str, ...]) -> str:
@@ -244,7 +245,11 @@ def main(argv: list[str] | None = None) -> int:
         "--export-today-html", help="从本地快照导出今日雷达卡片",
     )
     parser.add_argument(
-        "--snapshot", type=Path, help="指定离线卡片的输入文件，不发起网络请求",
+        "--audit-genshin", action="store_true",
+        help="单独读取公开的 Pocket Tactics 清单，与本地原神国际服快照核对，不写入数据",
+    )
+    parser.add_argument(
+        "--snapshot", type=Path, help="指定卡片导出或来源核对使用的本地快照",
     )
     parser.add_argument(
         "--card-time", choices=("now", "snapshot"), default="now",
@@ -263,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--server",
         default="",
-        help="导出兑换码或维护卡片时可选筛选的区服（cn / global）",
+        help="按区服筛选兑换码、维护和今日雷达卡片（如 cn / global / jp）",
     )
     parser.add_argument(
         "--render-image",
@@ -292,6 +297,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     exports = [value for name, value in vars(args).items() if name.startswith("export_") and value]
+    if args.audit_genshin:
+        if exports or args.only_game or args.out or args.full_out or args.readme_out:
+            logger.error("来源核对请单独运行，可以用 --snapshot 选择本地快照")
+            return 2
+        data = load_history(args.snapshot) if args.snapshot else _load_best_history(LATEST_PATH)
+        if not data or "genshin" not in data.games:
+            logger.error("未找到包含原神的本地快照")
+            return 1
+        now = now_cn()
+        try:
+            manual = load_manual(MANUAL_PATH)
+            current = merge(data, {}, ManualOverride(), discover_adapters(), now)
+            current._published_at = data.generated_at
+            print(asyncio.run(audit_genshin(current, manual, now)))
+        except Exception as exc:
+            logger.warning("独立核对暂不可用，未修改快照或推送（%s）", type(exc).__name__)
+            return 1
+        return 0
     if len(exports) > 1 or (not exports and args.snapshot):
         logger.error("请指定一项卡片导出指令")
         return 2
@@ -303,8 +326,15 @@ def main(argv: list[str] | None = None) -> int:
         if Path(exports[0]).resolve() in {path.resolve() for path in protected}:
             logger.error("卡片输出路径不能覆盖输入快照、人工规则或项目说明")
             return 2
-        history = load_history(snapshot) if snapshot else _load_best_history(LATEST_PATH)
-        if not history and (snapshot or args.export_today_html):
+        if snapshot:
+            history = load_history(snapshot)
+        else:
+            snapshot = _resolve_full_snapshot_path(LATEST_PATH)
+            history = load_history(snapshot)
+            if not history:
+                snapshot = LATEST_PATH
+                history = load_history(snapshot)
+        if not history and (args.snapshot or args.export_today_html):
             logger.error("未找到可读的本地快照")
             return 1
         ref = now_cn()
@@ -320,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
                 history = merge(history, {}, ManualOverride(), installed, ref)
                 history._published_at = published
                 src = f"按 {ref:%m-%d %H:%M} 重算"
-            if snapshot and snapshot.name == "latest.json":
+            if snapshot.name == "latest.json":
                 history._snapshot_notice = "兼容数据，中文码暂无法确认"
         card_options = dict(
             radar_data=history, data_source=src, theme=args.card_theme, now=ref,

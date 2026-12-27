@@ -1803,6 +1803,7 @@ def build_subs_card_html(
         else f"已订阅 {sub_count} 款游戏 · 请在 AstrBot 插件设置中开启 enable_push 以启用定时推送"
     )
 
+    empty_codes = "中文码待核实" if _get_field(radar_data, "_snapshot_notice", "") else "暂无有效码"
     if ordered_gids:
         cards_html: list[str] = []
         for gid in ordered_gids:
@@ -1829,7 +1830,7 @@ def build_subs_card_html(
                 if snapshot.total_active_codes > 0
                 else (
                     '<span class="code-badge none">'
-                    '<span class="badge-label">暂无有效码</span>'
+                    f'<span class="badge-label">{empty_codes}</span>'
                     "</span>"
                 )
             )
@@ -1848,7 +1849,7 @@ def build_subs_card_html(
                 codes_text = (
                     f"{srv_info.active_codes} 个有效码"
                     if srv_info.active_codes > 0
-                    else "暂无有效码"
+                    else empty_codes
                 )
                 srv_rows.append(
                     '<div class="sub-srv-row">'
@@ -2180,9 +2181,14 @@ def build_codes_card_html(
             )
         body_html = f'<div class="codes-feed">{"".join(game_blocks)}</div>'
     else:
+        empty_text = "当前暂无有效兑换码"
+        if server in SUBREGIONS:
+            empty_text = f"暂未收录可确认适用于{REGION_NAMES[server]}的兑换码"
+        elif _get_field(radar_data, "_snapshot_notice", ""):
+            empty_text = "当前仅有兼容数据，中文码暂无法确认"
         body_html = (
             '<div class="empty-state">'
-            '<div class="empty-state-title">当前暂无有效兑换码</div>'
+            f'<div class="empty-state-title">{empty_text}</div>'
             '<div class="empty-state-desc">已自动过滤过期及往期历史兑换码</div>'
             "</div>"
         )
