@@ -164,9 +164,11 @@ async def test_nikke_reissue_needs_a_new_dated_source_and_expiry_is_per_server()
             assert instance.expired_code_keys == {("ARCHIVE123", "cn"), ("EXPIRED1", "global")}
 
 
-async def _dual_listing(gamekee, prydwen, *, code="TIMEDGIFT"):
+async def _dual_listing(
+    gamekee, prydwen, *, code="TIMEDGIFT", benefit_day="", card_day="", metadata_end="",
+):
     benefits = [
-        {"serverName": "国际服", "code": code, "expiresAt": gamekee},
+        {"serverName": "国际服", "code": code, "expiresAt": gamekee, "date": benefit_day},
         {"serverName": "国服", "code": code, "expiresAt": "2026-12-31T16:00:00Z"},
     ]
     with respx.mock() as mock:
@@ -174,6 +176,13 @@ async def _dual_listing(gamekee, prydwen, *, code="TIMEDGIFT"):
             mock.get(nikke.GAMEKEE_URL).respond(json={"config": {"benefits": benefits}})
         if prydwen:
             card = _card(code, f'data-expires-at="{prydwen}"')
+            if card_day:
+                meta = (
+                    f'"code":"{code}","addedAt":"{card_day}",'
+                    f'"validUntil":"{metadata_end or prydwen}",'
+                    '"expiryTimezone":"Asia/Tokyo","isManuallyExpired":false,"isHidden":false'
+                )
+                card += "<script>" + meta.replace('"', r'\"') + "</script>"
             mock.get(nikke.NIKKE_PRYDWEN).respond(text=_page(card))
         mock.route().respond(403)
         async with httpx.AsyncClient() as client:
@@ -186,6 +195,61 @@ async def _dual_listing(gamekee, prydwen, *, code="TIMEDGIFT"):
 
 def _merge_nikke(history, batch, *, now=NOW, manual=None):
     return merge(history, batch, manual or ManualOverride(), [nikke.NikkeAdapter], now)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_same_release_after_earliest_deadline_has_no_countdown_or_alert(tmp_path, reverse):
+    early, late = "2026-12-19T15:59:00Z", "2026-12-20T15:59:00Z"
+    active_only = await _dual_listing(late, None) if reverse else await _dual_listing(None, late)
+    dated = _merge_nikke(None, active_only)
+    batch = await _dual_listing(
+        late if reverse else early, early if reverse else late,
+        benefit_day="2026-12-19", card_day="2026-12-19",
+    )
+    assert ("TIMEDGIFT", "global") in batch["nikke"].hold_undated_keys
+    earlier = dated.model_copy(deep=True)
+    prior = next(c for c in earlier.games["nikke"].codes if c.server == "global")
+    prior.expire_at = NOW - timedelta(minutes=5)
+    prior.first_seen_at = NOW - timedelta(hours=1)
+    for history in (None, dated, earlier):
+        held = _merge_nikke(history, batch)
+        row = next(c for c in held.games["nikke"].codes if c.server == "global")
+        assert row.status == "expired" and row.expire_at is None
+        assert EXPIRY_CONFLICT in row.tags and "来源冲突暂缓" in row.tags
+        assert not expiring(held, NOW, 1)
+        assert _merge_nikke(held, {}, now=NOW + timedelta(minutes=2)) == held
+        assert _merge_nikke(held, batch, now=NOW + timedelta(minutes=2)) == held
+        partial = _merge_nikke(held, active_only, now=NOW + timedelta(minutes=2))
+        assert not expiring(partial, NOW, 1)
+        saved = next(c for c in partial.games["nikke"].codes if c.server == "global")
+        assert saved.status == "expired" and saved.expire_at is None
+        assert "截止时间待核实" in lookup(partial, saved.code, NOW)
+        confirmed = _merge_nikke(held, await _dual_listing(late, late))
+        assert len(expiring(confirmed, NOW, 1)) == 1
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("user", {"nikke": ["global"]})
+    store.configure("user", "临期 1天", NOW)
+    assert not plan(store, dated, NOW)
+    assert not plan(store, held, NOW + timedelta(minutes=1))
+
+
+@pytest.mark.parametrize("benefit_day,card_day,metadata_end", [
+    ("2026-12-19", "2026-12-20", ""),
+    ("2026-12-19", "2026-12-19", "2026-12-31T15:59:00Z"),
+    ("2026-12-19", "", ""),
+    ("2026-12-00", "2026-12-00", ""),
+])
+async def test_old_issue_without_matching_card_evidence_does_not_block_new_deadline(
+    benefit_day, card_day, metadata_end,
+):
+    batch = await _dual_listing(
+        "2026-12-19T15:59:00Z", "2026-12-20T15:59:00Z",
+        benefit_day=benefit_day, card_day=card_day, metadata_end=metadata_end,
+    )
+    data = _merge_nikke(None, batch)
+    (row,) = expiring(data, NOW, 1)
+    assert row.server == "global" and row.expire_at == NOW.replace(hour=23, minute=59)
+    assert EXPIRY_CONFLICT not in row.tags
 
 
 @pytest.mark.parametrize("later", ["2026-12-20T16:59:00Z", "2027-01-20T14:59:00Z"])

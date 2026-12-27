@@ -58,6 +58,14 @@ _HAYASA_ACTIVE_STATUSES = frozenset({"可用", "有效", "正常", "active", "av
 
 _UTC9 = timezone(timedelta(hours=9))
 
+_PRYDWEN_ISSUE = re.compile(
+    r'"code"\s*:\s*"([A-Z0-9]{4,32})"\s*,\s*"addedAt"\s*:\s*"(\d{4}-\d\d-\d\d)"'
+    r'\s*,\s*"validUntil"\s*:\s*"([^"]{10,40})"'
+    r'(?:\s*,\s*"expiryTimezone"\s*:\s*"[^"]{1,48}")?'
+    r'\s*,\s*"isManuallyExpired"\s*:\s*false\s*,\s*"isHidden"\s*:\s*false'
+)
+_IssueDates = dict[str, set[tuple[datetime, datetime]]]
+
 _TABLE_RE = re.compile(r"<table[^>]*>(.*?)</table>", re.IGNORECASE | re.DOTALL)
 _ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.IGNORECASE | re.DOTALL)
 _CELL_RE = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>", re.IGNORECASE | re.DOTALL)
@@ -305,6 +313,33 @@ def _merge_codes(existing: list[RedeemCode], incoming: list[RedeemCode]) -> list
     return list(by_key.values())
 
 
+def _prydwen_issue_dates(page: str, now: datetime) -> _IssueDates:
+    """Only corroborate a visible card. Never import codes from page metadata."""
+    result: _IssueDates = {}
+    for code, date_str, expiry in _PRYDWEN_ISSUE.findall(page.replace(r'\"', '"')):
+        day = parse_iso_to_cn(date_str)
+        end = parse_iso_to_cn(expiry)
+        if day and end and day <= now and day < end:
+            result.setdefault(code, set()).add((day, end))
+    return result
+
+
+def _same_issue_disagrees(
+    row: RedeemCode, benefits: _IssueDates, cards: _IssueDates, now: datetime,
+) -> bool:
+    """An earlier deadline for the same release is not evidence of a new issue."""
+    if row.server != "global" or not row.expire_at or row.expire_at <= now:
+        return False
+    if row.source_url == GAMEKEE_WEB:
+        benefits, cards = cards, benefits
+    elif row.source_url != NIKKE_PRYDWEN:
+        return False
+    days = {day for day, end in cards.get(row.code, ()) if end == row.expire_at}
+    return len(days) == 1 and any(
+        day in days and end <= now for day, end in benefits.get(row.code, ())
+    )
+
+
 class NikkeAdapter(BaseGameAdapter):
     """Adapter for GODDESS OF VICTORY: NIKKE (Global / CN)."""
 
@@ -473,7 +508,7 @@ class NikkeAdapter(BaseGameAdapter):
 
     async def _fetch_gamekee_codes(
         self,
-    ) -> tuple[list[RedeemCode], set[tuple[str, ServerRegion]]]:
+    ) -> tuple[list[RedeemCode], set[tuple[str, ServerRegion]], _IssueDates]:
         """Use exact server names and dated records only. Never infer a server from script."""
         payload = await request_json(self.client, "GET", GAMEKEE_URL)
         rows = payload["config"]["benefits"]
@@ -482,6 +517,7 @@ class NikkeAdapter(BaseGameAdapter):
         mapping: dict[str, ServerRegion] = {"国服": "cn", "国际服": "global"}
         expired: set[tuple[str, ServerRegion]] = set()
         active: dict[tuple[str, ServerRegion], RedeemCode] = {}
+        issue_dates: _IssueDates = {}
         for row in rows:
             if not isinstance(row, dict):
                 continue
@@ -490,11 +526,16 @@ class NikkeAdapter(BaseGameAdapter):
             end = parse_iso_to_cn(str(row.get("expiresAt") or ""))
             if not server or not _is_valid_hayasa_code(code) or not end:
                 continue
+            if is_single_use_code_line(str(row.get("label") or "")):
+                continue
             key = (code, server)
+            date_str = str(row.get("date") or "")
+            if server == "global" and re.fullmatch(r"\d{4}-\d\d-\d\d", date_str):
+                day = parse_iso_to_cn(date_str)
+                if day and day <= self.now and day < end:
+                    issue_dates.setdefault(code, set()).add((day, end))
             if end <= self.now:
                 expired.add(key)
-                continue
-            if is_single_use_code_line(str(row.get("label") or "")):
                 continue
             active[key] = RedeemCode(
                 game_id=self.game_id, server=server, code=code, expire_at=end,
@@ -503,9 +544,9 @@ class NikkeAdapter(BaseGameAdapter):
             )
         if rows and not (active or expired):
             raise ValueError("GameKee 未返回可验证的分服期限")
-        return list(active.values()), expired.difference(active)
+        return list(active.values()), expired.difference(active), issue_dates
 
-    async def _fetch_prydwen_codes(self) -> tuple[list[RedeemCode], set[str]]:
+    async def _fetch_prydwen_codes(self) -> tuple[list[RedeemCode], set[str], _IssueDates]:
         page = await request_text(self.client, "GET", NIKKE_PRYDWEN)
         updated = re.search(
             r'<p class="codes-edited">\s*Updated\s*<time\s+datetime="(\d{4}-\d\d-\d\d)"',
@@ -529,7 +570,7 @@ class NikkeAdapter(BaseGameAdapter):
                 rewards=rewards, channel=channel, tags=tags, source_url=NIKKE_PRYDWEN,
                 source_title="Prydwen NIKKE Codes", first_seen_at=self.now, updated_at=self.now,
             ))
-        return codes, expired
+        return codes, expired, _prydwen_issue_dates(page, self.now)
 
     async def _fetch_nikke_gg_codes(self) -> tuple[list[RedeemCode], set[str]]:
         page_html = await request_text(self.client, "GET", NIKKE_GG_CODES_URL)
@@ -658,8 +699,10 @@ class NikkeAdapter(BaseGameAdapter):
         expired_by_server: set[tuple[str, ServerRegion]] = set()
         gamekee_blocked = False
         disputed: set[tuple[str, ServerRegion]] = set()
+        suspended: set[tuple[str, ServerRegion]] = set()
+        benefit_dates: _IssueDates = {}
         try:
-            dated, expired_by_server = await self._fetch_gamekee_codes()
+            dated, expired_by_server, benefit_dates = await self._fetch_gamekee_codes()
             all_codes.extend(dated)
             expired_global.update(code for code, srv in expired_by_server if srv == "global")
             succeeded += 1
@@ -688,8 +731,15 @@ class NikkeAdapter(BaseGameAdapter):
                 logger.info("NIKKE GameKee 汇总帖跳过：%s", format_http_error(exc))
 
         try:
-            listed, archived = await self._fetch_prydwen_codes()
+            listed, archived, card_dates = await self._fetch_prydwen_codes()
             expired_global.update(archived)
+            # v0.3.5 and fresh installs may have missed the earlier conflict.
+            # Require two matching issue days and the active card's exact end.
+            suspended = {
+                (row.code, row.server) for row in (*listed, *all_codes)
+                if row.code in expired_global
+                and _same_issue_disagrees(row, benefit_dates, card_dates, self.now)
+            }
             # GameKee's two formats are a single publisher. Compare its exact
             # regional time with an independent dated listing before deduplication.
             gamekee = {(c.code, c.server): c.expire_at for c in all_codes}
@@ -803,12 +853,13 @@ class NikkeAdapter(BaseGameAdapter):
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(f"All NIKKE code sources failed: {last_exc}") from last_exc
-        if disputed:
+        if disputed or suspended:
             self.note_issue("global/期限待核实")
             for row in all_codes:
-                if (row.code, row.server) in disputed:
-                    # Both sources list this code. Retain the verified active
-                    # listing, but neither date can drive a countdown or alert.
+                key = (row.code, row.server)
+                if key in disputed or key in suspended:
+                    # Neither date can drive a countdown or alert. Once one
+                    # matching release expires, keep evidence but pause display.
                     self.listed_codes.add((row.code, row.server, row.source_url))
                     row.expire_at = None
                     row.source_url = NIKKE_PRYDWEN
@@ -825,8 +876,8 @@ class NikkeAdapter(BaseGameAdapter):
         }
         # If history has an unresolved conflict, a source later reporting
         # expiry must suspend that undated entry. Fresh dated issues still win.
-        self.hold_undated_keys.update(expired_by_server & dated)
-        self.expired_code_keys.update(expired_by_server - dated)
+        self.hold_undated_keys.update((expired_by_server & dated) | suspended)
+        self.expired_code_keys.update(expired_by_server - dated - suspended)
         return [c for c in all_codes if (c.code, c.server) not in self.expired_code_keys]
 
     async def _fetch_cn_maintenance(self) -> list[MaintenanceInfo]:

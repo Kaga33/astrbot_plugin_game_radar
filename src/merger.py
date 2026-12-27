@@ -358,12 +358,15 @@ def merge(
                     if (
                         EXPIRY_CONFLICT in item.tags and prev and prev.expire_at
                         and (
-                            prev.status == "expired" or prev.expire_at <= now
-                            or prev.reissue_published_at
+                            prev.reissue_published_at or (
+                                (prev.status == "expired" or prev.expire_at <= now)
+                                and code_key not in scrape_res.hold_undated_keys
+                            )
                         )
                     ):
                         # Disagreeing communities cannot start a new issue or
-                        # replace an already confirmed official reissue.
+                        # replace a confirmed reissue. A verified hold can
+                        # record the disagreement without reactivating it.
                         continue
                     listed_urls.setdefault(code_key, set()).add(item.source_url)
                     if EXPIRY_CONFLICT in item.tags:
@@ -504,12 +507,14 @@ def merge(
                 code_str in suppress_set
                 or f"{server_val.upper()}:{code_str}" in suppress_set
                 or scoped_key in suppress_set
-                or (pause and prev_hist is None)
+                or (pause and prev_hist is None and EXPIRY_CONFLICT not in item.tags)
             ):
                 continue
-            if pause:
+            if pause and EXPIRY_CONFLICT not in item.tags:
                 # Keep the prior source and first-seen date through a conflict. Otherwise
                 # the next backup listing could present the same code as newly issued.
+                # A verified same-issue disagreement must keep its new warning instead
+                # of restoring a previously published but now disputed deadline.
                 item = prev_hist
 
             # Declaring a source is not evidence that this run actually parsed it.
