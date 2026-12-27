@@ -7,14 +7,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .briefing import active, code_page, expiring, scoped_data, today
-from .delivery import DeliveryState, Topic, event_key, next_daily
+from .delivery import DeliveryReceipt, DeliveryState, Topic, event_key, next_daily
 from .models import MaintenanceInfo, RadarData, RedeemCode
 from .regions import Scope
 from .service import PushPayload, SubscriptionStore, _build_push_payload
 
 
-@dataclass(frozen=True)
+@dataclass
 class Job:
+    """keys, compact and intro_sent track the unsent portion across host awaits."""
+
     umo: str
     topic: Topic
     keys: tuple[str, ...]
@@ -22,6 +24,7 @@ class Job:
     compact: bool = False
     payload: PushPayload | None = None
     text: str = ""
+    intro_sent: bool = False
 
 
 def payload_keys(payload: PushPayload, topic: Topic) -> tuple[str, ...]:
@@ -65,15 +68,18 @@ def _retry_jobs(
             continue
         if not state.prefs.wants(pending.topic):
             continue
-        group = (pending.topic, pending.attempt, pending.compact)
+        group = (pending.topic, pending.attempt, pending.compact, pending.intro_sent)
         grouped.setdefault(group, {}).setdefault(row.game_id, []).append(row)
     result = []
-    for (topic, attempt, compact), rows in grouped.items():
+    for (topic, attempt, compact, intro_sent), rows in grouped.items():
         payload = _build_push_payload(
             view, targets, rows if topic == "codes" else {}, rows if topic == "maintenance" else {},
         )
         if payload:
-            result.append(Job(umo, topic, payload_keys(payload, topic), attempt, compact, payload))
+            result.append(Job(
+                umo, topic, payload_keys(payload, topic), attempt, compact, payload,
+                intro_sent=intro_sent,
+            ))
     return result
 
 
@@ -145,27 +151,42 @@ def _scheduled_jobs(
 def plan(store: SubscriptionStore, data: RadarData, now: datetime) -> list[Job]:
     """Reserve work before sending. Only explicit refusals will be rescheduled."""
     initialized = store.initialized
-    discovered = store.compute_push_payloads(data)
-    if not initialized:
-        return []
+    with store.reserve_pushes(data) as (discovered, updates):
+        if not initialized:
+            return []
+        return _plan_sessions(store, data, now, discovered, updates)
+
+
+def _plan_sessions(
+    store: SubscriptionStore, data: RadarData, now: datetime, discovered: dict[str, PushPayload],
+    updates: dict[str, DeliveryState],
+) -> list[Job]:
     jobs = []
-    changed = False
     for umo, targets in store.targets.items():
-        state = store.delivery.get(umo)
-        if state is None and umo not in discovered:
+        original = store.delivery.get(umo)
+        if not original and umo not in discovered:
             continue
         prefs = store.preferences(umo)
         quiet = prefs.is_quiet(now)
         payload = discovered.get(umo)
-        if state and not quiet and prefs.mode != "off":
-            before = state.model_dump()
+        # Skip expensive snapshots until the digest, retry or reminder can actually be due.
+        scheduled = original and not quiet and prefs.mode != "off" and (
+            any(p.due <= now for p in original.pending.values())
+            or prefs.wants("expiry")
+            or (prefs.wants("daily") and (not original.next_digest or original.next_digest <= now))
+        )
+        if not scheduled and not payload:
+            continue
+        state = original.model_copy(deep=True) if scheduled or quiet else None
+        if scheduled:
             view = scoped_data(data, targets=targets)
             announcing = {k for k, v in state.pending.items() if v.topic == "codes"}
             if payload and prefs.wants("codes"):
                 announcing.update(payload_keys(payload, "codes"))
             jobs.extend(_retry_jobs(umo, state, view, targets, now))
             jobs.extend(_scheduled_jobs(umo, state, view, now, announcing))
-            changed |= state.model_dump() != before
+            if state != original:
+                updates[umo] = state
         if not payload:
             continue
         for topic in ("maintenance", "codes"):
@@ -176,7 +197,7 @@ def plan(store: SubscriptionStore, data: RadarData, now: datetime) -> list[Job]:
                 continue
             if quiet and state:
                 state.defer(list(keys), topic, now, attempt=0)
-                changed = True
+                updates[umo] = state
                 continue
             # Keep topics independent during a render-time subscription change.
             groups = payload.codes_by_game if topic == "codes" else payload.maintenance_by_game
@@ -187,8 +208,6 @@ def plan(store: SubscriptionStore, data: RadarData, now: datetime) -> list[Job]:
             )
             if piece:
                 jobs.append(Job(umo, topic, keys, payload=piece))
-    if changed:
-        store.save_delivery()
     return jobs
 
 
@@ -208,13 +227,33 @@ def current_text(job: Job, store: SubscriptionStore, data: RadarData, now: datet
     return code_page(view, rows, f"临期提醒 · 未来 {prefs.expiry_days} 天内到期")[0] if rows else ""
 
 
+def hold_if_quiet(store: SubscriptionStore, job: Job, now: datetime) -> bool:
+    """A render or earlier delivery may have crossed into the quiet period."""
+    state = store.delivery.get(job.umo)
+    if not state or not state.prefs.is_quiet(now):
+        return False
+    if job.umo in store.targets and state.prefs.wants(job.topic) and job.keys:
+        state.defer(
+            list(job.keys), job.topic, now, attempt=job.attempt, paused=True,
+            compact=job.compact, intro_sent=job.intro_sent,
+        )
+        state.narrow(store.targets[job.umo])
+        store.save_receipts()
+    return True
+
+
 def finish(
     store: SubscriptionStore, job: Job, now: datetime, *, refused: bool = False,
     uncertain: bool = False, remaining: PushPayload | None = None, compact: bool = False,
+    batch_success: bool = False,
 ) -> None:
-    if not (job.attempt or refused or uncertain) or job.umo not in store.targets:
+    if job.umo not in store.targets:
         return
     state = store.delivery.setdefault(job.umo, DeliveryState())
+    state.receipts[job.topic] = DeliveryReceipt(
+        at=now, attempt=job.attempt,
+        result="refused" if refused else ("unknown" if uncertain else "accepted"),
+    )
     if refused:
         keys = payload_keys(remaining, job.topic) if remaining is not None else job.keys
         state.defer(
@@ -225,6 +264,7 @@ def finish(
             state.narrow(store.targets[job.umo])
     elif uncertain:
         state.uncertain += 1
-    else:
+    elif job.attempt:
         state.recovered += 1
-    store.save_delivery()
+    if not batch_success or refused or uncertain:
+        store.save_receipts()

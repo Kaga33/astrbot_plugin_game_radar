@@ -143,6 +143,17 @@ def runner(tmp_path, monkeypatch):
     return plugin, ev, command
 
 
+async def test_v3_same_platform_name_keeps_bot_instances_separate(runner):
+    _, ev, run = runner
+    ev.unified_msg_origin = "aiocqhttp:GroupMessage:1"
+    ev.get_platform_id = lambda: "qa-one"
+    assert "已标记" in (await run("已领 FRESH"))[0]
+    ev.unified_msg_origin = "aiocqhttp:FriendMessage:2"
+    assert "FRESH" not in (await run("未领 绝区零 text"))[0]
+    ev.get_platform_id = lambda: "qa-two"
+    assert "FRESH" in (await run("未领 绝区零 text"))[0]
+
+
 async def test_briefing_commands_subscriptions_and_fallback(runner):
     plugin, ev, run = runner
     await run("sub 星铁国服")

@@ -46,7 +46,12 @@ async def test_two_flash_notices_before_during_and_after_no_repeat(tmp_path, sta
         assert feed.call_count == article.call_count == 1
         await watch.check(now + timedelta(minutes=15))
         assert feed.call_count == 2 and article.call_count == 1
+        assert watch.state.issue == "部分详情不可用"
     watch = FlashWatch(watch.path)
+    timing = watch.timing(now + timedelta(minutes=15))
+    assert "提前 110 分钟识别" in timing and "本机首见" in timing
+    assert not watch.timing(now - timedelta(minutes=1))
+    assert not watch.timing(now + timedelta(days=3))
     baseline = snapshot()
     store = SubscriptionStore(tmp_path)
     store.subscribe_targets("cn", {"arknights": ["cn"]})
@@ -71,6 +76,23 @@ async def test_two_flash_notices_before_during_and_after_no_repeat(tmp_path, sta
     assert not store.compute_push_notifications(baseline)
 
 
+async def test_detection_is_stable_across_end_time_edits_and_optional_on_upgrade(tmp_path):
+    watch = FlashWatch(tmp_path / "flash.json")
+    now = START + timedelta(seconds=12)
+    with respx.mock() as mock:
+        feed = mock.get(LIST).respond(json={"data": {"list": [headline()]}})
+        mock.get(AK_CN_DETAIL_URL.format(cid="6237")).respond(503)
+        await watch.check(now)
+        assert "开始后 不足 1 分钟识别" in watch.timing(now)
+        feed.respond(json={"data": {"list": [headline(minutes=30)]}})
+        await watch.check(now + timedelta(minutes=15))
+    stored = FlashWatch(watch.path)
+    row = stored.state.entries["6237"]
+    assert row.detected_at == now and row.window.end_time == START + timedelta(minutes=30)
+    row.detected_at = None  # older local cache
+    assert not stored.timing(now + timedelta(minutes=16))
+
+
 async def test_old_non_outage_missing_end_and_future_are_not_previews(tmp_path):
     watch = FlashWatch(tmp_path / "flash.json")
     rows = [
@@ -86,6 +108,21 @@ async def test_old_non_outage_missing_end_and_future_are_not_previews(tmp_path):
         await watch.check(NOW)
         assert len(mock.calls) == 2
     assert watch.overlay(snapshot(), NOW) == snapshot()
+
+
+@pytest.mark.parametrize("bad", [[], [None, {}], [{**headline(), "title": ""}]])
+async def test_empty_or_malformed_feed_cannot_clear_a_valid_notice(tmp_path, bad):
+    watch = FlashWatch(tmp_path / "flash.json")
+    with respx.mock() as mock:
+        feed = mock.get(LIST).respond(json={"data": {"list": [headline()]}})
+        mock.get(AK_CN_DETAIL_URL.format(cid="6237")).respond(200, text=headline()["brief"])
+        await watch.check(NOW)
+        feed.respond(json={"data": {"list": bad}})
+        await watch.check(NOW + timedelta(minutes=15))
+    restored = FlashWatch(watch.path)
+    assert restored.state.checked_at == NOW and restored.state.issue == "列表不可用"
+    assert restored.state.next_at == NOW + timedelta(minutes=45)
+    assert len(restored.overlay(snapshot(), NOW).games["arknights"].maintenance) == 1
 
 
 async def test_edited_and_withdrawn_announcement_and_backoff(tmp_path):

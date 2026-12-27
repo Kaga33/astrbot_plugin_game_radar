@@ -37,8 +37,10 @@ _TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 class FlashEntry(BaseModel):
     signature: str
     published: CNDateTime
+    detected_at: OptionalCNDateTime = None
     window: MaintenanceInfo | None = None
     withdrawn: bool = False
+    missing_detail: bool = False
 
 
 class WatchState(BaseModel):
@@ -128,6 +130,7 @@ class FlashWatch:
                 if raw.get("code", 0) != 0 or not isinstance(items, list):
                     raise ValueError("国服公告清单结构缺失")
                 adapter = ArknightsAdapter(client, None, now)
+                parsed = 0
                 partial = False
                 changes = 0
                 for item in items[:20]:
@@ -136,15 +139,16 @@ class FlashWatch:
                     cid = str(item.get("cid") or "").strip()
                     title = str(item.get("title") or "").strip()
                     posted = _published_at(item)
-                    if (
-                        not re.fullmatch(r"[0-9]{1,14}", cid) or not posted
-                        or not now - timedelta(days=2) <= posted <= now
-                    ):
+                    if not re.fullmatch(r"[0-9]{1,14}", cid) or not title or not posted:
+                        continue
+                    parsed += 1
+                    if not now - timedelta(days=2) <= posted <= now:
                         continue
                     brief = str(item.get("brief") or "")
                     signature = hashlib.sha256(f"{title}\n{brief}".encode()).hexdigest()
                     previous = state.entries.get(cid)
                     if previous and signature == previous.signature:
+                        partial |= previous.missing_detail
                         continue
                     if "闪断" not in title or not _is_ak_cn_maint_title(title) or "取消" in title:
                         if previous:
@@ -159,17 +163,22 @@ class FlashWatch:
                     partial |= missing
                     if window is None and missing and previous:
                         continue
-                    if (
+                    same_start = bool(
                         previous and previous.window and window
                         and previous.window.start_time == window.start_time
-                        and previous.window.end_time != window.end_time
-                    ):
+                    )
+                    detected = previous.detected_at if same_start else (now if window else None)
+                    if same_start and previous.window.end_time != window.end_time:
                         window = window.model_copy(update={
                             "title": f"[开服时间更新] {window.title}",
                         })
                     state.entries[cid] = FlashEntry(
                         signature=signature, published=posted, window=window,
+                        detected_at=detected, missing_detail=missing,
+                        withdrawn=bool(previous and previous.window and not window and not missing),
                     )
+                if not parsed:
+                    raise ValueError("国服公告清单没有可核验的条目")
                 state.checked_at = now
                 state.failures = 0
                 state.issue = "部分详情不可用" if partial else ""
@@ -183,6 +192,26 @@ class FlashWatch:
             atomic_write_text(self.path, state.model_dump_json(indent=2) + "\n")
         except OSError as exc:
             logger.warning("方舟闪断缓存未写入：%s", type(exc).__name__)
+
+    def timing(self, now: datetime) -> str:
+        """Keep publication, observation and the event distinct. Never guess an old timestamp."""
+        latest = max((
+            entry for entry in self.state.entries.values()
+            if entry.window and not entry.withdrawn and entry.detected_at
+            and now - timedelta(days=2) <= entry.published <= entry.detected_at <= now
+        ), key=lambda entry: entry.detected_at, default=None)
+        if not latest:
+            return ""
+        start = latest.window.start_time
+        seconds = (start - latest.detected_at).total_seconds()
+        minutes = int(abs(seconds) // 60)
+        duration = f"{minutes} 分钟" if minutes else "不足 1 分钟"
+        lead = "开始时" if not seconds else ("提前 " if seconds > 0 else "开始后 ") + duration
+        return (
+            f"最近闪断 · 公告标注 {latest.published:%m-%d %H:%M}"
+            f" · 本机首见 {latest.detected_at:%m-%d %H:%M}"
+            f" · 开始 {start:%m-%d %H:%M}（{lead}识别）"
+        )
 
     def overlay(self, data: RadarData, now: datetime) -> RadarData:
         """Local previews never modify the shared feed. Prefer published corrections."""

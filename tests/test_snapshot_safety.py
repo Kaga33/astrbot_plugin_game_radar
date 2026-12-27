@@ -5,8 +5,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.adapters import discover_adapters
 from src.briefing import lookup, scoped_data
 from src.config import CN_TZ
+from src.merger import ScrapeResult
 from src.models import GameData, RadarData, RedeemCode
 from src.render_card import _derive_game_status, build_codes_card_html, build_subs_card_html
 from src.service import (
@@ -42,13 +44,21 @@ def service(path, url=DEFAULT_DATA_URL):
     return RadarService(path, fetch_mode="remote", data_url=url)
 
 
-@pytest.mark.parametrize("damage", ["empty", "wrong_game", "future", "partial", "old", "schema"])
+@pytest.mark.parametrize("damage", [
+    "empty", "only_placeholders", "wrong_game", "future", "partial", "old", "schema",
+])
 async def test_bad_200_does_not_replace_good_cache(tmp_path, monkeypatch, damage):
     good = snapshot(second_game=True)
     bad = snapshot("NOPE", minutes=10, second_game=True)
     match damage:
         case "empty":
             bad["games"] = {}
+        case "only_placeholders":
+            bad = snapshot("", minutes=10, second_game=True)
+            bad["games"] = {
+                cls.game_id: GameData(name=cls.game_id).model_dump(mode="json")
+                for cls in discover_adapters()
+            }
         case "wrong_game":
             bad["games"]["nikke"]["codes"][0]["game_id"] = "zzz"
         case "future":
@@ -146,6 +156,41 @@ async def test_source_isolation_and_unchanged_content_sync_time(tmp_path, monkey
     assert not restarted._use_shipped_rules
     assert restarted.get_last_checked_at() == NOW + timedelta(minutes=2)
     assert restarted.snapshot.published_at == NOW - timedelta(minutes=120)
+
+
+async def test_partial_custom_feed_can_clear_all_its_own_games(tmp_path, monkeypatch):
+    url = "https://example.invalid/latest.json"
+    request = AsyncMock(side_effect=[
+        snapshot(second_game=True), snapshot("", minutes=10, second_game=True),
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path, url)
+    await svc.get_data()
+    result, source = await svc.get_data(force_refresh=True)
+    assert source == "remote" and set(result.games) == {"nikke", "hsr"}
+    assert all(not game.codes and not game.maintenance for game in result.games.values())
+
+
+async def test_direct_fallback_cannot_follow_a_custom_feed_change(tmp_path, monkeypatch):
+    url = "https://example.invalid/private/latest.json?key=private-value"
+    monkeypatch.setattr("src.service.request_json", AsyncMock(return_value=snapshot("FORK")))
+    svc = RadarService(tmp_path, data_url=url)
+    assert (await svc.get_data())[1] == "remote"
+
+    async def partial(adapter):
+        # A successful unrelated source leaves the old publisher's codes in history.
+        result = ScrapeResult(maintenance=[] if adapter.game_id == "zzz" else None)
+        return adapter.game_id, result
+
+    monkeypatch.setattr("src.service.request_json", AsyncMock(side_effect=TimeoutError()))
+    monkeypatch.setattr("src.service.run_adapter", partial)
+    data, source = await svc.get_data(force_refresh=True)
+    assert source == "direct" and "FORK" in format_codes_message(data)
+    assert "private-value" not in svc.meta_path.read_text(encoding="utf-8")
+    same = RadarService(tmp_path, data_url=url)
+    assert "FORK" in format_codes_message((await same.local_data())[0])
+    assert await RadarService(tmp_path).local_data() is None
+    assert await RadarService(tmp_path, data_url=url, fetch_mode="remote").local_data() is None
 
 
 async def test_mismatched_cache_and_metadata_block_reuse(tmp_path, monkeypatch):

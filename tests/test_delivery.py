@@ -1,5 +1,7 @@
+import sys
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock
+from types import ModuleType
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from test_astrbot_plugin import (
@@ -61,6 +63,92 @@ def setup(tmp_path, monkeypatch):
     return module, build, clock
 
 
+@pytest.fixture
+def onebot(monkeypatch):
+    """Match aiocqhttp 1.4's public error contract without a runtime dependency."""
+    host = ModuleType("aiocqhttp")
+    errors = ModuleType("aiocqhttp.exceptions")
+
+    class ActionFailed(RuntimeError):
+        def __init__(self, result):
+            self.result = result
+
+    errors.ActionFailed = ActionFailed
+    errors.NetworkError = type("NetworkError", (OSError,), {})
+    errors.HttpFailed = type("HttpFailed", (RuntimeError,), {})
+    errors.ApiNotAvailable = type("ApiNotAvailable", (Exception,), {})
+    host.exceptions = errors
+    monkeypatch.setitem(sys.modules, "aiocqhttp", host)
+    monkeypatch.setitem(sys.modules, "aiocqhttp.exceptions", errors)
+    return errors
+
+
+async def test_onebot_explicit_refusal_retries_only_the_rejected_group(setup, onebot):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data)
+
+    async def send(umo, chain):
+        if umo == "bad":
+            raise onebot.ActionFailed({"status": "failed", "retcode": 100, "msg": "sensitive"})
+        return True
+
+    plugin.context.send_message = AsyncMock(side_effect=send)
+    assert await plugin._push_once() == 1
+    state = plugin.subscriptions.delivery["bad"]
+    assert not state.uncertain and len(state.pending) == 2
+    assert "sensitive" not in plugin.subscriptions.path.read_text(encoding="utf-8")
+    clock[0] += MIN
+    plugin = build(data)
+    plugin.context.send_message = AsyncMock(return_value=True)
+    assert await plugin._push_once() == 1
+    plugin.context.send_message.assert_awaited_once()
+    assert plugin.context.send_message.await_args.args[0] == "bad"
+    assert not plugin.subscriptions.delivery["bad"].pending
+
+
+@pytest.mark.parametrize("step", ["intro", "forward", "card", "pure", "fallback"])
+async def test_onebot_network_timeout_stops_at_that_step(setup, onebot, step):
+    _, build, clock = setup
+    plugin = build(snapshot())
+    plugin.subscriptions.unsubscribe("healthy")
+    replies = {
+        "intro": [], "forward": [True], "card": [True, False],
+        "pure": [True, False, True], "fallback": [True, False, True, False],
+    }[step]
+    replies.append(onebot.NetworkError("WebSocket API call timeout"))
+    plugin.context.send_message = AsyncMock(side_effect=replies)
+    assert await plugin._push_once() == 0
+    assert plugin.context.send_message.await_count == len(replies)
+    state = plugin.subscriptions.delivery["bad"]
+    assert state.uncertain == 1 and not state.pending
+    clock[0] += MIN * 10
+    assert await plugin._push_once() == 0
+    assert plugin.context.send_message.await_count == len(replies)
+
+
+@pytest.mark.parametrize("kind", ["HttpFailed", "ApiNotAvailable", "ActionFailed"])
+async def test_onebot_ambiguous_errors_in_private_chat_never_trigger_fallback(setup, onebot, kind):
+    _, build, _ = setup
+    plugin = build(snapshot(), group=False)
+    plugin.subscriptions.unsubscribe("healthy")
+    error = getattr(onebot, kind)({"status": "async"})
+    plugin.context.send_message = AsyncMock(side_effect=error)
+    assert await plugin._push_once() == 0
+    plugin.context.send_message.assert_awaited_once()
+    assert plugin.subscriptions.delivery["bad"].uncertain == 1
+
+
+async def test_unconfirmed_llm_forward_does_not_repeat_codes_in_the_reply(setup, onebot):
+    module, build, _ = setup
+    plugin = build(snapshot(59))
+    plugin.context.send_message = AsyncMock(side_effect=[True, onebot.NetworkError()])
+    event = module.AstrMessageEvent("bad")
+    note = await plugin.query_game_radar(event, topic="codes")
+    assert "未确认" in note and "CODE0" not in note
+    assert plugin.context.send_message.await_count == 2
+
+
 async def test_two_groups_refusal_is_retried_only_in_bad_group_after_restart(setup):
     module, build, clock = setup
     data = snapshot()
@@ -76,7 +164,10 @@ async def test_two_groups_refusal_is_retried_only_in_bad_group_after_restart(set
     assert attempts.count("healthy") == 2 and attempts.count("bad") >= 3
     assert plugin.html_render.await_count == 1  # one identical overview across both groups
     assert len(plugin.subscriptions.delivery["bad"].pending) == 2
-    assert "healthy" not in plugin.subscriptions.delivery
+    assert not plugin.subscriptions.delivery["healthy"].pending
+    assert "宿主返回成功" in plugin.subscriptions.delivery_summary("healthy")
+    assert "明确拒收" in plugin.subscriptions.delivery_summary("bad")
+    assert "下次补发最早 12-27 21:31:00" in plugin.subscriptions.delivery_summary("bad")
     plugin = build(data)
     plugin.context.send_message = AsyncMock(return_value=True)
     assert await plugin._push_once() == 0  # backoff, even after restart
@@ -92,6 +183,49 @@ async def test_two_groups_refusal_is_retried_only_in_bad_group_after_restart(set
     assert not build(data).subscriptions.delivery["bad"].pending
     report, = await _collect(plugin.cmd_radar(module.AstrMessageEvent("bad", "/radar doctor")))
     assert "待补发 0 项" in report and "healthy" not in report
+    assert "最近新码推送 12-27 21:31:00 · 第 1 次补发 · 宿主返回成功" in report
+    assert "CODE0000" not in report and "下次补发" not in report
+
+
+async def test_receipts_batch_all_successes_and_survive_reload(setup, monkeypatch):
+    _, build, _ = setup
+    data = snapshot(maint=True)
+    plugin = build(data)
+    plugin.context.send_message = AsyncMock(return_value=True)
+    writer = Mock(wraps=plugin.subscriptions.save_receipts)
+    monkeypatch.setattr(plugin.subscriptions, "save_receipts", writer)
+    assert await plugin._push_once() == 2
+    writer.assert_called_once_with()
+    restored = build(data)
+    for target in ("bad", "healthy"):
+        summary = restored.subscriptions.delivery_summary(target)
+        assert "最近新码推送" in summary and "最近维护推送" in summary
+        assert summary.count("宿主返回成功") == 2 and "CODE0000" not in summary
+    assert await restored._push_once() == 0
+
+
+async def test_receipt_disk_error_does_not_block_next_target(setup, monkeypatch):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data)
+    store = plugin.subscriptions
+    original = store._save
+
+    async def send(target, chain):
+        if target == "bad":
+            monkeypatch.setattr(store, "_save", Mock(side_effect=OSError("disk full")))
+            return False
+        return True
+
+    plugin.context.send_message = AsyncMock(side_effect=send)
+    assert await plugin._push_once() == 1
+    assert len(store.delivery["bad"].pending) == 2
+    assert "宿主返回成功" in store.delivery_summary("healthy")
+    monkeypatch.setattr(store, "_save", original)
+    clock[0] += MIN
+    plugin.context.send_message = AsyncMock(return_value=True)
+    assert await plugin._push_once() == 1
+    assert [call.args[0] for call in plugin.context.send_message.await_args_list] == ["bad"]
 
 
 async def test_rejected_second_batch_only_retries_suffix_never_the_overview(setup):
@@ -173,6 +307,91 @@ async def test_private_retry_never_sends_an_already_accepted_image(setup):
     assert plugin.context.send_message.await_args.args[1].parts == ["CODE0000\nCODE0001"]
 
 
+async def test_group_quiet_hours_start_between_batches_keeps_unsent_suffix(setup):
+    _, build, clock = setup
+    data = snapshot(107)
+    plugin = build(data)
+    plugin.subscriptions.unsubscribe("healthy")
+    plugin.subscriptions.configure("bad", "免打扰 21:31-22:00", NOW)
+
+    async def send(umo, chain):
+        if _extract_forward_nodes(chain.chain):
+            clock[0] = NOW + MIN
+        return True
+
+    plugin.context.send_message = AsyncMock(side_effect=send)
+    await plugin._push_once()
+    assert plugin.context.send_message.await_count == 2
+    plugin = build(data)
+    state = plugin.subscriptions.delivery["bad"]
+    assert len(state.pending) == 57 and all(not p.attempt for p in state.pending.values())
+    plugin.context.send_message = AsyncMock(return_value=True)
+    assert await plugin._push_once() == 0
+    clock[0] = NOW + MIN * 30
+    assert await plugin._push_once() == 1
+    calls = plugin.context.send_message.await_args_list
+    assert len(calls) == 2
+    nodes = [r for call in calls for r in _extract_forward_nodes(call.args[1].chain)]
+    assert [r[2] for r in nodes] == [f"CODE{i:04}" for i in range(50, 107)]
+    plugin.html_render.assert_not_awaited()
+    assert not build(data).subscriptions.delivery["bad"].pending
+
+
+@pytest.mark.parametrize("step", ["render", "intro"])
+async def test_quiet_hours_before_first_batch_do_not_repeat_intro(setup, step):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data)
+    plugin.subscriptions.unsubscribe("healthy")
+    plugin.subscriptions.configure("bad", "免打扰 21:31-22:00", NOW)
+
+    async def cross(*args, **kwargs):
+        clock[0] = NOW + MIN
+        return "https://example.invalid/test.jpg" if step == "render" else True
+
+    plugin.context.send_message = AsyncMock(return_value=True)
+    if step == "render":
+        plugin.html_render = AsyncMock(side_effect=cross)
+    else:
+        plugin.context.send_message.side_effect = cross
+    assert not await plugin._push_once()
+    assert plugin.context.send_message.await_count == (0 if step == "render" else 1)
+    plugin = build(data)
+    assert len(plugin.subscriptions.delivery["bad"].pending) == 2
+    clock[0] = NOW + MIN * 30
+    plugin.context.send_message = AsyncMock(return_value=True)
+    assert await plugin._push_once() == 1
+    assert plugin.context.send_message.await_count == (2 if step == "render" else 1)
+    _, chain = plugin.context.send_message.await_args.args
+    nodes = _extract_forward_nodes(chain.chain)
+    assert [node[2] for node in nodes[1:]] == ["CODE0000", "CODE0001"]
+
+
+async def test_private_quiet_between_image_and_text_and_before_next_group(setup):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data, group=False)
+    for target in plugin.subscriptions.targets:
+        plugin.subscriptions.configure(target, "免打扰 21:31-22:00", NOW)
+
+    async def send(umo, chain):
+        clock[0] = NOW + MIN
+        return True
+
+    plugin.context.send_message = AsyncMock(side_effect=send)
+    assert not await plugin._push_once()
+    assert plugin.context.send_message.await_count == 1
+    plugin = build(data, group=False)
+    assert all(len(state.pending) == 2 for state in plugin.subscriptions.delivery.values())
+    clock[0] = NOW + MIN * 30
+    plugin.context.send_message = AsyncMock(return_value=True)
+    assert await plugin._push_once() == 2
+    again = plugin.context.send_message.await_args_list
+    assert [call.args[0] for call in again] == ["bad", "healthy", "healthy"]
+    assert again[0].args[1].parts == ["CODE0000\nCODE0001"]
+    assert not await plugin._push_once()
+
+
 async def test_refresh_payload_when_only_one_code_expires_during_render(setup):
     _, build, clock = setup
     data = snapshot()
@@ -221,6 +440,73 @@ def test_rejected_disk_change_keeps_old_preferences(tmp_path, monkeypatch):
         store.configure("one", "暂停", NOW)
     assert store.preferences("one").mode == "maintenance"
     assert store.preferences("one") == SubscriptionStore(tmp_path).preferences("one")
+
+
+async def test_subscription_write_failure_rolls_back_even_confirmed_clear(setup, monkeypatch):
+    module, build, _ = setup
+    plugin = build(snapshot())
+    store = plugin.subscriptions
+    store.unsubscribe("healthy")
+    store.configure("bad", "免打扰 21:00-08:00", NOW)
+    store.subscribe_targets("bad", {"hsr": ["global"]})
+    assert not await plugin._push_once()
+    assert len(store.delivery["bad"].pending) == 2
+    original = store.path.read_bytes()
+    previous = store.list_target_details()
+    meta = store.get_session_meta("bad")
+    monkeypatch.setattr(store, "_save", Mock(side_effect=OSError("disk full")))
+
+    async def command(text):
+        evt = module.AstrMessageEvent("bad", "/radar " + text, sender_id="42")
+        answer, = await _collect(plugin.cmd_radar(evt))
+        return answer
+
+    assert "订阅未更改" in await command("sub 原神")
+    assert "订阅未更改" in await command("unsub 绝区零")
+    assert "60 秒" in await command("unsub")
+    assert "订阅未更改" in await command("unsub 确认")
+    assert store.initialized and store.path.read_bytes() == original
+    assert store.list_target_details() == previous and store.get_session_meta("bad") == meta
+    assert len(store.delivery["bad"].pending) == 2
+
+
+def test_discovery_and_quiet_queue_are_one_atomic_write(tmp_path, monkeypatch):
+    store = store_for(tmp_path, "免打扰 21:00-08:00")
+    data = snapshot()
+    writer = Mock(wraps=store._save)
+    monkeypatch.setattr(store, "_save", writer)
+    assert not scheduler.plan(store, data, NOW)
+    writer.assert_called_once_with()
+    recovered = SubscriptionStore(tmp_path)
+    assert len(recovered.delivery["one"].pending) == 2
+    assert not scheduler.plan(recovered, data, NOW + MIN)
+    wake = NOW.replace(hour=8, minute=0) + DAY
+    job, = scheduler.plan(recovered, data, wake)
+    assert len(job.keys) == 2 and job.attempt == 0
+    assert not scheduler.plan(SubscriptionStore(tmp_path), data, wake + MIN)
+
+
+def test_failed_reservation_retries_after_disk_recovery(tmp_path, monkeypatch):
+    store = store_for(tmp_path)
+    data = snapshot()
+    untouched = store.path.read_bytes()
+    with monkeypatch.context() as mp:
+        mp.setattr(store, "_save", Mock(side_effect=OSError("disk full")))
+        with pytest.raises(OSError):
+            scheduler.plan(store, data, NOW)
+    assert store.path.read_bytes() == untouched
+    job, = scheduler.plan(store, data, NOW + MIN)
+    assert len(job.keys) == 2
+    scheduler.finish(store, job, NOW + MIN, refused=True)
+    with monkeypatch.context() as mp:
+        mp.setattr(store, "_save", Mock(side_effect=OSError("disk full")))
+        with pytest.raises(OSError):
+            scheduler.plan(store, data, NOW + MIN * 2)
+    assert len(store.delivery["one"].pending) == 2
+    retry, = scheduler.plan(store, data, NOW + MIN * 3)
+    assert retry.attempt == 1 and retry.keys == job.keys
+    scheduler.finish(store, retry, NOW + MIN * 3)
+    assert not scheduler.plan(SubscriptionStore(tmp_path), data, NOW + MIN * 4)
 
 
 def test_quiet_hours_hold_then_discard_finished_windows(tmp_path):

@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 
 from .code_ranking import filter_and_sort_codes
 from .config import LATEST_PATH, MANUAL_PATH, README_PATH, atomic_write_text
-from .models import MaintenanceInfo, RadarData, RedeemCode
+from .models import EXPIRY_CONFLICT, MaintenanceInfo, RadarData, RedeemCode
 
 RADAR_START = "<!-- RADAR_START -->"
 RADAR_END = "<!-- RADAR_END -->"
@@ -104,7 +104,7 @@ def _render_codes_table(items: list[RedeemCode]) -> list[str]:
         if c.tags:
             server_label += f" [{'、'.join(_esc(t) for t in c.tags)}]"
         rewards = _esc(c.rewards or "-")
-        expire_str = _fmt_dt(c.expire_at)
+        expire_str = "来源不一致" if EXPIRY_CONFLICT in c.tags else _fmt_dt(c.expire_at)
         src_cell = _link(c.source_title or "查看公告", c.source_url)
         lines.append(f"| `{c.code}` | {server_label} | {rewards} | {expire_str} | {src_cell} |")
     lines.append("")

@@ -112,6 +112,22 @@ class _DeliveryUncertain(RuntimeError):
     """The platform may already have the message. Do not retry on a timeout."""
 
 
+def _onebot_outcome(error: Exception) -> Literal["refused", "uncertain"] | None:
+    """Interpret the host's optional OneBot client without inspecting exception text."""
+    try:
+        from aiocqhttp.exceptions import ActionFailed, ApiNotAvailable, HttpFailed, NetworkError
+    except ImportError:
+        return None
+    if isinstance(error, ActionFailed):
+        result = getattr(error, "result", None)
+        if isinstance(result, dict) and result.get("status") == "failed":
+            return "refused"
+        return "uncertain"
+    if isinstance(error, (NetworkError, HttpFailed, ApiNotAvailable)):
+        return "uncertain"
+    return None
+
+
 def _build_command_patterns(subcommand: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
     escaped = re.escape(subcommand)
     boundary = r"(?:^|(?<=[\s\]】)）>:：/!！.]))(?:[/!！.]?\s*)?"
@@ -557,11 +573,19 @@ class GameRadarPlugin(Star):
         # A refusal needs fallback, a revoked item needs a new, narrower payload.
         if push is not None and not self.subscriptions.push_still_wanted(umo, push):
             return False
-        # Some adapters return None on success. Only an explicit refusal is a failure.
+        # AstrBot's bool indicates a matching platform. The OneBot driver can
+        # raise before that bool is returned. Some other adapters return None.
         try:
             accepted = await self.context.send_message(umo, chain)
-        except (TimeoutError, httpx.TimeoutException, ConnectionError) as exc:
+        except (TimeoutError, httpx.TransportError, ConnectionError) as exc:
             raise _DeliveryUncertain("平台投递结果未知") from exc
+        except Exception as exc:
+            outcome = _onebot_outcome(exc)
+            if outcome == "refused":
+                raise _DeliveryRefused(push) from exc
+            if outcome == "uncertain":
+                raise _DeliveryUncertain("OneBot 投递结果未知") from exc
+            raise
         if accepted is False:
             raise _DeliveryRefused(push)
         return True
@@ -629,6 +653,8 @@ class GameRadarPlugin(Star):
                 if not await self._send_checked(umo, MessageChain().message(text), push):
                     return offset, mixed, external_overview
                 mixed = True
+            except _DeliveryUncertain:
+                raise
             except Exception as exc:
                 if push and not ambiguous and isinstance(exc, _DeliveryRefused):
                     exc.accepted = offset
@@ -709,10 +735,8 @@ class GameRadarPlugin(Star):
         text = MessageChain().message(payload.maintenance_text)
         return await self._send_checked(umo, text, payload)
 
-    async def _push_codes(
-        self, umo: str, queued: PushPayload, *, retry: bool = False, compact: bool = False,
-        **card_options: Any,
-    ) -> bool:
+    async def _push_codes(self, job: scheduler.Job, **card_options: Any) -> bool:
+        umo, queued, compact = job.umo, job.payload, job.compact
         data = card_options["radar_data"]
         if compact:
             payload = self.subscriptions.remaining_push(umo, data, queued)
@@ -726,8 +750,12 @@ class GameRadarPlugin(Star):
         if supports_forward and payload.codes_nodes:
             intro = payload.codes_intro or "🎁 新增有效兑换码推送"
             try:
-                if not retry:
-                    await self._send_checked(umo, MessageChain().message(intro), payload)
+                if not (job.attempt or job.intro_sent or compact):
+                    job.intro_sent = await self._send_checked(
+                        umo, MessageChain().message(intro), payload,
+                    )
+            except _DeliveryUncertain:
+                raise
             except Exception as exc:
                 logger.warning("摘要发送失败，继续发送兑换码：%s", format_http_error(exc))
             if not self.subscriptions.push_still_wanted(umo, payload):
@@ -744,10 +772,13 @@ class GameRadarPlugin(Star):
                         None if overview_sent else payload.codes_overview_node, payload,
                     )
                 except _DeliveryRefused as exc:
+                    job.keys = scheduler.payload_keys(payload, "codes")[exc.accepted:]
                     exc.remaining = self.subscriptions.remaining_push(
                         umo, data, payload, sent_codes=exc.accepted,
                     )
-                    if exc.remaining is None:
+                    if exc.remaining is None and not self.subscriptions.preferences(umo).is_quiet(
+                        now_cn()
+                    ):
                         return sent + exc.accepted > 0
                     exc.compact |= overview_sent
                     raise
@@ -755,6 +786,10 @@ class GameRadarPlugin(Star):
                 overview_sent = overview_sent or external or accepted > 0
                 if accepted == len(payload.codes_nodes):
                     return True
+                job.keys = scheduler.payload_keys(payload, "codes")[accepted:]
+                job.compact = overview_sent
+                if self.subscriptions.preferences(umo).is_quiet(now_cn()):
+                    return False
                 if self.subscriptions.push_still_wanted(umo, payload):
                     raise RuntimeError(f"平台仅接受了前 {sent} 个兑换码")
                 # Never replay an accepted batch or reuse the now obsolete overview.
@@ -770,6 +805,7 @@ class GameRadarPlugin(Star):
                 chain = _build_image_message_chain(image)
                 if chain is not None:
                     image_accepted = await self._send_checked(umo, chain, payload)
+                    job.compact = image_accepted
                     payload = self.subscriptions.remaining_push(umo, data, payload)
                     if not payload or not payload.codes_pure_text:
                         return False
@@ -827,16 +863,15 @@ class GameRadarPlugin(Star):
         for job in jobs:
             umo = job.umo
             current = self.subscriptions.preferences(umo)
-            if not current.wants(job.topic) or current.is_quiet(now_cn()):
+            if not current.wants(job.topic) or scheduler.hold_if_quiet(
+                self.subscriptions, job, now_cn()
+            ):
                 continue
             try:
                 if job.topic == "maintenance":
                     delivered = await self._push_maintenance(umo, job.payload, **card_options)
                 elif job.topic == "codes":
-                    delivered = await self._push_codes(
-                        umo, job.payload, retry=bool(job.attempt), compact=job.compact,
-                        **card_options,
-                    )
+                    delivered = await self._push_codes(job, **card_options)
                 else:
                     # An earlier send may have yielded to a settings change or unsubscribe.
                     if (
@@ -861,7 +896,13 @@ class GameRadarPlugin(Star):
             else:
                 if delivered:
                     sent.add(umo)
-                    scheduler.finish(self.subscriptions, job, now_cn())
+                    scheduler.finish(self.subscriptions, job, now_cn(), batch_success=True)
+                else:
+                    scheduler.hold_if_quiet(self.subscriptions, job, now_cn())
+        if sent:
+            # Successful receipts are informational. Persist together so a large
+            # broadcast does not rewrite the whole subscription file for every group.
+            self.subscriptions.save_receipts()
         return len(sent - failed)
 
     async def _push_loop(self) -> None:
@@ -1149,13 +1190,13 @@ class GameRadarPlugin(Star):
             async for res in self.radar_maint(event, rest):
                 yield res
             return
-        if subcmd == "sub":
-            async for res in self.radar_sub(event):
-                yield res
-            return
-        if subcmd == "unsub":
-            async for res in self.radar_unsub(event):
-                yield res
+        if subcmd in {"sub", "unsub"}:
+            handler = self.radar_sub if subcmd == "sub" else self.radar_unsub
+            try:
+                async for res in handler(event):
+                    yield res
+            except OSError:
+                yield event.plain_result("订阅未更改，请检查插件数据目录是否可写。")
             return
         if subcmd == "subs":
             async for res in self.radar_subs(event, rest):
@@ -1225,6 +1266,11 @@ class GameRadarPlugin(Star):
 
     def _claim_owner(self, event: AstrMessageEvent) -> str:
         account = event.unified_msg_origin.split(":", 1)[0]
+        # AstrBot 3.x may put the adapter type, shared by multiple bot
+        # instances, at the start of the UMO. Prefer the stable instance ID.
+        get_id = getattr(event, "get_platform_id", None)
+        if callable(get_id):
+            account = str(get_id() or account).strip()
         return self.claims.owner(_get_platform_name(event) or account, account, _actor_id(event))
 
     def _record_claim(self, data: Any, owner: str, code: str, *, undo: bool) -> str:
@@ -1612,7 +1658,8 @@ class GameRadarPlugin(Star):
                 星铁/hsr、战双/pgr、妮姬/nikke、蔚蓝档案/ba、方舟/ak、终末地/endfield、异环/nte），
                 留空查全部。
             topic(string): 查询主题，可选 codes（兑换码）、maintenance（维护）、all（全部）。
-            server(string): 可选区服筛选，如 cn/国服、global/国际服，留空查全部区服。
+            server(string): 可选区服筛选，如 cn/国服、global/国际服、jp/日服。留空查全部区服。
+                指定日服等细分区服时只返回带明确标识的条目，不扩大到全部国际服。
         """
         try:
             gid, srv = parse_game_and_server(game, server)
@@ -1669,6 +1716,11 @@ class GameRadarPlugin(Star):
                         maintenance = format_maintenance_message(data, gid, server=srv)
                         return f"{maintenance}\n{delivery_note}"
                     forwarded_codes = accepted == total
+                except _DeliveryUncertain:
+                    return (
+                        "平台未确认兑换码投递结果。请提醒用户先查看聊天记录，"
+                        "如有缺失可按游戏或页码查询，请勿重复列出兑换码。"
+                    )
                 except Exception as exc:
                     logger.warning(
                         "LLM Tool 合并转发失败，已降级为精简文本：%s", format_http_error(exc)

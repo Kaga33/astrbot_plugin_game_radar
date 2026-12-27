@@ -109,6 +109,13 @@ class SnapshotMeta(BaseModel):
         coverage = sorted(known_games.intersection(data.games))
         if data.schema_version != 1 or not coverage:
             raise SnapshotRejected("空快照或版本不受支持")
+        # The project merger can emit a shell for every installed adapter.
+        # A smaller scope may legitimately have no codes or windows at all.
+        complete_catalog = len(coverage) == len(known_games) and len(coverage) > 1
+        if project and complete_catalog and not any(
+            data.games[gid].codes or data.games[gid].maintenance for gid in coverage
+        ):
+            raise SnapshotRejected("项目快照仅含空游戏清单")
         if any(
             row.game_id != gid for gid, game in data.games.items()
             for row in (*game.codes, *game.maintenance)

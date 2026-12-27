@@ -1,12 +1,12 @@
 {
   "fetch_mode": {
-    "description": "数据获取模式（auto=优先拉取仓库 latest.json 失败再直连官方接口；direct=每次直连官方接口；remote=仅拉取远程仓库 JSON）",
+    "description": "auto 优先读远程快照，失败后直连。direct 直连游戏来源。remote 只读远程快照，不额外检查闪断。远程优先读完整版，失败后尝试兼容版",
     "type": "string",
     "options": ["auto", "direct", "remote"],
     "default": "auto"
   },
   "data_url": {
-    "description": "远程仓库 latest.json 地址（remote 与 auto 模式下使用，支持逗号分隔多个候选地址；默认地址失败时会自动回退 jsDelivr 镜像）",
+    "description": "填写远程 latest.json 地址，插件先尝试同目录的 latest_v2.json。可用逗号分隔多个候选，默认仓库还会尝试 jsDelivr 镜像",
     "type": "string",
     "default": "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
   },
@@ -21,7 +21,7 @@
     "default": false
   },
   "push_interval_minutes": {
-    "description": "定时推送检查间隔（分钟，最低 5 分钟）",
+    "description": "远程或直连数据的刷新间隔（分钟，最低 5 分钟）。已知维护、免打扰、补发与定时提醒约每分钟按本地时间检查",
     "type": "int",
     "default": 30
   },

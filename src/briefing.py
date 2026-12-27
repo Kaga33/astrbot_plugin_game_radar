@@ -9,7 +9,14 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .code_ranking import is_historical_code, is_valid_active_code, sort_codes_by_reward_value
-from .models import GameData, MaintenanceInfo, RadarData, RedeemCode, is_valid_redeem_code
+from .models import (
+    EXPIRY_CONFLICT,
+    GameData,
+    MaintenanceInfo,
+    RadarData,
+    RedeemCode,
+    is_valid_redeem_code,
+)
 from .regions import REGION_NAMES, SUBREGIONS, Scope, in_regions, item_region, matches_region
 from .service import build_codes_forward_bundle, collect_maintenance_by_game, parse_game_and_server
 
@@ -149,7 +156,8 @@ def expiring(data: RadarData, now: datetime, days: int) -> list[RedeemCode]:
     """Unknown expiry, including TTL-based retirement, is never a redeem deadline."""
     until = now + timedelta(days=days)
     return sorted(
-        (c for c in code_list(data, now) if c.expire_at and c.expire_at <= until),
+        (c for c in code_list(data, now)
+         if c.expire_at and c.expire_at <= until and EXPIRY_CONFLICT not in c.tags),
         key=lambda c: c.expire_at,
     )
 
@@ -185,10 +193,16 @@ def lookup(
             status = "在列，兑换资格以游戏内为准"
         lines.append(f"{row_name(data, row)} · {status}")
         deadline = row.expire_at.strftime("%Y-%m-%d %H:%M 北京时间") if row.expire_at else "未公布"
-        lines.append(f"截止时间 {deadline}")
+        lines.append(
+            "截止时间待核实，来源标注不一致" if EXPIRY_CONFLICT in row.tags
+            else f"截止时间 {deadline}"
+        )
         if row.rewards:
             lines.append(f"奖励 {_short(row.rewards, 120)}")
-        notes = [v for v in [row.channel, *row.tags] if v and v not in {"在架", "已归档"}]
+        notes = [
+            v for v in [row.channel, *row.tags]
+            if v and v not in {"在架", "已归档", EXPIRY_CONFLICT}
+        ]
         if notes:
             lines.append(_short(" · ".join(dict.fromkeys(notes))))
         if row.source_title:
@@ -198,6 +212,12 @@ def lookup(
     if len(rows) > 8:
         lines.append("还有其他匹配项，可在码后加游戏和区服。")
     return "\n".join(lines)
+
+
+def _code_deadline(row: RedeemCode) -> str:
+    if EXPIRY_CONFLICT in row.tags:
+        return "来源期限不一致，待核实"
+    return _deadline(row.expire_at) if row.expire_at else "截止时间未公布"
 
 
 def _deadline(dt: datetime) -> str:
@@ -250,7 +270,7 @@ def code_page(
         if row.channel and row.channel != REGION_NAMES[item_region(row)]:
             details += f" · {_short(row.channel, 24)}"
         lines.append(details)
-        deadline = _deadline(row.expire_at) if row.expire_at else "截止时间未公布"
+        deadline = _code_deadline(row)
         source = _short(row.source_title, 32)
         lines.append(" · ".join(s for s in (deadline, _short(row.rewards, 40), source) if s))
     if section.stop < len(rows):
@@ -350,7 +370,7 @@ def today(
     for row in [*urgent, *fresh]:
         near = row in urgent
         label = "即将到期" if near else ("官方重发" if row.reissue_published_at else "新收录")
-        cutoff = _deadline(row.expire_at) if row.expire_at else "截止时间未公布"
+        cutoff = _code_deadline(row)
         detail = " · ".join(s for s in (cutoff, _short(row.channel, 24), _short(row.rewards)) if s)
         rows.append(BriefRow(
             "upcoming" if near else "normal", label, row.game_id, row_name(data, row),

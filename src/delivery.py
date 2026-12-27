@@ -133,6 +133,25 @@ class Pending(BaseModel):
     due: CNDateTime
     attempt: int = Field(ge=0, le=len(RETRY_DELAYS))
     compact: bool = False
+    intro_sent: bool = False
+
+
+class DeliveryReceipt(BaseModel):
+    """Last host result per topic. Never store the message, exception or account here."""
+
+    at: CNDateTime
+    result: Literal["accepted", "refused", "unknown"]
+    attempt: int = Field(default=0, ge=0, le=len(RETRY_DELAYS))
+
+    def label(self, topic: Topic) -> str:
+        topic_label = {
+            "codes": "新码", "maintenance": "维护", "daily": "日报", "expiry": "临期",
+        }[topic]
+        outcome = {
+            "accepted": "宿主返回成功", "refused": "明确拒收", "unknown": "结果未知",
+        }[self.result]
+        retry = f" · 第 {self.attempt} 次补发" if self.attempt else ""
+        return f"最近{topic_label}推送 {self.at:%m-%d %H:%M:%S}{retry} · {outcome}"
 
 
 class DeliveryState(BaseModel):
@@ -141,6 +160,7 @@ class DeliveryState(BaseModel):
     next_digest: OptionalCNDateTime = None
     last_digest: str = ""
     reminders: dict[str, CNDateTime] = Field(default_factory=dict)
+    receipts: dict[Topic, DeliveryReceipt] = Field(default_factory=dict)
     uncertain: int = 0
     exhausted: int = 0
     recovered: int = 0
@@ -170,13 +190,15 @@ class DeliveryState(BaseModel):
 
     def defer(
         self, keys: list[str], topic: Topic, now: datetime, *, attempt: int,
-        compact: bool = False,
+        compact: bool = False, intro_sent: bool = False, paused: bool = False,
     ) -> None:
         if attempt > len(RETRY_DELAYS):
             self.exhausted += 1
             return
         if not self.prefs.wants(topic):
             return
-        due = now + RETRY_DELAYS[attempt - 1] if attempt else now
+        due = now + RETRY_DELAYS[attempt - 1] if attempt and not paused else now
         for key in keys:
-            self.pending[key] = Pending(topic=topic, due=due, attempt=attempt, compact=compact)
+            self.pending[key] = Pending(
+                topic=topic, due=due, attempt=attempt, compact=compact, intro_sent=intro_sent,
+            )

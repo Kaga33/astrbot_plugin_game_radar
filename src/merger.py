@@ -19,6 +19,7 @@ from .config import (
 from .http_client import format_http_error
 from .logger import logger
 from .models import (
+    EXPIRY_CONFLICT,
     GameData,
     MaintenanceInfo,
     ManualCode,
@@ -41,6 +42,7 @@ class ScrapeResult:
     hold_undated_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
     listed_codes: frozenset[tuple[str, ServerRegion, str]] = frozenset()
     official_issues: tuple[tuple[RedeemCode, datetime], ...] = ()
+    agreed_deadlines: frozenset[tuple[str, ServerRegion, datetime]] = frozenset()
 
 
 async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
@@ -54,6 +56,7 @@ async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
         result.expired_code_keys = frozenset(adapter.expired_code_keys)
         result.hold_undated_keys = frozenset(adapter.hold_undated_keys)
         result.listed_codes = frozenset(adapter.listed_codes)
+        result.agreed_deadlines = frozenset(adapter.agreed_deadlines)
         returned = {(c.code, c.server) for c in result.codes}
         result.official_issues = tuple(
             (item, posted) for item, posted in adapter.official_issues
@@ -140,21 +143,40 @@ def _compensation(previous: str, incoming: str) -> str:
 def _merge_code(existing: RedeemCode | None, incoming: RedeemCode) -> RedeemCode:
     if existing is None:
         return incoming
+    tags = _merge_tags(existing.tags, incoming.tags)
+    # Missing data alone cannot erase a date. A pair of contradictory
+    # positive listings explicitly withdraws its reliability.
+    deadline = incoming.expire_at or existing.expire_at
+    if EXPIRY_CONFLICT in incoming.tags:
+        deadline = None
+    elif incoming.expire_at is not None and EXPIRY_CONFLICT in tags:
+        tags.remove(EXPIRY_CONFLICT)
     return RedeemCode(
         code=incoming.code,
         game_id=incoming.game_id,
         server=incoming.server or existing.server,
         channel=incoming.channel or existing.channel,
-        tags=_merge_tags(existing.tags, incoming.tags),
+        tags=tags,
         rewards=incoming.rewards or existing.rewards,
         source_title=incoming.source_title or existing.source_title,
         source_url=incoming.source_url or existing.source_url,
-        # Known expire_at is never overwritten by None
-        expire_at=incoming.expire_at if incoming.expire_at is not None else existing.expire_at,
+        expire_at=deadline,
         status=incoming.status,
         first_seen_at=min(existing.first_seen_at, incoming.first_seen_at),
         updated_at=incoming.updated_at,
     )
+
+
+def _respect_expiry_conflict(
+    item: RedeemCode, previous: RedeemCode | None, result: ScrapeResult,
+) -> RedeemCode:
+    if (
+        previous is None or EXPIRY_CONFLICT not in previous.tags
+        or not item.expire_at or (item.code, item.server, item.expire_at) in result.agreed_deadlines
+    ):
+        return item
+    # An unavailable second source is not evidence that both dates now agree.
+    return item.model_copy(update={"expire_at": None})
 
 
 def _is_dated_issue(item: RedeemCode, now: datetime) -> bool:
@@ -308,6 +330,7 @@ def merge(
         scrape_res = scraped.get(gid)
         scraped_keys: set[tuple[str, ServerRegion]] | None = None
         dated_active_keys: set[tuple[str, ServerRegion]] = set()
+        disputed_listings: set[tuple[str, ServerRegion]] = set()
         scraped_expired_keys: set[tuple[str, ServerRegion]] = set()
         listed_urls: dict[tuple[str, ServerRegion], set[str]] = {}
         scraped_auth_scopes: frozenset[tuple[str, ServerRegion]] | None = None
@@ -317,10 +340,14 @@ def merge(
             for listed_code, listed_server, url in scrape_res.listed_codes:
                 key = (listed_code, listed_server)
                 listed_urls.setdefault(key, set()).add(url)
+            candidates = [
+                _respect_expiry_conflict(c, hist_codes_map.get((c.code, c.server)), scrape_res)
+                for c in scrape_res.codes
+            ]
             dated_active_keys = {
-                (c.code, c.server) for c in scrape_res.codes if _is_dated_issue(c, now)
+                (c.code, c.server) for c in candidates if _is_dated_issue(c, now)
             }
-            for item in scrape_res.codes:
+            for item in candidates:
                 code_key = (item.code, item.server)
                 # Do this before merging fields so a later stale row cannot replace
                 # the deadline or source of a dated reissue from this batch.
@@ -328,11 +355,24 @@ def merge(
                     continue
                 prev = code_map.get(code_key)
                 if is_valid_active_code(item):
+                    if (
+                        EXPIRY_CONFLICT in item.tags and prev and prev.expire_at
+                        and (
+                            prev.status == "expired" or prev.expire_at <= now
+                            or prev.reissue_published_at
+                        )
+                    ):
+                        # Disagreeing communities cannot start a new issue or
+                        # replace an already confirmed official reissue.
+                        continue
                     listed_urls.setdefault(code_key, set()).add(item.source_url)
+                    if EXPIRY_CONFLICT in item.tags:
+                        disputed_listings.add(code_key)
                     if (
                         prev and prev.source_url and prev.source_url != item.source_url
                         and item.expire_at is None
                         and (prev.status == "expired" or prev.source_url.startswith(auth_sources))
+                        and not (prev.expire_at and code_key in disputed_listings)
                     ):
                         # A different undated list cannot replace the original
                         # verification clock or undo a withdrawal.
@@ -422,6 +462,19 @@ def merge(
                 ),
                 updated_at=now,
             )
+            if mc.expire_at is not None and EXPIRY_CONFLICT in merged.tags:
+                merged.tags.remove(EXPIRY_CONFLICT)
+            elif (
+                mc.expire_at is None and prev and EXPIRY_CONFLICT in prev.tags
+                and EXPIRY_CONFLICT not in merged.tags
+            ):
+                # A reward or channel annotation alone cannot settle a deadline.
+                merged.tags.append(EXPIRY_CONFLICT)
+            if (
+                mc.expire_at and mc.expire_at > now and prev
+                and EXPIRY_CONFLICT in prev.tags and "来源冲突暂缓" in prev.tags
+            ):
+                dated_active_keys.add(code_key)
             code_map[code_key] = merged
 
         # Filter suppressed & compute status & prune expired
@@ -437,6 +490,11 @@ def merge(
             )
             held = scoped_key in hold_undated or (
                 scrape_res is not None and code_key in scrape_res.hold_undated_keys
+            ) or (
+                # A disputed listing was suspended after one publisher reported
+                # expiry. Losing that source does not prove it is active again.
+                was_hist_expired and "来源冲突暂缓" in prev_hist.tags
+                and EXPIRY_CONFLICT in prev_hist.tags and code_key not in disputed_listings
             )
             pause = (
                 held and not archived and item.expire_at is None
@@ -497,7 +555,15 @@ def merge(
                 and not is_permanent_manual
                 and auth_scope_covered
                 and seen_at_source
-                and (prev_hist is None or prev_hist.source_url == item.source_url)
+                and (
+                    prev_hist is None or prev_hist.source_url == item.source_url
+                    # A once-dated listing now has two current, conflicting
+                    # dates. Require positive evidence from both display URLs.
+                    or (
+                        EXPIRY_CONFLICT in item.tags and prev_hist.expire_at is not None
+                        and prev_hist.source_url in listed_urls.get(code_key, ())
+                    )
+                )
             )
             last_check = (
                 prev_hist.updated_at

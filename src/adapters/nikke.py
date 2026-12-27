@@ -13,6 +13,7 @@ from ..extractors import extract_codes, parse_cn_datetime
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import (
+    EXPIRY_CONFLICT,
     MaintenanceInfo,
     RedeemCode,
     ServerRegion,
@@ -656,6 +657,7 @@ class NikkeAdapter(BaseGameAdapter):
         last_exc: Exception | None = None
         expired_by_server: set[tuple[str, ServerRegion]] = set()
         gamekee_blocked = False
+        disputed: set[tuple[str, ServerRegion]] = set()
         try:
             dated, expired_by_server = await self._fetch_gamekee_codes()
             all_codes.extend(dated)
@@ -688,6 +690,17 @@ class NikkeAdapter(BaseGameAdapter):
         try:
             listed, archived = await self._fetch_prydwen_codes()
             expired_global.update(archived)
+            # GameKee's two formats are a single publisher. Compare its exact
+            # regional time with an independent dated listing before deduplication.
+            gamekee = {(c.code, c.server): c.expire_at for c in all_codes}
+            for row in listed:
+                key = (row.code, row.server)
+                if not row.expire_at or not gamekee.get(key):
+                    continue
+                if gamekee[key] == row.expire_at:
+                    self.agreed_deadlines.add((*key, row.expire_at))
+                else:
+                    disputed.add(key)
             all_codes = _merge_codes(all_codes, listed)
             self.mark_authoritative_code_scope(NIKKE_PRYDWEN, "global", codes=listed)
             succeeded += 1
@@ -790,6 +803,18 @@ class NikkeAdapter(BaseGameAdapter):
 
         if succeeded == 0 and last_exc is not None:
             raise RuntimeError(f"All NIKKE code sources failed: {last_exc}") from last_exc
+        if disputed:
+            self.note_issue("global/期限待核实")
+            for row in all_codes:
+                if (row.code, row.server) in disputed:
+                    # Both sources list this code. Retain the verified active
+                    # listing, but neither date can drive a countdown or alert.
+                    self.listed_codes.add((row.code, row.server, row.source_url))
+                    row.expire_at = None
+                    row.source_url = NIKKE_PRYDWEN
+                    row.source_title = "Prydwen 与 GameKee（期限不一致）"
+                    if EXPIRY_CONFLICT not in row.tags:
+                        row.tags.append(EXPIRY_CONFLICT)
         # A new issue with an explicit, future deadline supersedes an old archive.
         # Unconfirmed or undated entries must never revive an archived code.
         expired_by_server.update((code, "global") for code in expired_global)
@@ -798,6 +823,9 @@ class NikkeAdapter(BaseGameAdapter):
             if c.expire_at and c.expire_at > self.now and c.status == "active"
             and "往期" not in c.tags
         }
+        # If history has an unresolved conflict, a source later reporting
+        # expiry must suspend that undated entry. Fresh dated issues still win.
+        self.hold_undated_keys.update(expired_by_server & dated)
         self.expired_code_keys.update(expired_by_server - dated)
         return [c for c in all_codes if (c.code, c.server) not in self.expired_code_keys]
 

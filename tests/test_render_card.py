@@ -607,6 +607,17 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
     assert "绝区零" in games_out.read_text(encoding="utf-8")
 
 
+def test_new_commands_are_discoverable_in_both_help_formats():
+    from src.render_card import build_help_card_html, build_help_text
+
+    for output in (build_help_card_html(), build_help_text()):
+        for command in (
+            "今日", "临期", "查码", "已领", "撤销", "未领", "维护历史", "推送设置", "doctor",
+        ):
+            assert "/radar " + command in output
+        assert "日服" in output and "第2页" in output and "确认" in output
+
+
 def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypatch):
     now = datetime(2026, 12, 22, 12, tzinfo=CN_TZ)
     records = []

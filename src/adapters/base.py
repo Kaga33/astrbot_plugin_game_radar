@@ -104,6 +104,7 @@ class BaseGameAdapter(ABC):
         self.listed_codes: set[tuple[str, ServerRegion, str]] = set()
         # Retain the entire dated post before another source wins display deduplication.
         self.official_issues: list[tuple[RedeemCode, datetime]] = []
+        self.agreed_deadlines: set[tuple[str, ServerRegion, datetime]] = set()
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
         self.source_issues: set[str] = set()
@@ -117,6 +118,7 @@ class BaseGameAdapter(ABC):
         self._succeeded_authoritative_code_scopes.clear()
         self.listed_codes.clear()
         self.official_issues.clear()
+        self.agreed_deadlines.clear()
         self.expired_code_keys.clear()
         self.hold_undated_keys.clear()
 

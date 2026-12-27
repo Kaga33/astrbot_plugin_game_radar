@@ -1689,16 +1689,50 @@ def build_help_card_html(
   <section>
     <div class="sw-sec-head">
       <div class="sw-sec-title">常用指令速查</div>
-      <div class="sw-legend">区服可选：国服 / 国际服（留空默认全部）</div>
+      <div class="sw-legend">支持国服、国际服和蔚蓝档案日服 · 长清单末尾加 第2页</div>
     </div>
     <div class="sw-cmd-grid">
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">今日动态</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 今日 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">优先看订阅范围的新码、临期和维护。加“全部”看所有游戏</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 临期 7天</code>
+            <span class="sw-cmd-desc">查看明确截止的码和复制清单，可选 1 至 30 天</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 维护历史 [游戏]</code>
+            <span class="sw-cmd-desc">回看已结束提醒的维护、补偿和公告</span>
+          </div>
+        </div>
+      </div>
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">查码与个人记录</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 查码 ENDFIELD4PC</code>
+            <span class="sw-cmd-desc">核对适用区服、平台限制、截止时间和来源</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 已领 兑换码 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">只记在你的清单里。发 /radar 撤销 加兑换码可取消</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 未领 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">列出未标记的码，建议在私聊查看</span>
+          </div>
+        </div>
+      </div>
       <div class="sw-cmd-group">
         <div class="sw-cmd-title">即时查询</div>
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
             <code class="cmd-code">/兑换码 [游戏] [国服|国际服]</code>
             <span class="sw-cmd-desc">
-              按奖励价值排序，支持 /radar codes 和 /radar 兑换码
+              按游戏分组，组内按奖励价值排序。也可用 /radar codes 和 /radar 兑换码
             </span>
           </div>
           <div class="sw-cmd-item">
@@ -1724,7 +1758,7 @@ def build_help_card_html(
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar sub [游戏[区服] ...]</code>
             <span class="sw-cmd-desc">
-              批量订阅推送，例：/radar sub 鸣潮 原神全服 明日方舟国际服
+              可批量订阅，如 /radar sub 鸣潮 原神全服 明日方舟国际服
             </span>
           </div>
           <div class="sw-cmd-item">
@@ -1735,6 +1769,10 @@ def build_help_card_html(
             <code class="cmd-code">/radar subs [dark|light|text]</code>
             <span class="sw-cmd-desc">查看当前会话订阅状态详情卡片，附加 text 输出纯文本</span>
           </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 推送设置</code>
+            <span class="sw-cmd-desc">选新码或维护，设置免打扰时段、日报和临期提醒</span>
+          </div>
         </div>
       </div>
 
@@ -1742,12 +1780,12 @@ def build_help_card_html(
         <div class="sw-cmd-title">管理与帮助</div>
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
-            <code class="cmd-code">/radar refresh</code>
-            <span class="sw-cmd-desc">强制立即刷新全量雷达数据（仅管理员可用）</span>
+            <code class="cmd-code">/radar doctor · /radar refresh</code>
+            <span class="sw-cmd-desc">管理员可查看来源与补发情况，或强制刷新数据</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar help [dark|light|text]</code>
-            <span class="sw-cmd-desc">显示图文帮助卡片（支持切换深/浅色）；传 text 输出纯文本</span>
+            <span class="sw-cmd-desc">切换深浅主题，传 text 输出纯文本</span>
           </div>
         </div>
       </div>
@@ -2758,6 +2796,13 @@ def build_help_text(
     ver_label = _format_version_badge(version)
     lines: list[str] = [
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",
+        "• /radar 今日 [游戏] [区服] — 看新码、明确到期和维护。加 全部 可看订阅外的游戏",
+        "• /radar 临期 7天 [游戏] — 仅列明确截止的码，可选 1 至 30 天",
+        "• /radar 查码 兑换码 — 核对来源、区服、平台和截止时间",
+        "• /radar 已领 兑换码 [游戏] [区服] — 个人标记，用 /radar 撤销 加兑换码取消",
+        "• /radar 未领 [游戏] — 未标记清单。建议在私聊查看，删除记录用 /radar 已领 清空 确认",
+        "• /radar 维护历史 [游戏] — 查看已结束提醒的维护和补偿",
+        "• 分页时在清单指令末尾加 第2页。精确查日服可用 /维护 蔚蓝档案 日服",
         "• /兑换码 [游戏] [国服|国际服] [text] — 卡片与纯码（同 /radar codes、/radar 兑换码）",
         "• /维护 [游戏] [国服|国际服] [text] — 维护时间与倒计时（同 /radar maint、/radar 维护）",
         "• /radar status [游戏] [区服] — 查看维护与兑换码总览（可简写为 /radar [游戏] [区服]）",
@@ -2767,6 +2812,8 @@ def build_help_text(
         "• /radar sub [游戏[区服] ...] — 批量订阅推送（如：/radar sub 鸣潮 原神全服）",
         "• /radar unsub [游戏[区服] ...] — 退订指定游戏/区服（群聊留空需本人确认）",
         "• /radar subs [dark|light|text] — 查看当前会话订阅看板（带 text 输出纯文本）",
+        "• /radar 推送设置 — 选择内容、免打扰时段、日报与临期提醒",
+        "• /radar doctor — 查看快照、异常来源和本会话投递情况（管理员）",
         "• /radar refresh — 强制立即刷新数据（管理员）",
         "• /radar help [dark|light|text] — 显示帮助卡片（支持切换深/浅色，带 text 输出纯文本）",
         "",

@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -491,13 +492,15 @@ class RadarService:
         self.data_urls = _parse_data_urls(self.data_url)
         # A newly configured feed must never serve the previous publisher's fresh
         # cache. Older installs without any metadata still get a read-only fallback.
-        candidates = _expand_remote_fetch_urls(self.data_urls)
-        self._use_disk = (
-            (not self.snapshot.source or self.snapshot.source in {
-                _snapshot_key(url) for url in candidates
-            })
-            and (bool(self.snapshot.digest) or not self.meta_path.exists())
-        )
+        sources = {_snapshot_key(url) for url in _expand_remote_fetch_urls(self.data_urls)}
+        # Direct fallback can retain records from the previous publisher. Bind that
+        # combination to its configured sources even if the last check was direct.
+        self._direct_source = source_key("direct/" + "/".join(sorted(sources)))
+        if self.snapshot.kind == "direct":
+            matches = fetch_mode != "remote" and self.snapshot.source == self._direct_source
+        else:
+            matches = not self.snapshot.source or self.snapshot.source in sources
+        self._use_disk = matches and (bool(self.snapshot.digest) or not self.meta_path.exists())
         if not self._use_disk:
             self.snapshot = SnapshotMeta()
         raw_tokens = [part.strip() for part in re.split(r"[\s,]+", self.data_url) if part.strip()]
@@ -680,6 +683,7 @@ class RadarService:
         )
         self.snapshot = SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind="direct", issues=issues,
+            source=self._direct_source,
             versions=self.snapshot.versions, full_at=self.snapshot.full_at,
             full_source=self.snapshot.full_source, full_digest=self.snapshot.full_digest,
             project_games=self.snapshot.project_games,
@@ -757,6 +761,8 @@ class RadarService:
             )
             if state.issue:
                 lines.append(f"公告异常 {state.issue}")
+            if timing := self.watch.timing(now_cn()):
+                lines.append(timing)
         issues = list(dict.fromkeys([*self.sync_errors, *meta.issues]))
         if issues:
             lines.append(f"候选或来源异常 {len(issues)} 项")
@@ -1727,8 +1733,31 @@ class SubscriptionStore:
         state = self.delivery.get(umo)
         return state.prefs if state else Preferences()
 
-    def save_delivery(self) -> None:
-        self._save()
+    def save_receipts(self) -> None:
+        """Only for outcomes after a send, never for a new reservation."""
+        try:
+            self._save()
+        except OSError as exc:
+            # The host has already responded. Never re-send or abandon the next
+            # session just because a receipt could not be written to disk.
+            logger.warning("投递结果仅保留在内存中，重启可能丢失：%s", type(exc).__name__)
+
+    @contextmanager
+    def _edit_session(self, umo: str) -> Iterator[None]:
+        """Replace session entries as a unit. Keep the old entries on a failed write."""
+        previous = [(d, d.get(umo)) for d in (self.targets, self.session_meta, self.delivery)]
+        initialized = self.initialized
+        try:
+            yield
+            self._save()
+        except BaseException:
+            self.initialized = initialized
+            for mapping, value in previous:
+                if value is None:
+                    mapping.pop(umo, None)
+                else:
+                    mapping[umo] = value
+            raise
 
     def configure(self, umo: str, raw: str, now: datetime) -> Preferences:
         if umo not in self.targets:
@@ -1736,25 +1765,23 @@ class SubscriptionStore:
         previous = self.delivery.get(umo)
         state = previous.model_copy(deep=True) if previous else DeliveryState()
         state.configure(raw, now)
-        self.delivery[umo] = state
-        try:
-            self._save()
-        except OSError:
-            if previous:
-                self.delivery[umo] = previous
-            else:
-                self.delivery.pop(umo, None)
-            raise
+        with self._edit_session(umo):
+            self.delivery[umo] = state
         return state.prefs
 
     def delivery_summary(self, umo: str) -> str:
         state = self.delivery.get(umo, DeliveryState())
         waiting = sum(not entry.attempt for entry in state.pending.values())
-        return (
+        summary = (
             f"本会话 · 待补发 {len(state.pending) - waiting} 项 · 静默暂存 {waiting} 项"
             f"\n成功补发 {state.recovered} 批 · 结果未知 {state.uncertain} 批"
             f" · 已停止重试 {state.exhausted} 批"
         )
+        due = min((p.due for p in state.pending.values() if p.attempt), default=None)
+        if due:
+            summary += f"\n下次补发最早 {due:%m-%d %H:%M:%S}，仍受免打扰限制"
+        receipts = sorted(state.receipts.items(), key=lambda pair: pair[1].at, reverse=True)
+        return "\n".join([summary, *(receipt.label(topic) for topic, receipt in receipts)])
 
     def subscribe_targets(
         self,
@@ -1770,7 +1797,9 @@ class SubscriptionStore:
             merged = _canonical_servers([*existing, *srvs])
             if merged:
                 current[gid] = merged
-        if current:
+        if not current:
+            return {}
+        with self._edit_session(umo):
             self.targets[umo] = current
             plat = platform_name.strip().lower()
             sid = self_id.strip()
@@ -1781,7 +1810,6 @@ class SubscriptionStore:
                 if sid:
                     meta["self_id"] = sid
                 self.session_meta[umo] = meta
-        self._save()
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
 
     def unsubscribe_targets(
@@ -1799,18 +1827,20 @@ class SubscriptionStore:
                 current[gid] = remaining
             else:
                 current.pop(gid, None)
-        if current:
-            self.targets[umo] = current
-            if umo in self.delivery:
-                self.delivery[umo].narrow(current)
-        else:
-            self.delivery.pop(umo, None)
-            self.targets.pop(umo, None)
-            self.session_meta.pop(umo, None)
-            if not self.targets:
-                # Polling stops without targets. Start from the next successful snapshot.
-                self.initialized = False
-        self._save()
+        with self._edit_session(umo):
+            if current:
+                self.targets[umo] = current
+                if umo in self.delivery:
+                    state = self.delivery[umo].model_copy(deep=True)
+                    state.narrow(current)
+                    self.delivery[umo] = state
+            else:
+                self.delivery.pop(umo, None)
+                self.targets.pop(umo, None)
+                self.session_meta.pop(umo, None)
+                if not self.targets:
+                    # Polling stops without targets. Start from the next successful snapshot.
+                    self.initialized = False
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
 
     def get_session_meta(self, umo: str) -> dict[str, str]:
@@ -1938,7 +1968,39 @@ class SubscriptionStore:
                 return True
         return False
 
+    @contextmanager
+    def reserve_pushes(
+        self, data: RadarData,
+    ) -> Iterator[tuple[dict[str, PushPayload], dict[str, DeliveryState]]]:
+        """Commit discovery and per-session reservations together before sending.
+
+        Callers stage changed sessions in the second mapping, never in the live
+        delivery states. No awaits or outbound messages inside this transaction.
+        """
+        previous = (
+            self.initialized, self.pushed_codes.copy(), self.pushed_maintenance.copy(),
+            self.pushed_last_seen.copy(), self.delivery,
+        )
+        updates: dict[str, DeliveryState] = {}
+        try:
+            payloads, changed = self._discover(data)
+            yield payloads, updates
+            if updates:
+                self.delivery = {**self.delivery, **updates}
+            if changed or updates:
+                self._save()
+        except BaseException:
+            (
+                self.initialized, self.pushed_codes, self.pushed_maintenance,
+                self.pushed_last_seen, self.delivery,
+            ) = previous
+            raise
+
     def compute_push_payloads(self, data: RadarData) -> dict[str, PushPayload]:
+        with self.reserve_pushes(data) as (payloads, _):
+            return payloads
+
+    def _discover(self, data: RadarData) -> tuple[dict[str, PushPayload], bool]:
         """Determine unseen active codes & upcoming/ongoing maintenance to push."""
         active_code_keys: dict[str, tuple[str, RedeemCode]] = {}
         processed_codes: set[str] = set()
@@ -1982,8 +2044,7 @@ class SubscriptionStore:
             self.pushed_maintenance.update(active_maint_keys.keys())
             self._prune_pushed_keys(known_keys, data.generated_at)
             self.initialized = True
-            self._save()
-            return {}
+            return {}, True
 
         new_codes_by_game: dict[str, list[RedeemCode]] = {}
         for key, (gid, code_obj) in active_code_keys.items():
@@ -2013,9 +2074,7 @@ class SubscriptionStore:
             # Remember extensions even when there is nothing new to send.
             extended = processed_codes - self.pushed_codes
             self.pushed_codes.update(extended)
-            if self._prune_pushed_keys(known_keys, data.generated_at) or extended:
-                self._save()
-            return {}
+            return {}, self._prune_pushed_keys(known_keys, data.generated_at) or bool(extended)
 
         payloads: dict[str, PushPayload] = {}
         for umo, sub_games in self.targets.items():
@@ -2026,8 +2085,7 @@ class SubscriptionStore:
         self.pushed_codes.update(processed_codes)
         self.pushed_maintenance.update(active_maint_keys.keys())
         self._prune_pushed_keys(known_keys, data.generated_at)
-        self._save()
-        return payloads
+        return payloads, True
 
     def compute_push_notifications(self, data: RadarData) -> dict[str, str]:
         """Determine unseen active codes & upcoming/ongoing maintenance to push."""

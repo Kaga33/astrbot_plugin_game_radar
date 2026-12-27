@@ -15,6 +15,7 @@ _HAS_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 ServerRegion = Literal["cn", "global"]
 ALL_SERVERS: tuple[ServerRegion, ...] = ("cn", "global")
+EXPIRY_CONFLICT = "期限待核实"
 
 
 def _normalize_tags(values: list[str]) -> list[str]:
