@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from .adapters import discover_adapters
+from .briefing import scoped_data, today
 from .card_renderer import export_card_artifact
 from .code_ranking import is_valid_active_code
 from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
@@ -15,7 +16,7 @@ from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge, run_adapter
-from .models import RadarData, filter_legacy_compatible_data
+from .models import ManualOverride, RadarData, filter_legacy_compatible_data
 from .render_card import (
     build_codes_card_html,
     build_games_card_html,
@@ -23,6 +24,7 @@ from .render_card import (
     build_help_text,
     build_maintenance_card_html,
     build_subs_card_html,
+    build_today_card_html,
 )
 from .render_readme import has_radar_markers, render_dashboard, update_readme
 from .service import (
@@ -239,6 +241,16 @@ def main(argv: list[str] | None = None) -> int:
         help="导出静态 HTML 停服维护情报卡片到指定路径并退出",
     )
     parser.add_argument(
+        "--export-today-html", help="从本地快照导出今日雷达卡片",
+    )
+    parser.add_argument(
+        "--snapshot", type=Path, help="指定离线卡片的输入文件，不发起网络请求",
+    )
+    parser.add_argument(
+        "--card-time", choices=("now", "snapshot"), default="now",
+        help="导出时按当前时间重算状态，或选择 snapshot 复现原快照",
+    )
+    parser.add_argument(
         "--export-games-html",
         default=None,
         help="导出静态 HTML 支持游戏清单卡片到指定路径并退出",
@@ -279,63 +291,72 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("已导出%s（mode=%s）：%s", label, res.mode, exported_path)
         return 0
 
-    if args.export_help_html:
-        history = _load_best_history(LATEST_PATH)
-        html_doc = build_help_card_html(
-            radar_data=history,
-            data_source="cache" if history is not None else "",
-            theme=args.card_theme,
+    exports = [value for name, value in vars(args).items() if name.startswith("export_") and value]
+    if len(exports) > 1 or (not exports and args.snapshot):
+        logger.error("请指定一项卡片导出指令")
+        return 2
+    if exports:
+        snapshot = args.snapshot
+        protected = [LATEST_PATH, LATEST_PATH.with_name("latest_v2.json"), MANUAL_PATH, README_PATH]
+        if snapshot:
+            protected.append(snapshot)
+        if Path(exports[0]).resolve() in {path.resolve() for path in protected}:
+            logger.error("卡片输出路径不能覆盖输入快照、人工规则或项目说明")
+            return 2
+        history = load_history(snapshot) if snapshot else _load_best_history(LATEST_PATH)
+        if not history and (snapshot or args.export_today_html):
+            logger.error("未找到可读的本地快照")
+            return 1
+        ref = now_cn()
+        src = ""
+        if history:
+            published = history.generated_at
+            if args.card_time == "snapshot":
+                ref = published
+                src = "快照回放"
+            else:
+                # The input already contains publication rules. Time transitions only.
+                installed = [a for a in discover_adapters() if a.game_id in history.games]
+                history = merge(history, {}, ManualOverride(), installed, ref)
+                history._published_at = published
+                src = f"按 {ref:%m-%d %H:%M} 重算"
+            if snapshot and snapshot.name == "latest.json":
+                history._snapshot_notice = "兼容数据，中文码暂无法确认"
+        card_options = dict(
+            radar_data=history, data_source=src, theme=args.card_theme, now=ref,
         )
+
+    if args.export_help_html:
+        html_doc = build_help_card_html(**card_options)
         return _export_card(args.export_help_html, html_doc, build_help_text(), "帮助卡片")
     if args.export_subs_html:
-        history = _load_best_history(LATEST_PATH)
-        sample_subs = {
-            "wuthering_waves": ["cn", "global"],
-            "zzz": ["cn"],
-        }
-        html_doc = build_subs_card_html(
-            sample_subs,
-            radar_data=history,
-            data_source="cache" if history is not None else "",
-            enable_push=True,
-            theme=args.card_theme,
-        )
+        sample = {"wuthering_waves": ["cn", "global"], "zzz": ["cn"]}
+        html_doc = build_subs_card_html(sample, enable_push=True, **card_options)
         return _export_card(args.export_subs_html, html_doc, "", "订阅卡片")
     if args.export_games_html:
-        history = _load_best_history(LATEST_PATH)
-        html_doc = build_games_card_html(
-            radar_data=history,
-            data_source="cache" if history is not None else "",
-            theme=args.card_theme,
-        )
+        html_doc = build_games_card_html(**card_options)
         return _export_card(
             args.export_games_html, html_doc, format_games_message(), "支持游戏卡片"
         )
-    if args.export_codes_html or args.export_maint_html:
+    if args.export_codes_html or args.export_maint_html or args.export_today_html:
         try:
             gid, srv = parse_game_and_server(args.game, args.server)
         except ValueError as exc:
             logger.error("%s", exc)
             return 2
-        history = _load_best_history(LATEST_PATH)
-        src = "cache" if history is not None else ""
+        if args.export_today_html:
+            view = scoped_data(history, gid, srv)
+            scope = " · ".join(filter(None, (args.game, args.server))) or "全部游戏"
+            report = today(view, ref, scope)
+            html_doc = build_today_card_html(report, **card_options)
+            return _export_card(args.export_today_html, html_doc, report.text(ref), "今日雷达")
         if args.export_codes_html:
-            html_doc = build_codes_card_html(
-                radar_data=history,
-                game_id=gid,
-                server=srv,
-                data_source=src,
-                theme=args.card_theme,
-            )
+            html_doc = build_codes_card_html(game_id=gid, server=srv, **card_options)
             fallback = format_codes_message(history, gid, server=srv) if history else ""
             return _export_card(args.export_codes_html, html_doc, fallback, "兑换码总览卡片")
         html_doc = build_maintenance_card_html(
-            radar_data=history,
             maint_by_game=collect_maintenance_by_game(history, gid, server=srv) if history else [],
-            game_id=gid,
-            server=srv,
-            data_source=src,
-            theme=args.card_theme,
+            game_id=gid, server=srv, **card_options,
         )
         fallback = format_maintenance_message(history, gid, server=srv) if history else ""
         return _export_card(args.export_maint_html, html_doc, fallback, "停服维护卡片")

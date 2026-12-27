@@ -1,0 +1,238 @@
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+from test_astrbot_plugin import _collect, _install_astrbot_stubs, _load_plugin_as_package
+
+from src import briefing
+from src.claims import ClaimStore
+from src.config import CN_TZ
+from src.main import main as cli
+from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
+from src.render_card import build_today_card_html
+
+NOW = datetime(2026, 12, 27, 12, tzinfo=CN_TZ)
+DAY = timedelta(days=1)
+
+
+def code(value, *, gid="zzz", server="cn", age=3, expiry=None, **extra):
+    return RedeemCode(
+        code=value, game_id=gid, server=server, first_seen_at=NOW - DAY * age, updated_at=NOW,
+        expire_at=expiry, **extra,
+    )
+
+
+def window(server="cn", *, offset=10, status="upcoming", **extra):
+    start = NOW + timedelta(minutes=offset)
+    return MaintenanceInfo(
+        game_id="zzz", server=server, title=extra.pop("title", "停机维护"),
+        start_time=start, end_time=extra.pop("end_time", start + timedelta(hours=2)),
+        updated_at=NOW, status=status, **extra,
+    )
+
+
+def sample():
+    return RadarData(
+        generated_at=NOW, games={
+            "zzz": GameData(
+                name="绝区零", codes=[
+                    code("FRESH", age=0, rewards="菲林×50", channel="仅限 PC"),
+                    code("CNONLY", expiry=NOW + DAY, rewards="菲林×300"),
+                    code("无截止时间", age=13, tags=["在架"]),
+                    code("OLDHIST", tags=["往期"], age=0, expiry=NOW + DAY),
+                    code("CUTOFF", age=0, expiry=NOW),
+                    code("NEARER", age=0, expiry=NOW + timedelta(hours=12)),
+                    code("ROUND", age=0, expiry=NOW + DAY * 30,
+                         tags=["官方重发 2026-12-27 09:00:00"],
+                         source_url="https://example.org/post"),
+                ],
+                maintenance=[
+                    window(), window("global"),
+                    window(offset=-30, status="ongoing", compensation="菲林×80"),
+                    window(offset=-600, status="completed", title="国服延期",
+                           end_time=None, end_time_estimated=True),
+                ],
+            ),
+            "hsr": GameData(
+                name="星铁", codes=[
+                    code("DUAL", gid="hsr", expiry=NOW + DAY * 7),
+                    code("DUAL", gid="hsr", server="global", expiry=NOW + DAY * 7),
+                    code("OUTSIDE", gid="hsr", expiry=NOW + DAY * 7 + timedelta(seconds=1)),
+                ],
+            ),
+        },
+    )
+
+
+def test_today_window_new_reissue_deadlines_and_history():
+    data = sample()
+    result = briefing.today(data, NOW, "全部游戏")
+    text = result.text(NOW)
+    assert "1 个区服维护中" in text and "2 个即将维护" in text
+    assert "国服 / 国际服" in text and "10 分钟后" in text and "菲林×80" in text
+    assert "官方重发" in text and "ROUND" in text and "仅限 PC" in text
+    assert text.count("NEARER") == 1 and "12-27 晚兑换" in text
+    for code_ in ("OLDHIST", "CUTOFF", "DUAL", "无截止时间", "OUTSIDE"):
+        assert code_ not in text
+    assert [c.code for c in briefing.expiring(data, NOW, 7)] == [
+        "NEARER", "CNONLY", "DUAL", "DUAL",
+    ]
+    assert "开服时间未确认" in briefing.maintenance_history(data)
+    assert "已过期" in briefing.lookup(data, "CUTOFF", NOW)
+    assert "往期" in briefing.lookup(data, "OLDHIST", NOW)
+    assert "截止时间 未公布" in briefing.lookup(data, "无截止时间", NOW)
+    assert "未收录" in briefing.lookup(data, "MISS", NOW)
+
+
+def test_card_escapes_text_and_restricts_external_links():
+    data = sample()
+    row = data.games["zzz"].codes[0]
+    row.rewards = "<script>boom()</script>"
+    row.source_url = "https://example.org/post?board=300&key=secret&thread=100#token"
+    report = briefing.today(data, NOW, "群组 <tag>")
+    html = build_today_card_html(report, radar_data=data, now=NOW, theme="auto")
+    assert "theme-light" in html and "data:image/" in html and "width=860" in html
+    assert "&lt;tag&gt;" in html and "&lt;script&gt;" in html and "<script>" not in html
+    assert "https://example.org" not in html
+    text = briefing.lookup(data, "FRESH", NOW)
+    assert "board=300&thread=100" in text and "secret" not in text
+    row.source_url = "https://name:pass@example.org/post"
+    assert "example.org" not in briefing.lookup(data, "FRESH", NOW)
+
+
+def test_expiry_tiebreaks_and_conservative_limits():
+    data = sample()
+    data.games["zzz"].codes.append(code("XTRA", expiry=NOW + DAY, rewards="菲林×100"))
+    assert [c.code for c in briefing.expiring(data, NOW, 1)] == ["NEARER", "CNONLY", "XTRA"]
+    assert briefing.split_days("星铁 2天 日服") == ("星铁 日服", 2)
+    for invalid in ("0天", "31天", "3天 7天"):
+        with pytest.raises(ValueError):
+            briefing.split_days(invalid)
+    assert briefing.split_page("星铁 第2页") == ("星铁", 2)
+    assert briefing.split_page("page 12") == ("", 12)
+    with pytest.raises(ValueError):
+        briefing.split_page("第0页")
+    with pytest.raises(ValueError):
+        briefing.page_slice(14, 3, 10)
+
+
+def test_subscription_intersection_and_7_day_preview():
+    data = sample()
+    assert not briefing.scoped_data(data, None, "global", {"zzz": ["cn"]}).games
+    hsr = briefing.scoped_data(data, targets={"hsr": ["cn"]})
+    report = briefing.today(hsr, NOW, "当前订阅")
+    assert report.headline == "未来 7 天有 1 条码到期"
+    assert "DUAL" in report.text(NOW) and "国际服" not in report.text(NOW)
+    hsr.games["hsr"].codes.clear()
+    assert not briefing.today(hsr, NOW, "星铁").rows
+
+
+@pytest.fixture
+def runner(tmp_path, monkeypatch):
+    _install_astrbot_stubs(monkeypatch, tmp_path)
+    module = _load_plugin_as_package(monkeypatch)
+    monkeypatch.setattr(module, "now_cn", lambda: NOW)
+    plugin = module.GameRadarPlugin(module.Context())
+    plugin.service.get_data = AsyncMock(return_value=(sample(), "remote"))
+    ev = module.AstrMessageEvent()
+
+    async def command(raw):
+        ev.message_str = "[主人(1)] /radar " + raw
+        return await _collect(plugin.cmd_radar(ev))
+
+    return plugin, ev, command
+
+
+async def test_briefing_commands_subscriptions_and_fallback(runner):
+    plugin, ev, run = runner
+    await run("sub 星铁国服")
+    plugin.html_render = AsyncMock(return_value="https://example.org/radar.jpg")
+    assert (await run("今日 light"))[0].startswith("[IMAGE:")
+    html = plugin.html_render.await_args.args[0]
+    assert "theme-light" in html and "DUAL" in html and "CNONLY" not in html
+    assert "当前订阅" in (await run("today text"))[0]
+    assert "CNONLY" in (await run("今日 全部 text"))[0]
+    assert "暂无可用数据" in (await run("今日 国际服 text"))[0]
+    details, pure = await run("临期 7天")
+    assert "星铁" in details and "国际服" not in details and pure == "DUAL"
+    details, pure = await run("临期 7天 全部")
+    assert pure == "NEARER\nCNONLY\nDUAL"
+    assert details.count("DUAL") == 2  # retain rewards per server
+    assert "仅限 PC" in (await run("查码 fresh"))[0]
+    assert "未确认" in (await run("维护历史 绝区零"))[0]
+    plugin.html_render = AsyncMock(side_effect=RuntimeError("unavailable"))
+    assert "新码" in (await run("今日 绝区零"))[0]
+    plugin.service.get_data = AsyncMock(side_effect=ValueError("private-token"))
+    assert "private-token" not in (await run("今日"))[0]
+
+
+async def test_claim_commands_private_by_actor_game_region_and_issue(runner, tmp_path):
+    plugin, event, run = runner
+    event.sender_id = "private-user-id"
+    assert "匹配多条" in (await run("已领 DUAL"))[0]
+    assert not (tmp_path / "claims.json").exists()
+    assert "已标记" in (await run("已领 DUAL 星铁 国服"))[0]
+    assert "不重复" in (await run("已领 DUAL 星铁 国服"))[0]
+    saved = (tmp_path / "claims.json").read_text(encoding="utf-8")
+    assert all(value not in saved for value in ("private-user-id", "DUAL", "qq:group"))
+    plugin.claims = ClaimStore(tmp_path)
+    assert "DUAL" not in (await run("未领 星铁 国服 text"))[0]
+    assert "DUAL" in (await run("未领 星铁 国际服 text"))[0]
+    # Group messages remain independent of the member's checkmarks.
+    assert "DUAL" in (await run("临期 7天 星铁 国服 text"))[0]
+    event.sender_id = "bob"
+    assert "DUAL" in (await run("未领 星铁 国服 text"))[0]
+    event.sender_id = "private-user-id"
+    assert "已撤销" in (await run("撤销 DUAL 星铁 国服"))[0]
+    assert "DUAL" in (await run("未领 星铁 国服 text"))[0]
+    assert "没有匹配" in (await run("已领 OLDHIST"))[0]
+    assert "已清空" in (await run("已领 清空 确认"))[0]
+    event.sender_id = ""
+    assert "身份" in (await run("已领 FRESH"))[0]
+
+
+def test_claim_lifecycle_and_damaged_file(tmp_path):
+    store = ClaimStore(tmp_path)
+    owner = store.owner("qq", "bot", "user")
+    row = code("SAME")
+    store.set(owner, row, NOW, undo=False)
+    row.rewards = "new"
+    row.expire_at = NOW + DAY
+    assert store.has(owner, row)
+    assert not store.has(store.owner("qq", "bot2", "user"), row)
+    assert not store.has(owner, code("SAME", gid="hsr"))
+    assert not store.has(owner, code("SAME", age=0))
+    store.path.write_text("invalid", encoding="utf-8")
+    with pytest.raises(ValueError, match="暂不可读"):
+        ClaimStore(tmp_path).set(owner, row, NOW, undo=True)
+    assert store.path.read_text() == "invalid"
+
+
+async def test_code_pagination_keeps_sort_and_does_not_mutate_data(runner):
+    plugin, event, run = runner
+    snap = sample()
+    snap.games["zzz"].codes = [code(f"ITEM{i:03}", rewards=f"菲林×{i}") for i in range(13)]
+    plugin.service.get_data = AsyncMock(return_value=(snap, "cache"))
+    header, text = await run("兑换码 绝区零 第2页 text")
+    assert "2/2" in header and text.count("ITEM") == 3 and "ITEM000" in text
+    assert "ITEM012" not in text
+    assert "共 2 页" in (await run("codes zzz page 3"))[0]
+    assert (await run("codes zzz text"))[0].count("ITEM") == 13
+
+
+def test_cli_replay_and_now_are_distinct_and_read_only(tmp_path, monkeypatch):
+    data = sample()
+    path = tmp_path / "latest_v2.json"
+    initial = data.model_dump_json()
+    path.write_text(initial, encoding="utf-8")
+    dest = tmp_path / "card.html"
+    monkeypatch.setattr("src.main.now_cn", lambda: NOW + DAY)
+    command = ["--snapshot", str(path), "--export-codes-html", str(dest)]
+    assert cli(command) == 0
+    assert "CNONLY" not in dest.read_text()
+    assert cli([*command, "--card-time", "snapshot"]) == 0
+    assert "CNONLY" in dest.read_text()
+    assert cli(["--snapshot", str(path), "--export-today-html", str(dest)]) == 0
+    assert "今日雷达" in dest.read_text()
+    assert cli(["--snapshot", str(path), "--export-today-html", str(path)]) == 2
+    assert path.read_text(encoding="utf-8") == initial

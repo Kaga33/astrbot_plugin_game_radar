@@ -22,9 +22,12 @@ except ImportError:  # pragma: no cover - fallback when message_components is un
     Plain = None  # type: ignore[assignment]
 
 if __package__:
+    from .src import briefing
+    from .src.claims import ClaimStore
+    from .src.config import now_cn
     from .src.http_client import format_http_error
     from .src.llm_parser import LLMParser
-    from .src.regions import excludes_region
+    from .src.regions import REGION_NAMES, excludes_region
     from .src.render_card import (
         build_codes_card_html,
         build_games_card_html,
@@ -32,6 +35,7 @@ if __package__:
         build_help_text,
         build_maintenance_card_html,
         build_subs_card_html,
+        build_today_card_html,
     )
     from .src.service import (
         ALL_TARGET_TOKENS,
@@ -53,9 +57,12 @@ if __package__:
         subscription_summary,
     )
 else:  # pragma: no cover - fallback when loaded directly as top-level module
+    from src import briefing
+    from src.claims import ClaimStore
+    from src.config import now_cn
     from src.http_client import format_http_error
     from src.llm_parser import LLMParser
-    from src.regions import excludes_region
+    from src.regions import REGION_NAMES, excludes_region
     from src.render_card import (
         build_codes_card_html,
         build_games_card_html,
@@ -63,6 +70,7 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
         build_help_text,
         build_maintenance_card_html,
         build_subs_card_html,
+        build_today_card_html,
     )
     from src.service import (
         ALL_TARGET_TOKENS,
@@ -124,6 +132,12 @@ _FORWARD_SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"aiocqhttp"})
 _DEFAULT_FORWARD_UIN = "10000"
 _LLM_TOOL_FORWARD_THRESHOLD = 5
 _CODES_PER_FORWARD = 50
+_BRIEF_COMMANDS = {
+    "今日": "today", "today": "today", "临期": "expiry", "expiry": "expiry",
+    "查码": "lookup", "lookup": "lookup", "维护历史": "history", "history": "history",
+    "已领": "claim", "claim": "claim", "撤销": "undo", "undo": "undo",
+    "未领": "unclaimed", "unclaimed": "unclaimed",
+}
 
 _HELP_CARD_RENDER_OPTIONS: dict[str, Any] = {
     "type": "jpeg",
@@ -438,6 +452,7 @@ class GameRadarPlugin(Star):
             bundled_latest_path=bundled_latest,
         )
         self.subscriptions = SubscriptionStore(self.data_dir)
+        self.claims = ClaimStore(self.data_dir)
         self._push_task: asyncio.Task[None] | None = None
 
         if self.enable_push:
@@ -914,12 +929,21 @@ class GameRadarPlugin(Star):
         )
         cleaned_query, wants_text, theme = _split_query_and_card_flags(raw_query, self.card_theme)
         try:
+            cleaned_query, page = briefing.split_page(cleaned_query)
             gid, srv = parse_game_and_server(cleaned_query)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
             data, source = await self.service.get_data()
+            if page is not None:
+                try:
+                    data, label = briefing.page_data(data, gid, srv, page, codes=True)
+                except ValueError as exc:
+                    yield event.plain_result(str(exc))
+                    return
+                if label:
+                    yield event.plain_result(label)
             for res in await self._build_codes_results(
                 event,
                 data,
@@ -944,12 +968,21 @@ class GameRadarPlugin(Star):
         )
         cleaned_query, wants_text, theme = _split_query_and_card_flags(raw_query, self.card_theme)
         try:
+            cleaned_query, page = briefing.split_page(cleaned_query)
             gid, srv = parse_game_and_server(cleaned_query)
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
         try:
             data, source = await self.service.get_data()
+            if page is not None:
+                try:
+                    data, label = briefing.page_data(data, gid, srv, page, codes=False)
+                except ValueError as exc:
+                    yield event.plain_result(str(exc))
+                    return
+                if label:
+                    yield event.plain_result(label)
             for res in await self._build_maintenance_results(
                 event,
                 data,
@@ -977,6 +1010,10 @@ class GameRadarPlugin(Star):
         subcmd = parts[0].lower()
         rest = parts[1].strip() if len(parts) > 1 else ""
 
+        if subcmd in _BRIEF_COMMANDS:
+            async for res in self.radar_briefing(event, _BRIEF_COMMANDS[subcmd], rest):
+                yield res
+            return
         if subcmd == "status":
             async for res in self.radar_status(event, rest):
                 yield res
@@ -1026,6 +1063,111 @@ class GameRadarPlugin(Star):
 
         async for res in self.radar_status(event, tail):
             yield res
+
+    async def _briefing_data(self) -> tuple[Any, str]:
+        try:
+            return await self.service.get_data()
+        except Exception as exc:
+            # Validation / HTTP errors may include response bodies. Only show input errors.
+            raise RuntimeError("同步失败") from exc
+
+    def _claim_owner(self, event: AstrMessageEvent) -> str:
+        account = event.unified_msg_origin.split(":", 1)[0]
+        return self.claims.owner(_get_platform_name(event) or account, account, _actor_id(event))
+
+    def _record_claim(self, data: Any, owner: str, code: str, *, undo: bool) -> str:
+        now = now_cn()
+        candidates = [
+            c for c in briefing.code_matches(data, code)
+            if (self.claims.has(owner, c) if undo else briefing.active(c, now))
+        ]
+        if not candidates:
+            return "没有找到匹配的已领记录。" if undo else "没有匹配的有效兑换码，未做标记。"
+        if len(candidates) != 1:
+            names = "、".join(briefing.row_name(data, c) for c in candidates[:6])
+            return f"匹配多条（{names}），请在码后指定游戏和区服，未做更改。"
+        row = candidates[0]
+        result = self.claims.set(owner, row, now, undo=undo)
+        return f"{briefing.row_name(data, row)} · {row.code} · {result}。"
+
+    async def radar_briefing(self, event: AstrMessageEvent, topic: str, raw: str) -> Any:
+        """今日摘要、临期、查码、维护历史与个人领取记录。"""
+        try:
+            owner = ""
+            if topic in {"claim", "undo", "unclaimed"}:
+                owner = self._claim_owner(event)
+            if topic == "claim" and raw == "清空 确认":
+                self.claims.clear(owner)
+                yield event.plain_result("已清空你在本平台的全部已领记录。")
+                return
+            if topic in {"lookup", "claim", "undo"}:
+                code, gid, region = briefing.split_code(raw)
+                data, _ = await self._briefing_data()
+                view = briefing.scoped_data(data, gid, region)
+                if topic == "lookup":
+                    result = briefing.lookup(view, code, now_cn())
+                else:
+                    result = self._record_claim(view, owner, code, undo=topic == "undo")
+                yield event.plain_result(result)
+                return
+
+            query, wants_text, theme = _split_query_and_card_flags(raw, self.card_theme)
+            query, page = briefing.split_page(query)
+            days = 7
+            if topic == "expiry":
+                query, days = briefing.split_days(query)
+            if topic == "today" and page:
+                raise ValueError("今日摘要最多显示 6 项，请按游戏或区服缩小范围。")
+            all_games = query == "全部" or query.startswith("全部 ")
+            if all_games:
+                query = query[2:].strip()
+            gid, region = parse_game_and_server(query)
+            subs = self.subscriptions.get_subscription_details(event.unified_msg_origin)
+            follow = bool(subs) and not all_games and topic != "history"
+            follow = follow and (not gid or gid in subs)
+            data, source = await self._briefing_data()
+            now = now_cn()
+            view = briefing.scoped_data(data, gid, region, subs if follow else None)
+            scope = "当前订阅" if follow else "全部游戏"
+            if gid:
+                scope = view.games[gid].name if gid in view.games else gid
+                if follow and not region:
+                    scope = subscription_summary({gid: subs[gid]})
+            if region:
+                scope += " · " + REGION_NAMES[region]
+            if not view.games:
+                yield event.plain_result("所选范围暂无可用数据。用“全部”可查询订阅外的游戏。")
+                return
+            if topic == "history":
+                yield event.plain_result(briefing.maintenance_history(view, page or 1))
+                return
+            if topic == "today":
+                report = briefing.today(view, now, scope)
+                if not wants_text and report.rows and callable(getattr(self, "html_render", None)):
+                    html = build_today_card_html(
+                        report, radar_data=view, now=now, data_source=source,
+                        checked_at=self.service.get_last_checked_at(), theme=theme,
+                    )
+                    if image := await self._render_card_image(html, "今日雷达"):
+                        yield event.image_result(image)
+                        return
+                yield event.plain_result(report.text(now))
+                return
+            if topic == "unclaimed":
+                rows = [c for c in briefing.code_list(view, now) if not self.claims.has(owner, c)]
+                title = f"个人未标记 · {scope}"
+            else:
+                rows = briefing.expiring(view, now, days)
+                title = f"未来 {days} 天到期 · {scope}"
+            details, pure = briefing.code_page(view, rows, title, page or 1)
+            yield event.plain_result(details)
+            if pure and not wants_text:
+                yield event.plain_result(pure)
+        except ValueError as exc:
+            yield event.plain_result(str(exc))
+        except Exception as exc:
+            logger.warning("雷达摘要查询失败：%s", type(exc).__name__)
+            yield event.plain_result("查询或保存失败，请稍后重试。")
 
     async def radar_status(
         self, event: AstrMessageEvent, game: str = "", server: str = ""

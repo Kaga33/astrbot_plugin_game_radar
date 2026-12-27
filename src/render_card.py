@@ -2776,3 +2776,61 @@ def build_help_text(
         )
     lines.append("\n💡 也支持直接用自然语言向机器人提问（LLM Tool）。")
     return "\n".join(lines)
+
+
+def build_today_card_html(
+    briefing: Any, *, radar_data: Any, now: datetime,
+    data_source: str = "", checked_at: datetime | None = None,
+    theme: str | None = None, assets_dir: Path | None = None,
+) -> str:
+    """One screen of actionable changes. Input is a read-only, duck-typed briefing."""
+    esc = html.escape
+    resolved = resolve_card_theme(theme, now=now)
+    logo = load_logo_data_uri(assets_dir)
+    meta = _format_data_meta(radar_data, data_source, checked_at=checked_at)
+    body = []
+    for row in briefing.rows:
+        icon = load_game_icon_data_uri(row.game_id, row.title, assets_dir=assets_dir)
+        status = row.kind if row.kind in _STATUS_LABELS else "unknown"
+        token = f'<code>{esc(row.code)}</code>' if row.code else ""
+        body.append(
+            f'<article><img src="{icon}" width="45" height="45" alt="">'
+            f'<div><h2>{esc(row.title)}</h2>{token}<p>{esc(row.detail)}</p></div>'
+            f'<span class="sw-badge status-{status}">'
+            f'<span class="badge-label">{esc(row.label)}</span></span></article>'
+        )
+    if briefing.more:
+        body.append(f'<p class="more">另有 {int(briefing.more)} 项，按游戏查询可展开。</p>')
+    css = """
+      body { padding: 28px 32px; }
+      header time { font: 700 16px var(--font-mono); color: var(--ink-2); }
+      h1 { font-size: 21px; line-height: 1.45; margin: 20px 0 8px; }
+      article { display: grid; grid-template-columns: 45px minmax(0, 1fr) auto;
+        gap: 16px; padding: 16px 0; align-items: start; border-bottom: 1px solid var(--line); }
+      article img { border-radius: 9px; background: var(--icon-bg);
+        border: 1px solid var(--icon-border); }
+      article h2 { font-size: 18px; font-weight: 750; line-height: 1.4; }
+      article p, .more { margin-top: 4px; color: var(--ink-2); font-size: 16px; }
+      article div, header div, footer { overflow-wrap: anywhere; }
+      article code { display: block; font: 700 17px var(--font-mono);
+        color: var(--code-accent); margin-top: 5px; }
+      article .sw-badge { font-size: 15px; padding: 7px 10px; white-space: nowrap; }
+      footer { color: var(--muted); font-size: 14px; margin-top: 18px; }
+      footer b { color: var(--code-accent); display: block; font-size: 16px; margin-bottom: 6px; }
+    """
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" class="theme-{resolved}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=860, initial-scale=1">
+<title>今日雷达</title><style>{_build_shared_card_css()}{css}</style></head>
+<body>
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo}" width="54" height="54" alt="">
+      <div><div class="sw-title">今日雷达</div>
+      <div class="sw-sub">{esc(briefing.scope)} · 北京时间</div></div>
+    </div>
+    <time>{now:%Y-%m-%d %H:%M}</time>
+  </header>
+  <main><h1>{esc(briefing.headline)}</h1>{''.join(body)}</main>
+  <footer><b>{esc(briefing.hint)}</b>{esc(meta)}</footer>
+</body></html>"""
