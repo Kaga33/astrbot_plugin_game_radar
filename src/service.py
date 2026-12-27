@@ -32,8 +32,18 @@ from .models import (
     ManualOverride,
     RadarData,
     RedeemCode,
-    ServerRegion,
 )
+from .regions import (
+    PRECISE_FEEDS,
+    REGION_NAMES,
+    SUBREGIONS,
+    Scope,
+    excludes_region,
+    in_regions,
+    item_region,
+    matches_region,
+)
+from .snapshots import SnapshotMeta, SnapshotRejected, direct_issues, snapshot_kind, source_key
 
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
@@ -190,7 +200,7 @@ GAME_ALIASES: dict[str, str] = {
     "neverness_to_everness": "nte",
 }
 
-SERVER_ALIASES: dict[str, ServerRegion | None] = {
+SERVER_ALIASES: dict[str, Scope | None] = {
     "": None,
     "all": None,
     "全部": None,
@@ -210,14 +220,16 @@ SERVER_ALIASES: dict[str, ServerRegion | None] = {
     "外服": "global",
     "海外服": "global",
     "os": "global",
-    "日服": "global",
-    "jp": "global",
-    "台服": "global",
-    "tw": "global",
-    "韩服": "global",
-    "kr": "global",
-    "美服": "global",
-    "亚服": "global",
+    "日服": "jp",
+    "jp": "jp",
+    "台服": "tw",
+    "tw": "tw",
+    "韩服": "kr",
+    "kr": "kr",
+    "美服": "us",
+    "us": "us",
+    "亚服": "asia",
+    "asia": "asia",
 }
 
 ALL_TARGET_TOKENS = frozenset(key for key, value in SERVER_ALIASES.items() if value is None)
@@ -225,11 +237,6 @@ ALL_TARGET_TOKENS = frozenset(key for key, value in SERVER_ALIASES.items() if va
 _SERVER_SUFFIXES: tuple[str, ...] = tuple(
     sorted((k for k in SERVER_ALIASES if k), key=len, reverse=True)
 )
-
-_SERVER_LABEL: dict[ServerRegion, str] = {
-    "cn": "国服",
-    "global": "国际服",
-}
 
 _STATUS_TEXT = {
     "upcoming": "🟡 即将开始",
@@ -253,7 +260,7 @@ def _build_alias_map(adapters: Sequence[type[BaseGameAdapter]]) -> dict[str, str
 def _supported_servers_for(
     game_id: str,
     adapters: Sequence[type[BaseGameAdapter]],
-) -> list[ServerRegion]:
+) -> list[Scope]:
     for adapter in adapters:
         if adapter.game_id == game_id:
             srvs = tuple(getattr(adapter, "supported_servers", ALL_SERVERS))
@@ -263,12 +270,14 @@ def _supported_servers_for(
 
 
 def _canonical_servers(
-    servers: Sequence[ServerRegion],
-    allowed: Sequence[ServerRegion] = ALL_SERVERS,
-) -> list[ServerRegion]:
+    servers: Sequence[Scope],
+    allowed: Sequence[Scope] = ALL_SERVERS,
+) -> list[Scope]:
     allowed_set = set(allowed)
     selected = {s for s in servers if s in allowed_set}
-    return [s for s in ALL_SERVERS if s in selected]
+    if "global" in allowed_set and "global" not in selected:
+        selected.update(s for s in servers if s in SUBREGIONS)
+    return [s for s in REGION_NAMES if s in selected]
 
 
 def resolve_game_id(
@@ -290,8 +299,8 @@ def resolve_game_id(
     raise ValueError(f"未识别的游戏：{raw}。当前支持：{supported}")
 
 
-def resolve_server(query: str | None) -> ServerRegion | None:
-    """Resolve user-provided server label to 'cn', 'global', or None (all servers)."""
+def resolve_server(query: str | None) -> Scope | None:
+    """Preserve explicitly requested regions without changing the public server field."""
     raw = (query or "").strip()
     lowered = raw.lower()
     if lowered in SERVER_ALIASES:
@@ -302,7 +311,7 @@ def resolve_server(query: str | None) -> ServerRegion | None:
 def _parse_single_token(
     token: str,
     adapter_list: Sequence[type[BaseGameAdapter]],
-) -> tuple[str | None, ServerRegion | None, bool]:
+) -> tuple[str | None, Scope | None, bool]:
     """Parse one token into (game_id, server, has_explicit_server)."""
     raw = token.strip()
     lowered = raw.lower()
@@ -339,7 +348,7 @@ def parse_game_and_server(
     query: str | None = None,
     server: str | None = None,
     adapters: Sequence[type[BaseGameAdapter]] | None = None,
-) -> tuple[str | None, ServerRegion | None]:
+) -> tuple[str | None, Scope | None]:
     """Parse flexible '[game] [server]' inputs into (game_id, server)."""
     adapter_list = list(adapters) if adapters is not None else discover_adapters()
     raw_query = (query or "").strip()
@@ -382,13 +391,13 @@ def parse_subscription_targets(
     *,
     default_games: Sequence[str] = (),
     adapters: Sequence[type[BaseGameAdapter]] | None = None,
-) -> dict[str, list[ServerRegion]]:
+) -> dict[str, list[Scope]]:
     """Parse batch subscription expressions such as '鸣潮 原神全服 明日方舟国际服'."""
     adapter_list = list(adapters) if adapters is not None else discover_adapters()
     cleaned = (raw or "").strip()
 
     if cleaned.lower() in ALL_TARGET_TOKENS:
-        defaults: dict[str, list[ServerRegion]] = {}
+        defaults: dict[str, list[Scope]] = {}
         for item in default_games:
             gid = resolve_game_id(item, adapters=adapter_list)
             if gid is not None:
@@ -416,17 +425,22 @@ def parse_subscription_targets(
         else:
             entries.append([prev[0], srv, True])
 
-    merged: dict[str, set[ServerRegion]] = {}
+    merged: dict[str, set[Scope]] = {}
     for entry_gid, entry_srv, _ in entries:
         gid_str = str(entry_gid)
         allowed = _supported_servers_for(gid_str, adapter_list)
         bucket = merged.setdefault(gid_str, set())
         if entry_srv is None:
             bucket.update(allowed)
-        elif entry_srv in allowed:
+        elif entry_srv in allowed or entry_srv in PRECISE_FEEDS.get(gid_str, ()):
             bucket.add(entry_srv)
+        elif entry_srv in SUBREGIONS:
+            raise ValueError(
+                f"该游戏暂不支持精确订阅{REGION_NAMES[entry_srv]}，未修改订阅。"
+                "如需国际服全范围，请明确指定“国际服”。"
+            )
         else:
-            raise ValueError(f"{gid_str} 暂不支持区服：{_SERVER_LABEL[entry_srv]}")
+            raise ValueError(f"{gid_str} 暂不支持区服：{REGION_NAMES[entry_srv]}")
 
     return {
         gid: _canonical_servers(list(srvs), _supported_servers_for(gid, adapter_list))
@@ -449,6 +463,11 @@ class RadarService:
     ) -> None:
         self.data_dir = Path(data_dir)
         self.cache_path = self.data_dir / "cache.json"
+        self.meta_path = self.data_dir / "cache_meta.json"
+        self.full_path = self.data_dir / "cache_full.json"
+        self.snapshot = SnapshotMeta.load(self.meta_path, self.cache_path)
+        self.last_attempt: datetime | None = None
+        self.sync_errors: list[str] = []
         self.manual_path = self.data_dir / "manual_override.json"
         self.fetch_mode = fetch_mode
         self.data_url = data_url.strip() or DEFAULT_DATA_URL
@@ -471,6 +490,8 @@ class RadarService:
         self._use_shipped_rules = self.fetch_mode == "direct" or all(
             _is_project_snapshot(url) for url in self.data_urls
         )
+        if self.snapshot.kind != "unknown":
+            self._use_shipped_rules = self.snapshot.project or self.snapshot.kind == "direct"
 
     def _load_manual_safe(
         self, snapshot: RadarData | None = None, *, now: datetime | None = None
@@ -522,6 +543,8 @@ class RadarService:
         """Return timestamp of the latest successful sync (memory or local cache mtime)."""
         if self._memory_fetched_at is not None:
             return self._memory_fetched_at
+        if self.snapshot.checked_at is not None:
+            return self.snapshot.checked_at
         if self.cache_path.exists():
             try:
                 mtime = self.cache_path.stat().st_mtime
@@ -542,7 +565,10 @@ class RadarService:
         self._memory_data = data
         self._memory_fetched_at = now
         try:
+            if self.snapshot.kind == "full":
+                dump_json(data, self.full_path)
             dump_json(data, self.cache_path)
+            self.snapshot.save(self.meta_path, self.cache_path)
         except OSError as exc:
             logger.warning("写入缓存 %s 失败：%s", self.cache_path, exc)
 
@@ -550,6 +576,8 @@ class RadarService:
         errors: list[str] = []
         remote_data: RadarData | None = None
         candidate_urls = _expand_remote_fetch_urls(self.data_urls)
+        adapters = discover_adapters()
+        known_games = {adapter.game_id for adapter in adapters}
         async with build_client() as client:
             for index, url in enumerate(candidate_urls, start=1):
                 try:
@@ -560,7 +588,16 @@ class RadarService:
                         max_retries=0,
                         timeout=REMOTE_TIMEOUT,
                     )
-                    remote_data = RadarData.model_validate(raw)
+                    candidate = RadarData.model_validate(raw)
+                    project = _is_project_snapshot(url)
+                    kind = snapshot_kind(url)
+                    # The canonical mirror path identifies a publication *and* its format.
+                    identity = f"project/{kind}" if project else derive_jsdelivr_mirror(url) or url
+                    meta = self.snapshot.accept(
+                        candidate, source=source_key(identity), kind=kind, project=project,
+                        known_games=known_games, now=now, issues=errors,
+                    )
+                    remote_data = candidate
                     break
                 except Exception as exc:
                     # URLs and validation errors can contain private config or response bodies.
@@ -569,21 +606,26 @@ class RadarService:
                         if isinstance(exc, httpx.HTTPStatusError)
                         else type(exc).__name__
                     )
+                    if isinstance(exc, SnapshotRejected):
+                        reason = str(exc)
                     logger.debug("远程快照候选 %d 读取失败：%s", index, reason)
                     errors.append(f"候选 {index} ({reason})")
 
         if remote_data is None:
+            self.sync_errors = errors
             raise RuntimeError("远程快照不可用：" + "、".join(errors))
 
         self._remote_failed_at = None
-        self._use_shipped_rules = _is_project_snapshot(url)
-        return merge(
+        self._use_shipped_rules = meta.project
+        data = merge(
             history=remote_data,
             scraped={},
             manual=self._load_manual_safe(remote_data, now=now),
-            adapters=discover_adapters(),
+            adapters=adapters,
             now=now,
         )
+        self.snapshot = meta
+        return data
 
     async def _fetch_direct(self, history: RadarData | None, now: datetime) -> RadarData:
         adapters = discover_adapters()
@@ -595,116 +637,111 @@ class RadarService:
             for gid, res in results:
                 scraped[gid] = res
 
+        issues = direct_issues(scraped)
         if all(r.codes is None and r.maintenance is None for r in scraped.values()):
+            self.sync_errors.extend(issues)
             raise RuntimeError("所有游戏数据源直连抓取均失败")
 
         self._use_shipped_rules = True
-        return merge(
+        data = merge(
             history=history,
             scraped=scraped,
             manual=self._load_manual_safe(now=now),
             adapters=adapters,
             now=now,
         )
+        self.snapshot = SnapshotMeta(
+            checked_at=now, kind="direct", issues=issues,
+            versions=self.snapshot.versions, full_at=self.snapshot.full_at,
+            project_games=self.snapshot.project_games,
+        )
+        return data
 
     async def get_data(self, *, force_refresh: bool = False) -> tuple[RadarData, str]:
         """Fetch RadarData with caching, mode fallback, and status refresh."""
         async with self._lock:
-            now = now_cn()
-            adapters = discover_adapters()
-            existing = self._memory_data or load_history(self.cache_path)
+            data, source = await self._read_data(force_refresh=force_refresh)
+            meta = self.snapshot
+            if source != "bundled" and meta.coverage:
+                # The shared merger creates placeholders for every installed adapter.
+                # Do not advertise absent games as healthy for partial custom feeds.
+                games = {
+                    gid: game for gid, game in data.games.items()
+                    if gid in meta.coverage or game.codes or game.maintenance
+                }
+                data = data.model_copy(update={"games": games})
+                data._snapshot_notice = meta.notice
+                if meta.published_at != data.generated_at:
+                    data._published_at = meta.published_at
+            return data, source
 
-            if not force_refresh and existing is not None and self._is_cache_fresh(now):
-                refreshed = merge(
-                    history=existing,
-                    scraped={},
-                    manual=self._load_manual_safe(existing, now=now),
-                    adapters=adapters,
-                    now=now,
-                )
-                self._memory_data = refreshed
-                return refreshed, "cache"
+    async def _read_data(self, *, force_refresh: bool) -> tuple[RadarData, str]:
+        now = now_cn()
+        adapters = discover_adapters()
+        existing = self._memory_data or load_history(self.cache_path)
 
-            if (
-                not force_refresh
-                and self._fallback_served_at is not None
-                and timedelta(0) <= now - self._fallback_served_at < FALLBACK_FAIL_COOLDOWN
-            ):
-                if existing is not None:
-                    fallback = merge(
-                        history=existing,
-                        scraped={},
-                        manual=self._load_manual_safe(existing, now=now),
-                        adapters=adapters,
-                        now=now,
-                    )
-                    return fallback, "stale"
-                if self.bundled_latest_path and self.bundled_latest_path.exists():
-                    bundled = load_history(self.bundled_latest_path)
-                    if bundled is not None:
-                        fallback = merge(
-                            history=bundled,
-                            scraped={},
-                            manual=self._load_manual_safe(bundled, now=now),
-                            adapters=adapters,
-                            now=now,
-                        )
-                        return fallback, "bundled"
-
-            last_exc: Exception | None = None
-            skip_remote = (
-                not force_refresh
-                and self.fetch_mode == "auto"
-                and self._remote_failed_at is not None
-                and timedelta(0) <= now - self._remote_failed_at < REMOTE_FAIL_COOLDOWN
+        def refresh(snapshot: RadarData) -> RadarData:
+            return merge(
+                history=snapshot, scraped={}, manual=self._load_manual_safe(snapshot, now=now),
+                adapters=adapters, now=now,
             )
-            if self.fetch_mode in {"remote", "auto"} and not skip_remote:
-                try:
-                    data = await self._fetch_remote(now)
-                    self._fallback_served_at = None
-                    self._save_cache(data, now)
-                    return data, "remote"
-                except Exception as exc:
-                    last_exc = exc
-                    self._remote_failed_at = now
-                    logger.warning("远程拉取最新快照失败：%s", format_http_error(exc))
 
-            if self.fetch_mode in {"direct", "auto"}:
-                try:
-                    data = await self._fetch_direct(existing, now)
-                    self._fallback_served_at = None
-                    self._save_cache(data, now)
-                    return data, "direct"
-                except Exception as exc:
-                    last_exc = exc
-                    logger.warning("直连抓取失败：%s", format_http_error(exc))
-
+        def fallback() -> tuple[RadarData, str] | None:
             if existing is not None:
-                self._fallback_served_at = now
-                fallback = merge(
-                    history=existing,
-                    scraped={},
-                    manual=self._load_manual_safe(existing, now=now),
-                    adapters=adapters,
-                    now=now,
-                )
-                return fallback, "stale"
-
-            if self.bundled_latest_path and self.bundled_latest_path.exists():
+                return refresh(existing), "stale"
+            if self.bundled_latest_path:
                 bundled = load_history(self.bundled_latest_path)
                 if bundled is not None:
-                    self._fallback_served_at = now
-                    fallback = merge(
-                        history=bundled,
-                        scraped={},
-                        manual=self._load_manual_safe(bundled, now=now),
-                        adapters=adapters,
-                        now=now,
-                    )
-                    return fallback, "bundled"
+                    return refresh(bundled), "bundled"
+            return None
 
-            assert last_exc is not None
-            raise last_exc
+        if not force_refresh:
+            if existing is not None and self._is_cache_fresh(now):
+                self._memory_data = refresh(existing)
+                return self._memory_data, "cache"
+            if (
+                self._fallback_served_at is not None
+                and timedelta(0) <= now - self._fallback_served_at < FALLBACK_FAIL_COOLDOWN
+                and (cached := fallback())
+            ):
+                return cached
+
+        last_exc: Exception | None = None
+        self.last_attempt = now
+        self.sync_errors = []
+        skip_remote = (
+            not force_refresh
+            and self.fetch_mode == "auto"
+            and self._remote_failed_at is not None
+            and timedelta(0) <= now - self._remote_failed_at < REMOTE_FAIL_COOLDOWN
+        )
+        if self.fetch_mode in {"remote", "auto"} and not skip_remote:
+            try:
+                data = await self._fetch_remote(now)
+                self._fallback_served_at = None
+                self._save_cache(data, now)
+                return data, "remote"
+            except Exception as exc:
+                last_exc = exc
+                self._remote_failed_at = now
+                logger.warning("远程拉取最新快照失败：%s", format_http_error(exc))
+
+        if self.fetch_mode in {"direct", "auto"}:
+            try:
+                data = await self._fetch_direct(existing, now)
+                self._fallback_served_at = None
+                self._save_cache(data, now)
+                return data, "direct"
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("直连抓取失败：%s", format_http_error(exc))
+
+        if cached := fallback():
+            self._fallback_served_at = now
+            return cached
+
+        assert last_exc is not None
+        raise last_exc
 
 
 def _iter_target_games(data: RadarData, game_id: str | None) -> list[tuple[str, GameData]]:
@@ -726,14 +763,14 @@ def _filter_codes(
     codes: list[RedeemCode],
     *,
     include_expired: bool = False,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
 ) -> list[RedeemCode]:
     return filter_and_sort_codes(codes, include_expired=include_expired, server=server)
 
 
 def _code_server_meta(code: RedeemCode) -> str:
-    srv = _SERVER_LABEL.get(code.server, code.server)
-    return f"{srv} · {code.channel}" if code.channel else srv
+    srv = REGION_NAMES[item_region(code)]
+    return f"{srv} · {code.channel}" if code.channel and code.channel != srv else srv
 
 
 def _format_code_expiry_part(code: RedeemCode) -> str:
@@ -748,13 +785,15 @@ def _format_code_lines(
     codes: list[RedeemCode],
     *,
     include_expired: bool = False,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     limit: int | None = None,
 ) -> list[str]:
     selected = _filter_codes(codes, include_expired=include_expired, server=server)
     if not selected:
+        if server in SUBREGIONS:
+            return [f"  暂未收录可确认适用于{REGION_NAMES[server]}的兑换码。"]
         if server is not None:
-            return [f"  暂无{_SERVER_LABEL[server]}有效兑换码。"]
+            return [f"  暂无{REGION_NAMES[server]}有效兑换码。"]
         return ["  暂无有效兑换码。"]
     displayed = selected[:limit] if limit is not None and limit > 0 else selected
     lines: list[str] = []
@@ -776,10 +815,10 @@ def _format_code_lines(
 
 
 def _recent_maintenance(
-    items: Sequence[MaintenanceInfo], server: ServerRegion | None, limit: int
+    items: Sequence[MaintenanceInfo], server: Scope | None, limit: int
 ) -> list[MaintenanceInfo]:
     """Keep active notices and give each region space before repeating old entries."""
-    selected = [m for m in items if server is None or m.server == server]
+    selected = [m for m in items if matches_region(m, server)]
     live = [m for m in selected if m.status != "completed"]
     live.sort(key=lambda m: (m.status != "ongoing", m.start_time))
     regions = {m.region_key for m in live}
@@ -795,21 +834,19 @@ def _recent_maintenance(
 def _format_maint_lines(
     items: list[MaintenanceInfo],
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     limit: int = 2,
 ) -> list[str]:
     selected = _recent_maintenance(items, server, limit)
     if not selected:
         if server is not None:
-            return [f"  暂无近期{_SERVER_LABEL[server]}维护公告。"]
+            return [f"  暂无近期{REGION_NAMES[server]}维护公告。"]
         return ["  暂无近期维护公告。"]
     show_server = server is not None or any(m.server != "cn" for m in selected)
     lines: list[str] = []
     for m in selected:
-        srv_prefix = f"[{_SERVER_LABEL.get(m.server, m.server)}] " if show_server else ""
-        if m.region_key == "global:jp":
-            srv_prefix = "[日服] "
-        elif "转载" in m.title:
+        srv_prefix = f"[{REGION_NAMES[item_region(m)]}] " if show_server else ""
+        if "转载" in m.title:
             srv_prefix += "[转载] "
         ver = f"v{m.version} " if m.version else ""
         status = _STATUS_TEXT.get(m.status, m.status)
@@ -830,7 +867,7 @@ def format_codes_message(
     data: RadarData,
     game_id: str | None = None,
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     include_expired: bool = False,
 ) -> str:
     targets = _iter_target_games(data, game_id)
@@ -842,21 +879,29 @@ def format_codes_message(
     ]
     non_empty = [(gid, gdata, sel) for gid, gdata, sel in per_game if sel]
     if not non_empty and not include_expired:
-        srv_suffix = f"（{_SERVER_LABEL[server]}）" if server is not None else ""
+        if server in SUBREGIONS:
+            scope = targets[0][1].name if game_id else "全部游戏"
+            return f"【{scope}】暂未收录可确认适用于{REGION_NAMES[server]}的兑换码。"
+        if data._snapshot_notice:
+            scope = targets[0][1].name if game_id else "全部游戏"
+            return f"【{scope}】{data._snapshot_notice}。目前仅可查询已收录的英文数字码。"
+        srv_suffix = f"（{REGION_NAMES[server]}）" if server is not None else ""
         if game_id is not None:
             return f"【{targets[0][1].name}{srv_suffix}】当前暂无有效兑换码。"
-        return f"当前暂无{ _SERVER_LABEL[server] if server else '' }有效兑换码。"
+        return f"当前暂无{ REGION_NAMES[server] if server else '' }有效兑换码。"
 
     title = "🎁 游戏前瞻/活动兑换码"
     if server is not None:
-        title += f"（{_SERVER_LABEL[server]}）"
+        title += f"（{REGION_NAMES[server]}）"
     parts: list[str] = [title]
+    if data._snapshot_notice:
+        parts.append(data._snapshot_notice)
     for gid, gdata, _ in non_empty if not include_expired else per_game:
         parts.append(f"\n【{gdata.name} ({gid})】")
         parts.extend(
             _format_code_lines(gdata.codes, include_expired=include_expired, server=server)
         )
-    parts.append(f"\n更新时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+    parts.append(f"\n更新时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 
@@ -903,7 +948,7 @@ def _build_pure_code_nodes(
     nodes: list[tuple[str, str]] = []
     rank = 0
     for _, gname, items in codes_by_game:
-        mixed_servers = len({c.server for c in items}) > 1
+        mixed_servers = len({item_region(c) for c in items}) > 1
         for c in items:
             rank += 1
             if max_nodes is not None and rank > max_nodes:
@@ -912,9 +957,9 @@ def _build_pure_code_nodes(
             if len(reward_hint) > 22:
                 reward_hint = reward_hint[:21] + "…"
             sender = f"#{rank + rank_offset} {gname}"
-            if mixed_servers:
-                sender += f" · {_SERVER_LABEL[c.server]}"
-            if c.channel.startswith("仅限") or c.channel == "日服":
+            if mixed_servers or item_region(c) in SUBREGIONS:
+                sender += f" · {REGION_NAMES[item_region(c)]}"
+            if c.channel.startswith("仅限"):
                 sender += f" · {c.channel}"
             if reward_hint:
                 sender += f" · {reward_hint}"
@@ -957,9 +1002,9 @@ def _summarize_code_sources(codes: Sequence[RedeemCode], *, limit: int = 3) -> s
     unique: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for c in codes:
-        srv = _SERVER_LABEL.get(c.server, c.server)
+        srv = REGION_NAMES[item_region(c)]
         ch = c.channel.strip()
-        pair = (srv, ch)
+        pair = (srv, "" if ch == srv else ch)
         if pair not in seen:
             seen.add(pair)
             unique.append(pair)
@@ -982,7 +1027,7 @@ def build_codes_forward_bundle(
     data: RadarData,
     game_id: str | None = None,
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     include_expired: bool = False,
     max_pure_nodes: int | None = None,
 ) -> CodesForwardBundle | None:
@@ -1003,8 +1048,8 @@ def build_codes_forward_bundle(
         games_with_codes = _sort_games_by_top_reward(games_with_codes)
 
     total_codes = sum(len(items) for _, _, items in games_with_codes)
-    server_suffix = f"（{_SERVER_LABEL[server]}）" if server is not None else ""
-    updated_str = data.generated_at.strftime("%Y-%m-%d %H:%M")
+    server_suffix = f"（{REGION_NAMES[server]}）" if server is not None else ""
+    updated_str = data.content_time.strftime("%Y-%m-%d %H:%M")
     code_label = "兑换码" if include_expired else "有效兑换码"
 
     if game_id is not None:
@@ -1025,9 +1070,11 @@ def build_codes_forward_bundle(
         source_summary = _summarize_code_sources(all_selected)
         intro = (
             f"🎁【全游戏兑换码{server_suffix}】涵盖 {games_preview}（来自 {source_summary}），"
-            f"共 {total_codes} 个{code_label}（已按奖励价值排序，点击下方合并消息一键复制 👇）"
+            f"共 {total_codes} 个{code_label}（按游戏分组，组内按奖励价值排序，点击复制 👇）"
         )
 
+    if data._snapshot_notice:
+        intro += f"\n{data._snapshot_notice}"
     pure_nodes = _build_pure_code_nodes(games_with_codes, max_nodes=max_pure_nodes)
     overview_node = _build_text_overview_node(
         games_with_codes, updated_str, include_expired=include_expired
@@ -1048,7 +1095,7 @@ def collect_maintenance_by_game(
     data: RadarData,
     game_id: str | None = None,
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     limit_per_game: int = 4,
 ) -> list[tuple[str, str, list[MaintenanceInfo]]]:
     """Collect matching maintenance items grouped by game, omitting games with no records."""
@@ -1065,26 +1112,26 @@ def format_maintenance_message(
     data: RadarData,
     game_id: str | None = None,
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
 ) -> str:
     targets = _iter_target_games(data, game_id)
     if not targets:
         return "未找到该游戏的数据。"
     grouped = collect_maintenance_by_game(data, game_id, server=server)
     if not grouped:
-        srv_suffix = f"（{_SERVER_LABEL[server]}）" if server is not None else ""
+        srv_suffix = f"（{REGION_NAMES[server]}）" if server is not None else ""
         if game_id is not None:
             return f"【{targets[0][1].name}{srv_suffix}】当前暂无近期维护公告。"
-        return f"当前暂无{_SERVER_LABEL[server] if server else ''}近期维护公告。"
+        return f"当前暂无{REGION_NAMES[server] if server else ''}近期维护公告。"
 
     title = "🛠️ 游戏版本停服维护情报"
     if server is not None:
-        title += f"（{_SERVER_LABEL[server]}）"
+        title += f"（{REGION_NAMES[server]}）"
     parts: list[str] = [title]
     for gid, gname, items in grouped:
         parts.append(f"\n【{gname} ({gid})】")
         parts.extend(_format_maint_lines(items, server=server, limit=len(items)))
-    parts.append(f"\n更新时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+    parts.append(f"\n更新时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 
@@ -1093,7 +1140,7 @@ def format_overview_message(
     game_id: str | None = None,
     source_tag: str = "",
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
 ) -> str:
     targets = _iter_target_games(data, game_id)
     if not targets:
@@ -1101,19 +1148,24 @@ def format_overview_message(
     header = "📡 游戏前瞻与维护雷达"
     tags: list[str] = []
     if server is not None:
-        tags.append(_SERVER_LABEL[server])
+        tags.append(REGION_NAMES[server])
     if source_tag:
         tags.append(f"数据源：{source_tag}")
     if tags:
         header += f"（{'，'.join(tags)}）"
     parts: list[str] = [header]
+    if data._snapshot_notice:
+        parts.append(data._snapshot_notice)
     for gid, gdata in targets:
         parts.append(f"\n【{gdata.name} ({gid})】")
         parts.append("• 版本维护：")
         parts.extend(_format_maint_lines(gdata.maintenance, server=server))
         parts.append("• 有效兑换码：")
-        parts.extend(_format_code_lines(gdata.codes, include_expired=False, server=server))
-    parts.append(f"\n数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+        if data._snapshot_notice and not _filter_codes(gdata.codes, server=server):
+            parts.append("  未收录英文数字码，中文码暂无法确认。")
+        else:
+            parts.extend(_format_code_lines(gdata.codes, include_expired=False, server=server))
+    parts.append(f"\n数据生成时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 
@@ -1121,7 +1173,7 @@ def count_active_codes(
     data: RadarData,
     game_id: str | None = None,
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
 ) -> int:
     """Count active redeem codes across matching target games and optional server."""
     return sum(
@@ -1133,12 +1185,12 @@ def count_active_codes(
 def _format_overview_header(
     source_tag: str = "",
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
 ) -> str:
     header = "📡 游戏前瞻与维护雷达"
     tags: list[str] = []
     if server is not None:
-        tags.append(_SERVER_LABEL[server])
+        tags.append(REGION_NAMES[server])
     if source_tag:
         tags.append(f"数据源：{source_tag}")
     if tags:
@@ -1151,7 +1203,7 @@ def format_overview_without_codes(
     game_id: str | None = None,
     source_tag: str = "",
     *,
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     codes_intro: str | None = None,
 ) -> str:
     """Format maintenance overview outside message when codes are sent via forward nodes."""
@@ -1165,7 +1217,7 @@ def format_overview_without_codes(
         parts.extend(_format_maint_lines(gdata.maintenance, server=server))
     if codes_intro:
         parts.append(f"\n{codes_intro}")
-    parts.append(f"\n数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+    parts.append(f"\n数据生成时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 
@@ -1175,7 +1227,7 @@ def format_llm_radar_result(
     *,
     topic: str = "all",
     source_tag: str = "",
-    server: ServerRegion | None = None,
+    server: Scope | None = None,
     forwarded_codes: bool = False,
     mixed_delivery: bool = False,
     preview_limit: int = 5,
@@ -1205,8 +1257,10 @@ def format_llm_radar_result(
             source_tag, server=server
         )
         if is_codes_only and server is not None:
-            header += f"（{_SERVER_LABEL[server]}）"
+            header += f"（{REGION_NAMES[server]}）"
         parts: list[str] = [header]
+        if data._snapshot_notice:
+            parts.append(data._snapshot_notice)
         for gid, gdata in targets:
             parts.append(f"\n【{gdata.name} ({gid})】")
             if not is_codes_only:
@@ -1222,7 +1276,7 @@ def format_llm_radar_result(
                 )
             )
         time_label = "更新时间" if is_codes_only else "数据生成时间"
-        parts.append(f"\n{time_label}：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+        parts.append(f"\n{time_label}：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
         return "\n".join(parts)
 
     total_active = count_active_codes(data, game_id, server=server)
@@ -1232,7 +1286,9 @@ def format_llm_radar_result(
         else _format_overview_header(source_tag, server=server)
     ]
     if is_codes_only and server is not None:
-        parts[0] += f"（{_SERVER_LABEL[server]}）"
+        parts[0] += f"（{REGION_NAMES[server]}）"
+    if data._snapshot_notice:
+        parts.append(data._snapshot_notice)
 
     for gid, gdata in targets:
         active = _filter_codes(gdata.codes, include_expired=False, server=server)
@@ -1259,7 +1315,7 @@ def format_llm_radar_result(
         f"\n【系统提示】全部 {total_active} 个有效兑换码已{via}直接发送至当前会话。"
         "请仅结合以上维护状态与要点简短回复用户，切勿逐条复述兑换码或询问是否需要完整列表。"
     )
-    parts.append(f"数据生成时间：{data.generated_at.strftime('%Y-%m-%d %H:%M')} (+08:00)")
+    parts.append(f"数据生成时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
 
 
@@ -1283,7 +1339,7 @@ def format_games_message(
                 if v == adapter.game_id and k.lower() != adapter.display_name.lower()
             ]
         srvs = tuple(getattr(adapter, "supported_servers", ALL_SERVERS))
-        srv_text = " / ".join(_SERVER_LABEL.get(s, s) for s in srvs)
+        srv_text = " / ".join(REGION_NAMES.get(s, s) for s in srvs)
         alias_text = f" | 简称：{' / '.join(aliases)}" if aliases else ""
         lines.append(f"• {adapter.display_name} (`{adapter.game_id}`) — {srv_text}{alias_text}")
     lines.append("\n查询示例：/兑换码 鸣潮 或 /兑换码 绝区零 国际服")
@@ -1291,17 +1347,25 @@ def format_games_message(
     return "\n".join(lines)
 
 
-def format_servers_label(servers: Sequence[ServerRegion]) -> str:
+def format_servers_label(servers: Sequence[Scope]) -> str:
     ordered = _canonical_servers(servers)
     if not ordered:
         return "无"
     if len(ordered) == 1:
-        return f"仅{_SERVER_LABEL[ordered[0]]}"
-    return " / ".join(_SERVER_LABEL[s] for s in ordered)
+        return f"仅{REGION_NAMES[ordered[0]]}"
+    return " / ".join(REGION_NAMES[s] for s in ordered)
+
+
+def subscription_summary(subs: Mapping[str, Sequence[Scope]]) -> str:
+    names = {a.game_id: a.display_name for a in discover_adapters()}
+    return "、".join(
+        f"{names.get(gid, gid)} · {format_servers_label(srvs).removeprefix('仅')}"
+        for gid, srvs in subs.items()
+    )
 
 
 def format_subscriptions_message(
-    subs: Mapping[str, Sequence[ServerRegion]],
+    subs: Mapping[str, Sequence[Scope]],
     *,
     enable_push: bool = True,
     adapters: Sequence[type[BaseGameAdapter]] | None = None,
@@ -1327,22 +1391,22 @@ def format_subscriptions_message(
     return "\n".join(lines)
 
 
-def _normalize_loaded_servers(raw_servers: object) -> list[ServerRegion]:
+def _normalize_loaded_servers(raw_servers: object) -> list[Scope]:
     if not isinstance(raw_servers, list):
         return []
-    collected: list[ServerRegion] = []
+    collected: list[Scope] = []
     for item in raw_servers:
         token = str(item).strip().lower()
         if token and token in ALL_TARGET_TOKENS:
             return list(ALL_SERVERS)
-        if token in {"cn", "global"}:
+        if token in REGION_NAMES:
             collected.append(token)  # type: ignore[arg-type]
     return _canonical_servers(collected)
 
 
 def _build_push_payload(
     data: RadarData,
-    sub_games: Mapping[str, Sequence[ServerRegion]],
+    sub_games: Mapping[str, Sequence[Scope]],
     new_codes_by_game: Mapping[str, list[RedeemCode]],
     new_maint_by_game: Mapping[str, list[MaintenanceInfo]],
     *,
@@ -1359,9 +1423,9 @@ def _build_push_payload(
         srv_set = set(subscribed_servers)
         gdata = data.games.get(gid)
         gname = gdata.name if gdata else gid
-        raw_c_list = [c for c in new_codes_by_game.get(gid, []) if c.server in srv_set]
+        raw_c_list = [c for c in new_codes_by_game.get(gid, []) if in_regions(c, srv_set)]
         c_list = sort_codes_by_reward_value(raw_c_list)
-        m_list = [m for m in new_maint_by_game.get(gid, []) if m.server in srv_set]
+        m_list = [m for m in new_maint_by_game.get(gid, []) if in_regions(m, srv_set)]
         if not c_list and not m_list:
             continue
         sec: list[str] = [f"【{gname}】"]
@@ -1419,7 +1483,7 @@ def _build_push_payload(
                 f"共新增 {len(all_new)} 个有效兑换码（点击下方合并消息一键复制 👇）"
             )
         codes_nodes = _build_pure_code_nodes(code_games, rank_offset=rank_offset)
-        updated_str = data.generated_at.strftime("%Y-%m-%d %H:%M")
+        updated_str = data.content_time.strftime("%Y-%m-%d %H:%M")
         codes_overview_node = _build_text_overview_node(code_games, updated_str)
         codes_pure_text = format_pure_codes_text(code_games)
         codes_plain_fallback = "🎁 新增有效兑换码：\n\n" + "\n\n".join(code_plain_chunks)
@@ -1443,7 +1507,7 @@ class SubscriptionStore:
     def __init__(self, data_dir: Path) -> None:
         self.path = Path(data_dir) / "subscriptions.json"
         self.initialized: bool = False
-        self.targets: dict[str, dict[str, list[ServerRegion]]] = {}
+        self.targets: dict[str, dict[str, list[Scope]]] = {}
         self.session_meta: dict[str, dict[str, str]] = {}
         self.pushed_codes: set[str] = set()
         self.pushed_maintenance: set[str] = set()
@@ -1466,13 +1530,13 @@ class SubscriptionStore:
             if isinstance(raw, dict):
                 self.initialized = raw.get("initialized") is True
                 targets = raw.get("targets") or {}
-                parsed_targets: dict[str, dict[str, list[ServerRegion]]] = {}
+                parsed_targets: dict[str, dict[str, list[Scope]]] = {}
                 if isinstance(targets, dict):
                     for umo, val in targets.items():
                         umo_key = str(umo)
                         if isinstance(val, list):
                             # Legacy format: list[game_id] -> subscribe all servers
-                            game_map: dict[str, list[ServerRegion]] = {}
+                            game_map: dict[str, list[Scope]] = {}
                             for g in val:
                                 gid = g.strip() if isinstance(g, str) else ""
                                 if gid and gid not in game_map:
@@ -1539,11 +1603,11 @@ class SubscriptionStore:
     def subscribe_targets(
         self,
         umo: str,
-        game_servers: Mapping[str, Sequence[ServerRegion]],
+        game_servers: Mapping[str, Sequence[Scope]],
         *,
         platform_name: str = "",
         self_id: str = "",
-    ) -> dict[str, list[ServerRegion]]:
+    ) -> dict[str, list[Scope]]:
         current = dict(self.targets.get(umo, {}))
         for gid, srvs in game_servers.items():
             existing = current.get(gid, [])
@@ -1567,14 +1631,14 @@ class SubscriptionStore:
     def unsubscribe_targets(
         self,
         umo: str,
-        game_servers: Mapping[str, Sequence[ServerRegion]] | None = None,
-    ) -> dict[str, list[ServerRegion]]:
+        game_servers: Mapping[str, Sequence[Scope]] | None = None,
+    ) -> dict[str, list[Scope]]:
         current = self.get_subscription_details(umo) if game_servers is not None else {}
         for gid, srvs in (game_servers or {}).items():
             if gid not in current:
                 continue
             remove_set = set(srvs)
-            remaining = [s for s in current[gid] if s not in remove_set]
+            remaining = [s for s in current[gid] if not excludes_region(s, remove_set)]
             if remaining:
                 current[gid] = remaining
             else:
@@ -1593,10 +1657,10 @@ class SubscriptionStore:
     def get_session_meta(self, umo: str) -> dict[str, str]:
         return dict(self.session_meta.get(umo, {}))
 
-    def get_subscription_details(self, umo: str) -> dict[str, list[ServerRegion]]:
+    def get_subscription_details(self, umo: str) -> dict[str, list[Scope]]:
         return {k: list(v) for k, v in self.targets.get(umo, {}).items()}
 
-    def list_target_details(self) -> dict[str, dict[str, list[ServerRegion]]]:
+    def list_target_details(self) -> dict[str, dict[str, list[Scope]]]:
         return {
             umo: {gid: list(srvs) for gid, srvs in game_map.items()}
             for umo, game_map in self.targets.items()
@@ -1662,7 +1726,7 @@ class SubscriptionStore:
     def push_still_wanted(self, umo: str, payload: PushPayload) -> bool:
         current = self.targets.get(umo)
         return self.initialized and bool(current) and all(
-            item.server in current.get(gid, ())
+            in_regions(item, current.get(gid, ()))
             for groups in (payload.codes_by_game, payload.maintenance_by_game)
             for gid, _, items in groups
             for item in items

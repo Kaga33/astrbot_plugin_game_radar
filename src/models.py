@@ -4,9 +4,10 @@ import re
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
 from .config import CN_TZ
+from .regions import labelled_region
 
 _ASCII_CODE_RE = re.compile(r"^[A-Z0-9]{4,32}$")
 _CJK_CODE_RE = re.compile(r"^[\u4e00-\u9fffA-Z0-9]{2,32}$")
@@ -113,9 +114,9 @@ class RedeemCode(StrictModel):
 
 
 def maintenance_region_key(server: ServerRegion, title: str) -> str:
-    """Keep explicitly labelled JP windows distinct within the global bucket."""
-    if server == "global" and title.startswith("[日服]"):
-        return "global:jp"
+    """Keep explicitly labelled windows distinct within the global bucket."""
+    if server == "global" and (region := labelled_region(title)):
+        return f"global:{region}"
     return server
 
 
@@ -164,6 +165,13 @@ class RadarData(StrictModel):
     schema_version: int = 1
     generated_at: CNDateTime
     games: dict[str, GameData] = Field(default_factory=dict)
+    # Presentation only. Strict snapshots and local cache files keep exactly three fields.
+    _snapshot_notice: str = PrivateAttr(default="")
+    _published_at: datetime | None = PrivateAttr(default=None)
+
+    @property
+    def content_time(self) -> datetime:
+        return self._published_at or self.generated_at
 
 
 def filter_legacy_compatible_data(data: RadarData) -> RadarData:

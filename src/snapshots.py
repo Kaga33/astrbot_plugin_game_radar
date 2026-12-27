@@ -1,0 +1,121 @@
+"""Plugin-only snapshot provenance. Never add these fields to either public JSON."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field
+
+from .config import atomic_write_text
+from .merger import ScrapeResult
+from .models import CNDateTime, OptionalCNDateTime, RadarData
+
+SnapshotKind = Literal["full", "legacy", "custom", "direct", "unknown"]
+KIND_LABELS = {
+    "full": "完整快照", "legacy": "兼容快照", "custom": "自建快照",
+    "direct": "直连", "unknown": "未知",
+}
+
+
+class SnapshotRejected(ValueError):
+    """Only raised with a fixed, safe diagnostic. Never include the requested URL."""
+
+
+def source_key(identity: str) -> str:
+    """Compare mirrors without writing private URLs, queries or credentials to disk."""
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def snapshot_kind(url: str) -> SnapshotKind:
+    path = urlsplit(url).path
+    if path.endswith("/latest_v2.json"):
+        return "full"
+    if path.endswith("/latest.json"):
+        return "legacy"
+    return "custom"
+
+
+def direct_issues(results: Mapping[str, ScrapeResult]) -> list[str]:
+    issues = []
+    for gid, result in results.items():
+        for label, rows, partial in (
+            ("兑换码", result.codes, result.code_issues),
+            ("维护", result.maintenance, result.maintenance_issues),
+        ):
+            if rows is None:
+                issues.append(f"{gid} {label}全源失败")
+            elif partial:
+                # Only expose adapter labels, never exception details, URLs or response text.
+                names = [s for s in partial if re.fullmatch(r"[\w/ .-]{1,36}", s)]
+                issues.append(f"{gid} {label}缺源 {'、'.join(names) or len(partial)}")
+    return issues
+
+
+class SnapshotMeta(BaseModel):
+    """The publication clock must survive local expiry transitions and restarts."""
+
+    checked_at: OptionalCNDateTime = None
+    published_at: OptionalCNDateTime = None
+    full_at: OptionalCNDateTime = None
+    kind: SnapshotKind = "unknown"
+    project: bool = False
+    source: str = ""
+    digest: str = ""
+    versions: dict[str, CNDateTime] = Field(default_factory=dict)
+    coverage: list[str] = Field(default_factory=list)
+    project_games: list[str] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def load(cls, path: Path, cache: Path) -> SnapshotMeta:
+        try:
+            meta = cls.model_validate_json(path.read_bytes())
+            if meta.digest == hashlib.sha256(cache.read_bytes()).hexdigest():
+                return meta
+        except (OSError, ValueError):
+            pass
+        return cls()
+
+    def save(self, path: Path, cache: Path) -> None:
+        self.digest = hashlib.sha256(cache.read_bytes()).hexdigest()
+        atomic_write_text(path, self.model_dump_json(indent=2) + "\n")
+
+    def accept(
+        self, data: RadarData, *, source: str, kind: SnapshotKind, project: bool,
+        known_games: set[str], now: datetime, issues: Sequence[str],
+    ) -> SnapshotMeta:
+        coverage = sorted(known_games.intersection(data.games))
+        if data.schema_version != 1 or not coverage:
+            raise SnapshotRejected("空快照或版本不受支持")
+        if any(
+            row.game_id != gid for gid, game in data.games.items()
+            for row in (*game.codes, *game.maintenance)
+        ):
+            raise SnapshotRejected("游戏字段不一致")
+        if project and not (set(self.project_games) & known_games).issubset(coverage):
+            raise SnapshotRejected("项目快照缺少已收录游戏")
+        if data.generated_at > now + timedelta(minutes=5):
+            raise SnapshotRejected("快照时间在未来")
+        previous = self.versions.get(source)
+        if previous and data.generated_at < previous <= now + timedelta(minutes=5):
+            raise SnapshotRejected("旧版镜像")
+        return SnapshotMeta(
+            checked_at=now, published_at=data.generated_at, kind=kind, source=source,
+            full_at=data.generated_at if kind == "full" else self.full_at,
+            versions={**self.versions, source: data.generated_at}, project=project,
+            coverage=coverage, project_games=coverage if project else self.project_games,
+            issues=list(issues),
+        )
+
+    @property
+    def notice(self) -> str:
+        if self.kind != "legacy":
+            return ""
+        ref = self.full_at.strftime("%m-%d %H:%M") if self.full_at else ""
+        return "兼容数据，中文码暂无法确认" + (f"（上次完整快照 {ref}）" if ref else "")

@@ -1,0 +1,133 @@
+"""Remote publication and plugin cache clocks must be independent."""
+
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+
+from src.config import CN_TZ
+from src.models import GameData, RadarData, RedeemCode
+from src.render_card import _derive_game_status, build_codes_card_html
+from src.service import (
+    DEFAULT_DATA_URL,
+    RadarService,
+    format_codes_message,
+    format_llm_radar_result,
+    format_overview_message,
+)
+
+NOW = datetime(2026, 12, 27, 12, tzinfo=CN_TZ)
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch, tmp_path):
+    monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "no_shipped.json")
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW)
+
+
+def snapshot(code="新的中文码", *, minutes=30, second_game=False):
+    posted = NOW - timedelta(minutes=minutes)
+    rows = [RedeemCode(
+        code=code, game_id="nikke", first_seen_at=posted, updated_at=posted,
+        expire_at=NOW + timedelta(minutes=10),
+    )] if code else []
+    games = {"nikke": GameData(name="妮姬", codes=rows)}
+    if second_game:
+        games["hsr"] = GameData(name="星铁")
+    return RadarData(generated_at=posted, games=games).model_dump(mode="json")
+
+
+def service(path, url=DEFAULT_DATA_URL):
+    return RadarService(path, fetch_mode="remote", data_url=url)
+
+
+@pytest.mark.parametrize("damage", ["empty", "wrong_game", "future", "partial", "old", "schema"])
+async def test_bad_200_does_not_replace_good_cache(tmp_path, monkeypatch, damage):
+    good = snapshot(second_game=True)
+    bad = snapshot("NOPE", minutes=10, second_game=True)
+    match damage:
+        case "empty":
+            bad["games"] = {}
+        case "wrong_game":
+            bad["games"]["nikke"]["codes"][0]["game_id"] = "zzz"
+        case "future":
+            bad["generated_at"] = (NOW + timedelta(days=1)).isoformat()
+        case "partial":
+            del bad["games"]["hsr"]
+        case "old":
+            bad = snapshot("NOPE", minutes=31, second_game=True)
+        case "schema":
+            bad["schema_version"] = 2
+    request = AsyncMock(side_effect=[good, TimeoutError(), bad, TimeoutError(), TimeoutError()])
+    monkeypatch.setattr("src.service.request_json", request)
+    first = service(tmp_path)
+    assert (await first.get_data())[1] == "remote"
+    saved = first.cache_path.read_bytes()
+    restarted = service(tmp_path)
+    data, source = await restarted.get_data(force_refresh=True)
+    assert request.await_count == 5 and source == "stale"
+    assert first.cache_path.read_bytes() == saved
+    assert "新的中文码" in format_codes_message(data, "nikke")
+    assert restarted.get_last_checked_at() == NOW
+    assert restarted.sync_errors
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW + timedelta(minutes=10))
+    data, _ = await restarted.get_data()
+    assert "新的中文码" not in format_codes_message(data, "nikke")
+
+
+async def test_legacy_warning_survives_reload_without_reinserting_codes(tmp_path, monkeypatch):
+    legacy = snapshot("", minutes=120)
+    request = AsyncMock(side_effect=[snapshot(), TimeoutError(), TimeoutError(), legacy])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path)
+    first, _ = await svc.get_data()
+    assert first.content_time == NOW - timedelta(minutes=30)
+    assert first.generated_at == NOW  # local merge adds game placeholders
+    full = svc.full_path.read_bytes()
+    fallback, source = await svc.get_data(force_refresh=True)
+    assert source == "remote" and svc.snapshot.kind == "legacy"
+    restored, source = await service(tmp_path).get_data()
+    assert source == "cache" and request.await_count == 4
+    for data in (fallback, restored):
+        assert not data.games["nikke"].codes
+        assert data.content_time == NOW - timedelta(minutes=120)
+        assert set(data.model_dump()) == {"games", "schema_version", "generated_at"}
+        for output in (
+            format_codes_message(data, "nikke"), format_overview_message(data, "nikke"),
+            format_llm_radar_result(data, "nikke"), build_codes_card_html(radar_data=data),
+        ):
+            assert "中文码暂无法确认" in output and "11:30" in output
+            assert "新的中文码" not in output
+    assert svc.full_path.read_bytes() == full
+
+
+async def test_try_next_mirror_and_allow_empty_per_game(tmp_path, monkeypatch):
+    malformed = {**snapshot(), "games": {}}
+    request = AsyncMock(side_effect=[snapshot(), malformed, snapshot("", minutes=20)])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path)
+    await svc.get_data()
+    data, source = await svc.get_data(force_refresh=True)
+    assert source == "remote" and not data.games["nikke"].codes
+    assert svc.snapshot.issues and not data._snapshot_notice
+    assert _derive_game_status("nikke", ["cn", "global"], data).overall == "unknown"
+    assert _derive_game_status("hsr", ["cn"], data).overall == "unknown"
+
+
+async def test_source_isolation_and_unchanged_content_sync_time(tmp_path, monkeypatch):
+    request = AsyncMock(side_effect=[snapshot(), snapshot("FORK", minutes=120),
+                                     snapshot("FORK", minutes=120)])
+    monkeypatch.setattr("src.service.request_json", request)
+    await service(tmp_path).get_data()
+    fork_url = "https://example.invalid/x/latest.json?key=private-value"
+    fork = service(tmp_path, fork_url)
+    data, _ = await fork.get_data(force_refresh=True)
+    assert set(data.games) == {"nikke"}
+    assert "FORK" in format_codes_message(data)
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW + timedelta(minutes=2))
+    await fork.get_data(force_refresh=True)
+    assert "private-value" not in fork.meta_path.read_text(encoding="utf-8")
+    restarted = service(tmp_path, fork_url)
+    assert not restarted._use_shipped_rules
+    assert restarted.get_last_checked_at() == NOW + timedelta(minutes=2)
+    assert restarted.snapshot.published_at == NOW - timedelta(minutes=120)

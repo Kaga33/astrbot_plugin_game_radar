@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, TypeVar
+
+from .regions import field_value as get_code_field
+from .regions import matches_region
 
 T = TypeVar("T")
 
@@ -346,13 +349,6 @@ _COMPACT_COUNT_RE = re.compile(
 )
 
 
-def get_code_field(obj: Any, name: str, default: Any = None) -> Any:
-    """Read an attribute or mapping field safely (duck-typed for RedeemCode and dicts)."""
-    if isinstance(obj, Mapping):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
-
-
 def is_historical_code(code_obj: Any) -> bool:
     """Return True if the redeem code is marked as historical ('[往期]' / '往期')."""
     tags = get_code_field(code_obj, "tags", ()) or ()
@@ -483,7 +479,7 @@ def filter_and_sort_codes(
     """Filter out expired and '[往期]' codes (unless include_expired) and sort by reward value."""
     filtered: list[T] = []
     for item in codes:
-        if server is not None and str(get_code_field(item, "server", "cn") or "cn") != server:
+        if not matches_region(item, server):
             continue
         if include_expired:
             filtered.append(item)

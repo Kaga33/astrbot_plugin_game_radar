@@ -16,16 +16,12 @@ from .code_ranking import (
     is_valid_active_code,
 )
 from .config import CN_TZ, ROOT_DIR, now_cn
+from .regions import REGION_NAMES, SUBREGIONS, item_region, matches_region
 
 ASSETS_DIR = ROOT_DIR / "assets"
 
 _YAML_VERSION_RE = re.compile(r"(?m)^version:\s*['\"]?([^'\"\r\n#]+)['\"]?")
 _TOML_VERSION_RE = re.compile(r'(?m)^version\s*=\s*["\']([^"\']+)["\']')
-
-_SERVER_LABELS: dict[str, str] = {
-    "cn": "国服",
-    "global": "国际服",
-}
 
 _STATUS_LABELS: dict[str, str] = {
     "ongoing": "维护中",
@@ -363,16 +359,16 @@ def _derive_game_status(
     for item in raw_codes:
         if not is_valid_active_code(item):
             continue
-        srv = str(get_code_field(item, "server", "cn") or "cn")
-        if srv in code_counts:
-            code_counts[srv] += 1
+        for srv in servers:
+            if matches_region(item, srv):
+                code_counts[srv] += 1
 
     maint_by_srv: dict[str, list[_MaintenanceBrief]] = {srv: [] for srv in servers}
     for item in raw_maint:
         brief = _to_maint_brief(item)
-        srv = str(_get_field(item, "server", "cn") or "cn")
-        if srv in maint_by_srv:
-            maint_by_srv[srv].append(brief)
+        for srv in servers:
+            if matches_region(item, srv):
+                maint_by_srv[srv].append(brief)
 
     server_infos: dict[str, _ServerStatusInfo] = {}
     for srv in servers:
@@ -389,8 +385,8 @@ def _derive_game_status(
             )
             chosen = upcoming[0]
             srv_status = "upcoming"
-        elif items and items[0].status == "unknown":
-            chosen = items[0]
+        elif not items or items[0].status == "unknown":
+            chosen = items[0] if items else None
             srv_status = "unknown"
         else:
             chosen = None
@@ -415,7 +411,10 @@ def _derive_game_status(
 
     return _GameStatusSnapshot(
         overall=overall,
-        total_active_codes=sum(code_counts.values()),
+        total_active_codes=sum(
+            1 for row in raw_codes if is_valid_active_code(row)
+            and any(matches_region(row, srv) for srv in servers)
+        ),
         servers=server_infos,
     )
 
@@ -427,8 +426,13 @@ def _format_data_meta(
 ) -> str:
     if radar_data is None:
         return "实时状态暂未同步（拉取失败），游戏状态标记为未知"
-    gen_dt = _parse_optional_dt(_get_field(radar_data, "generated_at", None))
+    gen_dt = _parse_optional_dt(
+        _get_field(radar_data, "content_time", None) or _get_field(radar_data, "generated_at", None)
+    )
     src_label = _SOURCE_LABELS.get(data_source.strip().lower(), data_source.strip() or "缓存")
+    notice = _get_field(radar_data, "_snapshot_notice", "")
+    if notice:
+        src_label += f" · {notice}"
     if checked_at is not None and gen_dt is not None:
         checked_dt = checked_at.astimezone(CN_TZ) if checked_at.tzinfo else checked_at.replace(
             tzinfo=CN_TZ
@@ -506,13 +510,14 @@ def _render_game_card_html(
     safe_aliases = html.escape(" / ".join(aliases), quote=True)
 
     servers = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
-    snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
     sub_set = {str(s).strip().lower() for s in (subscribed_servers or ())}
+    servers += tuple(s for s in SUBREGIONS if s in sub_set)
+    snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
     is_game_subbed = bool(sub_set)
 
     server_chips: list[str] = []
     for srv in servers:
-        label = _SERVER_LABELS.get(srv, srv)
+        label = REGION_NAMES.get(srv, srv)
         srv_info = snapshot.servers.get(srv)
         srv_status = srv_info.status if srv_info else "unknown"
         safe_srv_status = srv_status if srv_status in _STATUS_LABELS else "unknown"
@@ -1724,7 +1729,7 @@ def build_help_card_html(
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar unsub [游戏[区服] ...]</code>
-            <span class="sw-cmd-desc">退订指定游戏或区服，不传参数则清空当前会话订阅</span>
+            <span class="sw-cmd-desc">退订指定游戏或区服，群聊清空全部订阅需要本人确认</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar subs [dark|light|text]</code>
@@ -1834,7 +1839,7 @@ def build_subs_card_html(
                 srv_info = snapshot.servers.get(srv) or _ServerStatusInfo(
                     server=srv, status="unknown", active_codes=0, maint=None
                 )
-                srv_label = _SERVER_LABELS.get(srv, srv)
+                srv_label = REGION_NAMES.get(srv, srv)
                 srv_cls = f"sw-srv-pill srv-{srv if srv in {'cn', 'global'} else 'other'} is-subbed"
                 detail_text = html.escape(_format_maint_detail(srv_info), quote=True)
                 codes_cls = (
@@ -2078,14 +2083,14 @@ def build_codes_card_html(
     )
 
     total_codes = sum(len(items) for _, _, items in grouped)
-    srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
+    srv_label = REGION_NAMES.get(server or "", server or "") if server else "全部区服"
     title_text = title_override or (
         f"{grouped[0][1]} · 有效兑换码总览"
         if game_id is not None and len(grouped) == 1
         else "有效兑换码总览 · Active Codes"
     )
     subtitle_text = subtitle_override or (
-        f"按奖励价值从高到低排序 · 已过滤过期与往期码 · 范围：{srv_label}"
+        f"按游戏分组，组内按奖励价值排序 · 已过滤过期与往期码 · 范围：{srv_label}"
     )
 
     if grouped:
@@ -2107,7 +2112,7 @@ def build_codes_card_html(
             for item in items:
                 global_rank += 1
                 code_str = str(get_code_field(item, "code", "") or "")
-                srv = str(get_code_field(item, "server", "cn") or "cn")
+                srv = item_region(item)
                 channel = str(get_code_field(item, "channel", "") or "").strip()
                 rewards = str(get_code_field(item, "rewards", "") or "").strip() or "详见官方公告"
                 source_title = str(get_code_field(item, "source_title", "") or "").strip()
@@ -2118,8 +2123,10 @@ def build_codes_card_html(
                 ]
                 expire_at = _parse_optional_dt(get_code_field(item, "expire_at", None))
 
-                srv_text = _SERVER_LABELS.get(srv, srv)
-                srv_meta = f"{srv_text} · {channel}" if channel else srv_text
+                srv_text = REGION_NAMES.get(srv, srv)
+                srv_meta = srv_text
+                if channel and channel != srv_text:
+                    srv_meta += f" · {channel}"
                 tag_pills = "".join(
                     f'<span class="code-extra-tag">{html.escape(t, quote=True)}</span>'
                     for t in tags
@@ -2251,8 +2258,8 @@ def _resolve_maint_by_game(
         for gid, gname, items in maint_by_game:
             selected: list[tuple[str, _MaintenanceBrief]] = []
             for item in items:
-                srv = str(_get_field(item, "server", "cn") or "cn")
-                if server is not None and srv != server:
+                srv = item_region(item)
+                if not matches_region(item, server):
                     continue
                 selected.append((srv, _to_maint_brief(item)))
             if selected:
@@ -2273,8 +2280,8 @@ def _resolve_maint_by_game(
         raw_maint = _get_field(gdata, "maintenance", ()) or ()
         selected = []
         for item in raw_maint:
-            srv = str(_get_field(item, "server", "cn") or "cn")
-            if server is not None and srv != server:
+            srv = item_region(item)
+            if not matches_region(item, server):
                 continue
             selected.append((srv, _to_maint_brief(item)))
         if not selected:
@@ -2335,7 +2342,7 @@ def build_maintenance_card_html(
             elif m.unresolved_delay:
                 delayed_cnt += 1
 
-    srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
+    srv_label = REGION_NAMES.get(server or "", server or "") if server else "全部区服"
     title_text = title_override or (
         f"{grouped[0][1]} · 停服维护情报"
         if game_id is not None and len(grouped) == 1
@@ -2387,7 +2394,7 @@ def build_maintenance_card_html(
             rows_html: list[str] = []
             for srv, m in items:
                 safe_status = m.status if m.status in _STATUS_LABELS else "unknown"
-                srv_text = _SERVER_LABELS.get(srv, srv)
+                srv_text = REGION_NAMES.get(srv, srv)
                 clean_ver = m.version.lstrip("vV") if m.version else ""
                 ver_html = (
                     f'<span class="maint-ver-pill">v{html.escape(clean_ver, quote=True)}</span>'
@@ -2572,13 +2579,14 @@ def build_games_card_html(
             alias_str = " / ".join(all_aliases) if all_aliases else adapter.game_id
 
             servers = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
-            snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
             sub_set = {str(s).strip().lower() for s in (sub_map.get(adapter.game_id) or ())}
+            servers += tuple(s for s in SUBREGIONS if s in sub_set)
+            snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
             is_subbed = bool(sub_set)
 
             server_chips: list[str] = []
             for srv in servers:
-                label = _SERVER_LABELS.get(srv, srv)
+                label = REGION_NAMES.get(srv, srv)
                 srv_info = snapshot.servers.get(srv)
                 srv_status = srv_info.status if srv_info else "unknown"
                 safe_srv_status = srv_status if srv_status in _STATUS_LABELS else "unknown"
@@ -2751,7 +2759,7 @@ def build_help_text(
         "• /radar maint [游戏] [区服] — 同 /维护",
         "• /radar games [dark|light|text] — 查看支持的游戏卡片、简称与区服",
         "• /radar sub [游戏[区服] ...] — 批量订阅推送（如：/radar sub 鸣潮 原神全服）",
-        "• /radar unsub [游戏[区服] ...] — 退订指定游戏/区服（留空清空）",
+        "• /radar unsub [游戏[区服] ...] — 退订指定游戏/区服（群聊留空需本人确认）",
         "• /radar subs [dark|light|text] — 查看当前会话订阅看板（带 text 输出纯文本）",
         "• /radar refresh — 强制立即刷新数据（管理员）",
         "• /radar help [dark|light|text] — 显示帮助卡片（支持切换深/浅色，带 text 输出纯文本）",
@@ -2760,7 +2768,7 @@ def build_help_text(
     ]
     for adapter in adapter_list:
         srvs = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
-        srv_text = "/".join(_SERVER_LABELS.get(s, s) for s in srvs)
+        srv_text = "/".join(REGION_NAMES.get(s, s) for s in srvs)
         aliases = _extract_display_aliases(adapter)
         alias_str = "/".join(aliases)
         lines.append(

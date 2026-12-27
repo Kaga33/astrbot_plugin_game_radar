@@ -450,7 +450,9 @@ async def test_malformed_remote_does_not_prevent_startup_or_block_healthy_mirror
     now = now_cn()
     with respx.mock() as mock:
         mock.get(DEFAULT_DATA_URL.replace("latest.json", "latest_v2.json")).respond(
-            json=RadarData(generated_at=now).model_dump(mode="json")
+            json=RadarData(
+                generated_at=now, games={"zzz": GameData(name="绝区零")}
+            ).model_dump(mode="json")
         )
         result, source = await service.get_data()
     assert source == "remote" and result.games
@@ -599,7 +601,7 @@ def test_resolve_server_and_parse_game_and_server() -> None:
     assert resolve_server("国服") == "cn"
     assert resolve_server("CN") == "cn"
     assert resolve_server("国际服") == "global"
-    assert resolve_server("日服") == "global"
+    assert resolve_server("日服") == "jp"
     with pytest.raises(ValueError, match="未识别的区服"):
         resolve_server("火星服")
 

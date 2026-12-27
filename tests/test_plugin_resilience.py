@@ -118,6 +118,9 @@ async def test_unsub_all_aliases_and_no_match(plugin_module, token):
     assert "没有匹配" in (await _collect(plugin.cmd_radar(event)))[0]
     assert plugin.subscriptions.list_targets()
     event.message_str = f"[radar unsub 原神(123)] /radar unsub {token}"
+    assert "/radar unsub 确认" in (await _collect(plugin.cmd_radar(event)))[0]
+    assert plugin.subscriptions.list_targets()
+    event.message_str = "/radar unsub 确认"
     assert "已清空" in (await _collect(plugin.cmd_radar(event)))[0]
     assert not plugin.subscriptions.list_targets()
 

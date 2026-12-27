@@ -15,7 +15,9 @@ import respx
 from src.config import now_cn
 from src.logger import _StandaloneLogger
 from src.models import GameData, RadarData, RedeemCode
-from src.service import DEFAULT_DATA_URL
+from src.service import DEFAULT_DATA_URL, derive_v2_data_url
+
+FULL_URL = derive_v2_data_url(DEFAULT_DATA_URL)
 
 
 def _install_astrbot_stubs(
@@ -96,12 +98,17 @@ def _install_astrbot_stubs(
             platform_name: str = "aiocqhttp",
             self_id: str = "10086",
             is_admin: bool = True,
+            sender_id: str = "1234",
         ) -> None:
             self.unified_msg_origin = umo
             self.message_str = message_str
             self.platform_name = platform_name
             self.self_id = self_id
             self._is_admin = is_admin
+            self.sender_id = sender_id
+
+        def get_sender_id(self) -> str:
+            return self.sender_id
 
         def is_admin(self) -> bool:
             return self._is_admin
@@ -306,20 +313,20 @@ async def test_astrbot_plugin_commands_llm_tool_and_lifecycle(
 
         ev.message_str = "/radar sub"
         sub_res = await _collect(plugin.radar_sub(ev))
-        assert "wuthering_waves(国服 / 国际服)" in sub_res[0]
-        assert "zzz(国服 / 国际服)" in sub_res[0]
+        assert "鸣潮 · 国服 / 国际服" in sub_res[0]
+        assert "绝区零 · 国服 / 国际服" in sub_res[0]
 
         ev.message_str = "/radar unsub 鸣潮 绝区零国服"
         unsub_res = await _collect(plugin.radar_unsub(ev))
-        assert "zzz(仅国际服)" in unsub_res[0]
+        assert "绝区零 · 国际服" in unsub_res[0]
 
         subs_res = await _collect(plugin.radar_subs(ev))
         assert "绝区零 (`zzz`)：仅国际服" in subs_res[0]
 
         ev.message_str = "/radar sub 鸣潮国服 绝区零"
         batch_res = await _collect(plugin.radar_sub(ev))
-        assert "wuthering_waves(仅国服)" in batch_res[0]
-        assert "zzz(国服 / 国际服)" in batch_res[0]
+        assert "鸣潮 · 国服" in batch_res[0]
+        assert "绝区零 · 国服 / 国际服" in batch_res[0]
 
         refresh_res = await _collect(plugin.radar_refresh(ev))
         assert len(refresh_res) == 2
@@ -518,29 +525,29 @@ async def test_astrbot_plugin_prefixed_message_sub_unsub_and_help(
 
     ev = AstrMessageEvent("qq:group:77777", message_str="[主人(1061779868)] radar sub nikke")
     res = await _collect(plugin.radar_sub(ev))
-    assert "nikke(国服 / 国际服)" in res[0]
+    assert "胜利女神：妮姬 · 国服 / 国际服" in res[0]
 
     ev.message_str = "[主人(1061779868)] radar sub 胜利女神：妮姬"
     res = await _collect(plugin.radar_sub(ev))
-    assert "nikke(国服 / 国际服)" in res[0]
+    assert "胜利女神：妮姬 · 国服 / 国际服" in res[0]
 
     ev.message_str = "[主人(1061779868)] radar sub 蔚蓝档案国服"
     res = await _collect(plugin.radar_sub(ev))
-    assert "blue_archive(仅国服)" in res[0]
+    assert "蔚蓝档案 · 国服" in res[0]
 
     ev.message_str = "[sub(123)] radar sub 鸣潮"
     res = await _collect(plugin.radar_sub(ev))
-    assert "wuthering_waves(国服 / 国际服)" in res[0]
+    assert "鸣潮 · 国服 / 国际服" in res[0]
 
     ev.message_str = "[主人(1061779868)] radar unsub nikke"
     res = await _collect(plugin.radar_unsub(ev))
     assert "nikke" not in res[0]
-    assert "blue_archive(仅国服)" in res[0]
+    assert "蔚蓝档案 · 国服" in res[0]
 
     ev.message_str = "[主人(1061779868)] radar sub"
     res = await _collect(plugin.radar_sub(ev))
-    assert "wuthering_waves(国服 / 国际服)" in res[0]
-    assert "zzz(国服 / 国际服)" in res[0]
+    assert "鸣潮 · 国服 / 国际服" in res[0]
+    assert "绝区零 · 国服 / 国际服" in res[0]
 
     ev.message_str = "[主人(1061779868)] radar help text"
     help_res = await _collect(plugin.radar_help(ev))
@@ -560,7 +567,7 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
 
     from src.models import MaintenanceInfo
 
-    now = now_cn()
+    now = now_cn() - timedelta(minutes=20)
     remote_payload = RadarData(
         generated_at=now,
         games={
@@ -660,7 +667,7 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
     )
 
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=remote_payload))
+        mock.get(FULL_URL).mock(return_value=httpx.Response(200, json=remote_payload))
 
         # All games via /兑换码 and /radar codes return Scheme A (intro + Nodes) on aiocqhttp
         qq_ev = AstrMessageEvent("qq:group:11111", platform_name="aiocqhttp", self_id="bot-abc")
@@ -704,7 +711,7 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
     await _collect(plugin.radar_sub(tg_ev))
 
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(
+        mock.get(FULL_URL).mock(
             side_effect=[
                 httpx.Response(200, json=remote_payload),
                 httpx.Response(200, json=push_payload_new),
@@ -742,7 +749,7 @@ async def test_astrbot_plugin_codes_forward_fallbacks(
 
     monkeypatch.setattr(plugin.context, "send_message", flaky_send)
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(
+        mock.get(FULL_URL).mock(
             return_value=httpx.Response(200, json=push_payload_fallback)
         )
         assert await plugin._push_once() == 2
@@ -826,7 +833,7 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
     )
 
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=payload))
+        mock.get(FULL_URL).mock(return_value=httpx.Response(200, json=payload))
 
         # 1. /radar nikke -> shortcut for radar_status(nikke), maint text/card + codes forward
         ev_nikke = AstrMessageEvent("qq:group:33333", message_str="/radar nikke")
@@ -872,7 +879,7 @@ async def test_astrbot_plugin_cmd_radar_routing_status_and_llm_forward(
         res_sub = await _collect(
             plugin.cmd_radar(AstrMessageEvent("qq:group:33333", "/radar sub nikke"))
         )
-        assert "nikke(国服 / 国际服)" in res_sub[0]
+        assert "胜利女神：妮姬 · 国服 / 国际服" in res_sub[0]
 
         # 6. /radar refresh admin check
         res_non_admin = await _collect(
@@ -1019,7 +1026,7 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
     plugin.html_render = fake_html_render
 
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(return_value=httpx.Response(200, json=payload))
+        mock.get(FULL_URL).mock(return_value=httpx.Response(200, json=payload))
 
         # 1. Empty game does not call html_render and replies short plain text
         qq_group = AstrMessageEvent("qq:group:55555", platform_name="aiocqhttp", self_id="10086")
@@ -1082,14 +1089,16 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
     qq_private.message_str = "/radar sub 绝区零国服"
     await _collect(plugin.radar_sub(qq_private))
 
+    # Simulate later publications, retaining the feed's existing game coverage.
     empty_baseline = RadarData(
-        generated_at=now - timedelta(minutes=5),
-        games={"zzz": GameData(name="绝区零", codes=[], maintenance=[])},
+        generated_at=now + timedelta(seconds=1),
+        games={gid: GameData(name=game["name"]) for gid, game in payload["games"].items()},
     ).model_dump(mode="json")
 
+    payload["generated_at"] = (now + timedelta(seconds=2)).isoformat()
     sent_messages.clear()
     with respx.mock() as mock:
-        mock.get(DEFAULT_DATA_URL).mock(
+        mock.get(FULL_URL).mock(
             side_effect=[
                 httpx.Response(200, json=empty_baseline),
                 httpx.Response(200, json=payload),

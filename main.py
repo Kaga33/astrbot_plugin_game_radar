@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import re
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
@@ -23,6 +24,7 @@ except ImportError:  # pragma: no cover - fallback when message_components is un
 if __package__:
     from .src.http_client import format_http_error
     from .src.llm_parser import LLMParser
+    from .src.regions import excludes_region
     from .src.render_card import (
         build_codes_card_html,
         build_games_card_html,
@@ -45,14 +47,15 @@ if __package__:
         format_llm_radar_result,
         format_maintenance_message,
         format_overview_message,
-        format_servers_label,
         format_subscriptions_message,
         parse_game_and_server,
         parse_subscription_targets,
+        subscription_summary,
     )
 else:  # pragma: no cover - fallback when loaded directly as top-level module
     from src.http_client import format_http_error
     from src.llm_parser import LLMParser
+    from src.regions import excludes_region
     from src.render_card import (
         build_codes_card_html,
         build_games_card_html,
@@ -75,10 +78,10 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
         format_llm_radar_result,
         format_maintenance_message,
         format_overview_message,
-        format_servers_label,
         format_subscriptions_message,
         parse_game_and_server,
         parse_subscription_targets,
+        subscription_summary,
     )
 
 def _build_command_patterns(subcommand: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
@@ -261,6 +264,30 @@ def _supports_forward_message(event: AstrMessageEvent) -> bool:
     return _get_platform_name(event) in _FORWARD_SUPPORTED_PLATFORMS
 
 
+async def _is_admin(event: AstrMessageEvent) -> bool:
+    try:
+        check = getattr(event, "is_admin", None)
+        result = check() if callable(check) else False
+        if inspect.isawaitable(result):
+            result = await result
+        return result is True
+    except Exception as exc:
+        logger.warning("无法确认管理员权限：%s", type(exc).__name__)
+        return False
+
+
+def _actor_id(event: AstrMessageEvent) -> str:
+    """Never use a group ID, self_id or a display name as a user's identity."""
+    try:
+        getter = getattr(event, "get_sender_id", None)
+        if callable(getter):
+            return str(getter() or "").strip()
+        sender = getattr(getattr(event, "message_obj", None), "sender", None)
+        return str(getattr(sender, "user_id", "") or "").strip()
+    except Exception:
+        return ""
+
+
 def _normalize_uin(raw: str) -> str:
     cleaned = raw.strip()
     if cleaned.isascii() and cleaned.isdigit() and int(cleaned) > 0:
@@ -381,6 +408,8 @@ class GameRadarPlugin(Star):
         data_url = _config_text(self.config.get("data_url"), DEFAULT_DATA_URL)
         cache_ttl = _parse_int_config(self.config.get("cache_ttl_minutes", 15), 15, min_value=0)
         self.enable_push = _config_enabled(self.config.get("enable_push"))
+        self.group_admin_only = _config_enabled(self.config.get("group_admin_only"))
+        self._clear_requests: dict[str, tuple[str, float, dict]] = {}
         self.push_interval_minutes = _parse_int_config(
             self.config.get("push_interval_minutes", 30), 30, min_value=5
         )
@@ -1039,8 +1068,14 @@ class GameRadarPlugin(Star):
         async for res in self.cmd_maintenance(event, game, server):
             yield res
 
+    async def _may_manage(self, event: AstrMessageEvent) -> bool:
+        return not self.group_admin_only or _is_private_session(event) or await _is_admin(event)
+
     async def radar_sub(self, event: AstrMessageEvent) -> Any:
         """为当前会话订阅雷达自动推送（支持多游戏与按区服批量订阅）"""
+        if not await self._may_manage(event):
+            yield event.plain_result("权限不足，仅管理员可更改群订阅。")
+            return
         tail = _extract_command_tail(event, _SUB_PATTERNS)
         try:
             targets = parse_subscription_targets(tail, default_games=self.default_games)
@@ -1053,20 +1088,56 @@ class GameRadarPlugin(Star):
             platform_name=_get_platform_name(event),
             self_id=_resolve_forward_uin(event),
         )
-        summary = "、".join(f"{gid}({format_servers_label(srvs)})" for gid, srvs in saved.items())
-        hint = ""
+        self._clear_requests.pop(event.unified_msg_origin, None)
+        summary = subscription_summary(saved)
+        hint = "\n后台定时推送已开启。"
         if not self.enable_push:
             hint = (
                 "\n提示：当前插件配置 enable_push=false，"
                 "请在 AstrBot 插件设置中开启以启用定时推送。"
             )
+        if any("jp" in srvs and "global" in saved.get(gid, ()) for gid, srvs in targets.items()):
+            hint += "\n原国际服订阅已含日服。仅收日服请先退订该游戏的国际服，再订阅日服。"
         yield event.plain_result(f"已为当前会话订阅推送：{summary}{hint}")
 
     async def radar_unsub(self, event: AstrMessageEvent) -> Any:
         """取消当前会话的雷达自动推送订阅"""
+        if not await self._may_manage(event):
+            yield event.plain_result("权限不足，仅管理员可更改群订阅。")
+            return
         tail = _extract_command_tail(event, _UNSUB_PATTERNS)
-        if tail.lower() in ALL_TARGET_TOKENS:
-            self.subscriptions.unsubscribe_targets(event.unified_msg_origin, None)
+        umo = event.unified_msg_origin
+        current = self.subscriptions.get_subscription_details(umo)
+        confirm = tail.lower() in {"确认", "confirm"}
+        if tail.lower() in ALL_TARGET_TOKENS or confirm:
+            if not current:
+                yield event.plain_result("当前会话没有订阅，未做更改。")
+                return
+            if not _is_private_session(event):
+                actor = _actor_id(event)
+                if not actor:
+                    yield event.plain_result("无法确认操作者身份，请按游戏逐项退订。")
+                    return
+                now = time.monotonic()
+                self._clear_requests = {
+                    k: v for k, v in self._clear_requests.items() if v[1] > now
+                }
+                if not confirm:
+                    self._clear_requests[umo] = (actor, now + 60, current)
+                    yield event.plain_result(
+                        f"将清空本群订阅（{subscription_summary(current)}）。"
+                        "请本人在 60 秒内发送 /radar unsub 确认。"
+                    )
+                    return
+                pending = self._clear_requests.get(umo)
+                if not pending or pending[0] != actor or pending[2] != current:
+                    yield event.plain_result("确认无效或过期，未更改。请重发 /radar unsub。")
+                    return
+                self._clear_requests.pop(umo, None)
+            elif confirm:
+                yield event.plain_result("私聊清空订阅请直接发送 /radar unsub。")
+                return
+            self.subscriptions.unsubscribe_targets(umo, None)
             yield event.plain_result("已清空当前会话的雷达推送订阅。")
             return
 
@@ -1076,15 +1147,17 @@ class GameRadarPlugin(Star):
             yield event.plain_result(str(exc))
             return
 
-        current = self.subscriptions.get_subscription_details(event.unified_msg_origin)
-        if not any(set(current.get(gid, ())).intersection(srvs) for gid, srvs in targets.items()):
-            yield event.plain_result("当前会话没有匹配的订阅，未做更改。")
+        if not any(
+            excludes_region(region, removed)
+            for gid, removed in targets.items()
+            for region in current.get(gid, ())
+        ):
+            yield event.plain_result("当前会话没有匹配的独立订阅，未做更改。")
             return
-        remaining = self.subscriptions.unsubscribe_targets(event.unified_msg_origin, targets)
+        self._clear_requests.pop(umo, None)
+        remaining = self.subscriptions.unsubscribe_targets(umo, targets)
         if remaining:
-            summary = "、".join(
-                f"{gid}({format_servers_label(srvs)})" for gid, srvs in remaining.items()
-            )
+            summary = subscription_summary(remaining)
             yield event.plain_result(f"已取消指定订阅，当前仍保留：{summary}")
         else:
             yield event.plain_result("已清空当前会话的雷达推送订阅。")
@@ -1178,15 +1251,7 @@ class GameRadarPlugin(Star):
 
     async def radar_refresh(self, event: AstrMessageEvent) -> Any:
         """强制刷新雷达数据（仅管理员）"""
-        try:
-            is_admin = getattr(event, "is_admin", None)
-            allowed = is_admin() if callable(is_admin) else False
-            if inspect.isawaitable(allowed):
-                allowed = await allowed
-        except Exception as exc:
-            logger.warning("无法确认刷新权限：%s", type(exc).__name__)
-            allowed = False
-        if allowed is not True:
+        if not await _is_admin(event):
             yield event.plain_result("权限不足：仅管理员可执行 /radar refresh。")
             return
         try:
