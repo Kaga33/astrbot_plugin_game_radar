@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-28 13:50:47 +0800`（东八区）
+> 最后更新：`2026-12-29 00:08:59 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -93,11 +93,10 @@
 | `GS73XDGELU` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ULBBS93Q1I7R` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
-| `AZHGG7H2ZQZS` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
-| `CDOF4X83H7X2` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `DATG5HG1PL89` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `OKTCV81F9H8D` | 国际服 (global) [在架] | Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `ANASTASYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×2, Mystic Enhancement Ore ×2 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `HAPPYNEWYEAR` | 国际服 (global) | Mora ×20,000, Grace of Everwinter ×1, Hero’s Wit ×3, Order of the Morning ×1, Hoarfrost Soup ×1, Iridescent Aria ×1, Energy-Replenishing Meal ×1 | 2027-01-09 23:59 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `AMONGSNEZHNAYA` | 国际服 (global) [在架] | Mora ×20,000, Hero’s Wit ×3, Rimecurrant Ice Cream ×1, Mint Jelly ×1 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 
 ### 崩坏：星穹铁道 (`hsr`)
@@ -123,7 +122,6 @@
 | `OMEGA` | 国际服 (global) [在架] | Stellar Jade ×60, Fuel ×1 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `SR8888` | 国服 (cn) [在架] | 星琼×50、冒险记录×3、凝缩以太×3、信用点×10000 | 未公布 | [Gachage · 国服清单（社区）](https://gachage.win/zh/hsr/codes/) |
 | `STARRAILGIFT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000, Traveler's Guide ×2, Bottled Soda ×5 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
-| `7B4VU9SSYEVT` | 国际服 (global) [在架] | Stellar Jade ×50, Credit ×10,000 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 | `STARRAILZZZERO` | 国际服 (global) [在架] | Traveler's Guide ×3, The Fluffy Multi-Functional Fan Glowstick ×2 | 未公布 | [Prydwen 崩坏：星穹铁道 Codes](https://www.prydwen.gg/star-rail/codes) |
 
 ### 胜利女神：妮姬 (`nikke`)
@@ -132,8 +130,9 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国际服] [December 31 Patch Notes Summary](https://nikke.gg/december-31-patch-notes-summary/) | 2026-12-31 10:00 | 2026-12-31 17:00 | 🟡 即将开始 | - |
+| - | [国服] [《胜利女神：新的希望》12月30日活动更新公告](https://www.taptap.cn/moment/886647238078498492) | 2026-12-29 23:59 | 2026-12-30 07:00 | 🟡 即将开始 | - |
 | - | [国际服] [December 3 Patch Notes](https://nikke.gg/december-3-patch-notes/) | 2026-12-03 10:00 | 2026-12-03 17:00 | 🟢 已完成 | - |
-| - | [国服] [11月19日临时停服更新公告](https://www.taptap.cn/moment/872258954669851982) | 2026-11-19 02:00 | 2026-11-19 05:00 | 🟢 已完成 | 珠宝\*300、选择招募专用票券\*1、成长套组：8H\*1 |
 
 #### 有效兑换码
 
@@ -215,4 +214,4 @@
 | `HOLLOWRUN34` | 国际服 (global) [在架] | Polychrome ×20, Denny ×2,222 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `INKSHIFT34` | 国际服 (global) [在架] | Polychrome ×20, Denny ×2,222 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `LEVELUP34` | 国际服 (global) [在架] | Polychrome ×20, Denny ×2,222 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
-| `SEASUNBRINGER` | 国际服 (global) [在架] | - | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
+| `SEASUNBRINGER` | 国际服 (global) [在架] | W-Engine Energy Module ×1, Denny ×20,000 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |

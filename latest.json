@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-28T13:50:47+08:00",
+  "generated_at": "2026-12-29T00:08:59+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -395,6 +395,20 @@
       "name": "原神",
       "codes": [
         {
+          "code": "HAPPYNEWYEAR",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Mora ×20,000, Grace of Everwinter ×1, Hero’s Wit ×3, Order of the Morning ×1, Hoarfrost Soup ×1, Iridescent Aria ×1, Energy-Replenishing Meal ×1",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": "2027-01-09T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-29T00:08:59+08:00",
+          "updated_at": "2026-12-29T00:08:59+08:00"
+        },
+        {
           "code": "QIZSPTZEZGVG",
           "game_id": "genshin",
           "server": "global",
@@ -523,22 +537,6 @@
           "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
-          "code": "AZHGG7H2ZQZS",
-          "game_id": "genshin",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "在架"
-          ],
-          "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
-          "source_title": "Prydwen 原神 Codes",
-          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
           "code": "BDDXLL2RKD9S",
           "game_id": "genshin",
           "server": "global",
@@ -547,22 +545,6 @@
             "在架"
           ],
           "rewards": "Primogem ×60, Adventurer’s Experience ×5",
-          "source_title": "Prydwen 原神 Codes",
-          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "code": "CDOF4X83H7X2",
-          "game_id": "genshin",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "在架"
-          ],
-          "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
           "source_title": "Prydwen 原神 Codes",
           "source_url": "https://www.prydwen.gg/genshin-impact/codes",
           "expire_at": null,
@@ -679,6 +661,38 @@
           "status": "expired",
           "first_seen_at": "2026-12-16T01:36:17+08:00",
           "updated_at": "2026-12-24T15:52:35+08:00"
+        },
+        {
+          "code": "AZHGG7H2ZQZS",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "来源冲突暂缓"
+          ],
+          "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-15T10:25:25+08:00",
+          "updated_at": "2026-12-29T00:08:59+08:00"
+        },
+        {
+          "code": "CDOF4X83H7X2",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "来源冲突暂缓"
+          ],
+          "rewards": "Mora ×10,000, Adventurer’s Experience ×10, Fine Enhancement Ore ×5, Jueyun Chili Chicken ×5, Stir-Fried Fish Noodles ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-15T10:25:25+08:00",
+          "updated_at": "2026-12-29T00:08:59+08:00"
         }
       ],
       "maintenance": [
@@ -810,22 +824,6 @@
           "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
-          "code": "7B4VU9SSYEVT",
-          "game_id": "hsr",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "在架"
-          ],
-          "rewards": "Stellar Jade ×50, Credit ×10,000",
-          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
-          "source_url": "https://www.prydwen.gg/star-rail/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
           "code": "CREATIONNYMPH",
           "game_id": "hsr",
           "server": "global",
@@ -918,6 +916,22 @@
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
           "updated_at": "2026-12-15T10:25:25+08:00"
+        },
+        {
+          "code": "7B4VU9SSYEVT",
+          "game_id": "hsr",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "来源冲突暂缓"
+          ],
+          "rewards": "Stellar Jade ×50, Credit ×10,000",
+          "source_title": "Prydwen 崩坏：星穹铁道 Codes",
+          "source_url": "https://www.prydwen.gg/star-rail/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-15T10:25:25+08:00",
+          "updated_at": "2026-12-29T00:08:59+08:00"
         },
         {
           "code": "7SLDDQTSZESF",
@@ -2435,6 +2449,32 @@
           "game_id": "nikke",
           "server": "global",
           "version": null,
+          "title": "December 31 Patch Notes Summary",
+          "start_time": "2026-12-31T10:00:00+08:00",
+          "end_time": "2026-12-31T17:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "upcoming",
+          "source_url": "https://nikke.gg/december-31-patch-notes-summary/",
+          "updated_at": "2026-12-29T00:08:59+08:00"
+        },
+        {
+          "game_id": "nikke",
+          "server": "cn",
+          "version": null,
+          "title": "《胜利女神：新的希望》12月30日活动更新公告",
+          "start_time": "2026-12-29T23:59:00+08:00",
+          "end_time": "2026-12-30T07:00:00+08:00",
+          "end_time_estimated": false,
+          "compensation": "",
+          "status": "upcoming",
+          "source_url": "https://www.taptap.cn/moment/886647238078498492",
+          "updated_at": "2026-12-29T00:08:59+08:00"
+        },
+        {
+          "game_id": "nikke",
+          "server": "global",
+          "version": null,
           "title": "December 3 Patch Notes",
           "start_time": "2026-12-03T10:00:00+08:00",
           "end_time": "2026-12-03T17:00:00+08:00",
@@ -2443,19 +2483,6 @@
           "status": "completed",
           "source_url": "https://nikke.gg/december-3-patch-notes/",
           "updated_at": "2026-12-03T22:07:29+08:00"
-        },
-        {
-          "game_id": "nikke",
-          "server": "cn",
-          "version": null,
-          "title": "11月19日临时停服更新公告",
-          "start_time": "2026-11-19T02:00:00+08:00",
-          "end_time": "2026-11-19T05:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "珠宝*300、选择招募专用票券*1、成长套组：8H*1",
-          "status": "completed",
-          "source_url": "https://www.taptap.cn/moment/872258954669851982",
-          "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
     },
@@ -2840,7 +2867,7 @@
           "tags": [
             "在架"
           ],
-          "rewards": "",
+          "rewards": "W-Engine Energy Module ×1, Denny ×20,000",
           "source_title": "Prydwen 绝区零 Codes",
           "source_url": "https://www.prydwen.gg/zenless/codes",
           "expire_at": null,
