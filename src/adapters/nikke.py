@@ -21,6 +21,7 @@ from ..models import (
     is_valid_redeem_code,
 )
 from ._maintenance import build_english_maintenance
+from ._nikke_official import fetch_notices
 from ._taptap import official_posts
 from ._web_utils import (
     _MONTH_MAP,
@@ -921,22 +922,35 @@ class NikkeAdapter(BaseGameAdapter):
                 results.append(info)
         return results
 
+    async def _fetch_official_maintenance(self) -> list[MaintenanceInfo]:
+        return await fetch_notices(self.client, self.now, self.note_issue)
+
     async def fetch_maintenance(self) -> list[MaintenanceInfo]:
         results: list[MaintenanceInfo] = []
-        failed = 0
-        for server, fetch in (
-            ("global", self._fetch_global_maintenance), ("cn", self._fetch_cn_maintenance)
+        succeeded = False
+        for source, fetch in (
+            ("global/NIKKE-EN", self._fetch_official_maintenance),
+            ("global/Nikke.gg", self._fetch_global_maintenance),
+            ("cn", self._fetch_cn_maintenance),
         ):
-            if server == "global" and self._gg_blocked and self._news_cache is None:
-                self.note_issue(server)
-                failed += 1
-                continue
+            if source == "global/Nikke.gg":
+                # Never replace an official schedule with an earlier community copy.
+                if any(m.status != "completed" for m in results):
+                    continue
+                if self._gg_blocked and self._news_cache is None:
+                    self.note_issue(source)
+                    continue
             try:
-                results.extend(await fetch())
+                known = {(m.server, m.start_time) for m in results}
+                for info in await fetch():
+                    key = info.server, info.start_time
+                    if key not in known:
+                        results.append(info)
+                        known.add(key)
+                succeeded = True
             except Exception as exc:
-                failed += 1
-                self.note_issue(server)
-                logger.info("NIKKE %s 维护源跳过：%s", server, format_http_error(exc))
-        if failed == 2:
+                self.note_issue(source)
+                logger.info("NIKKE %s 维护源跳过：%s", source, format_http_error(exc))
+        if not succeeded:
             raise RuntimeError("NIKKE maintenance sources failed")
         return results

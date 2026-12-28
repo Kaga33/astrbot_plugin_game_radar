@@ -145,7 +145,8 @@
 | Hayasa CDK 清单 | `GET https://nikke.hayasa.link/cdk-list.json` | 200，过旧 | 仅接受明确列出的 `cn`、`global`。本次 `lastUpdate` 停在 11 月 17 日。超过 30 天跳过，未覆盖的区服不登记成功。 |
 | Nikke.gg 兑换码汇总 | `GET https://nikke.gg/cd-keys-guide/` | 200，过旧 | 8 月 29 日后未核验。国际服回退只认结构正确且未过旧的表。新闻源独立处理。 |
 | PocketTactics 末级回退 | `GET https://www.pockettactics.com/nikke/codes` | 200，过旧 | 本次标注更新于 10 月 5 日，已跳过。 |
-| NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | ✅ `200 OK` | 补充最新公告码（剔除已知 Expired 码），以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
+| [妮姬英文官网](https://nikke-en.com/news.html) | `POST https://na-community.playerinfinite.com/api/gpts.information_feeds_svr.InformationFeedsSvr/GetContentByLabel` 和同路径 `GetContentInfoById` | 200 | 首选公开英文公告。只读游戏 16 的 NOTICE 栏目（309 / 892）首屏，最多 10 条。只对近 15 天的更新和维护通知查最多 2 篇详情。核对栏目、语言、ID、标题和发布时间，仅接受明确的 UTC+9 维护时间段。官网开服后会更新正文，参见[12 月 3 日公告](https://nikke-en.com/newsdetail.html?content_id=05749a84a00e1a4a93a8007a9e0f8ec09be6)。已开服、招募期和补偿领取期不生成维护窗口。 |
+| NIKKE.gg 新闻与补丁公告 | `GET https://nikke.gg/news/` + 详情页 | 曾返回 200，12 月 28 日返回 403 | 同一轮受限时不反复请求。作为维护备源，并补充最新公告码（剔除已知 Expired 码），以及 `Expected maintenance duration` 上下文中的 `UTC+9` 维护窗口并换算为 `+08:00`。 |
 
 ---
 

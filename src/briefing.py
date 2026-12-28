@@ -135,6 +135,11 @@ def _public_link(raw: str) -> str:
             return ""
         keys = {"board", "thread", "id", "post_id", "article_id", "articleId"}
         query = [(k, v) for k, v in parse_qsl(parts.query) if k in keys and v.isdigit()]
+        if parts.netloc == "nikke-en.com" and parts.path == "/newsdetail.html":
+            ids = [v for k, v in parse_qsl(parts.query) if k == "content_id"]
+            query = [("content_id", ids[0])] if (
+                len(ids) == 1 and re.fullmatch("[a-f0-9]{36}", ids[0])
+            ) else []
         return urlunsplit(("https", parts.netloc, parts.path, urlencode(query), ""))
     except ValueError:
         return ""
