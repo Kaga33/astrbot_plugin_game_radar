@@ -1369,7 +1369,12 @@ class GameRadarPlugin(Star):
                         full = self.service.previous_full()
                         if full:
                             previous = briefing.scoped_data(full, gid, region)
-                    result = briefing.lookup(view, code, now_cn(), previous=previous)
+                    rules = None
+                    if not briefing.code_matches(view, code):
+                        rules = self.service.lookup_rules(code)
+                    result = briefing.lookup(
+                        view, code, now_cn(), previous=previous, rules=rules, region=region,
+                    )
                     if source in {"stale", "bundled"}:
                         result += "\n当前使用离线快照，实际状态可能已变化。"
                 else:

@@ -14,9 +14,17 @@ from .adapters._web_utils import (
 )
 from .code_ranking import is_valid_active_code
 from .http_client import build_client
-from .models import ManualOverride, RadarData, RedeemCode, is_legacy_ascii_code
+from .models import ManualCode, ManualOverride, RadarData, RedeemCode, is_legacy_ascii_code
 
 GUIDE = "https://www.pockettactics.com/genshin-impact/codes"
+
+
+def past_deadlines(manual: ManualOverride, now: datetime) -> list[ManualCode]:
+    """Only sourced past issues can explain a missing code. Never infer current validity."""
+    return [
+        item for item in manual.codes
+        if item.expire_at and item.expire_at <= now and item.source_url.startswith("https://")
+    ]
 
 
 def _visible(row: RedeemCode, now: datetime) -> bool:
@@ -61,7 +69,13 @@ def compare_guide(data: RadarData, manual: ManualOverride, page: str, now: datet
         c for c in remaining
         if {c, f"GLOBAL:{c}", f"GENSHIN:GLOBAL:{c}"} & excluded
     }
-    historical = {c.code for c in game.codes if c.server == "global"} & (remaining - held)
+    past = {
+        c.code: c.expire_at for c in past_deadlines(manual, now)
+        if c.game_id == "genshin" and c.server == "global" and c.code in remaining - held
+    }
+    historical = (
+        {c.code for c in game.codes if c.server == "global"} | past.keys()
+    ) & (remaining - held)
     review = sorted(remaining - held - historical)
     lines = [
         f"原神国际服 · 快照 {data.content_time:%Y-%m-%d %H:%M} · 北京时间",
@@ -69,6 +83,7 @@ def compare_guide(data: RadarData, manual: ManualOverride, page: str, now: datet
         f"快照可见 {len(visible)} 条，独立清单 {len(listed)} 条，重合 {len(listed & visible)} 条",
         f"仅快照可见 {len(visible - listed)} 条。独立清单新增候选中，"
         f"规则已拦截 {len(held)} 条，历史或未展示 {len(historical)} 条。",
+        *(f"往期截止 {past[c]:%Y-%m-%d %H:%M} · {c}" for c in sorted(past)[:20]),
         f"待人工核对 {len(review)} 条" + (f" · {'、'.join(review[:20])}" if review else ""),
         "只核对公开清单。缺项不代表失效，候选未经试兑，未修改快照或推送。",
     ]

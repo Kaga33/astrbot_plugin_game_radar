@@ -5,7 +5,7 @@ import respx
 
 from src.config import CN_TZ
 from src.main import main
-from src.models import GameData, ManualOverride, RadarData, RedeemCode
+from src.models import GameData, ManualCode, ManualOverride, RadarData, RedeemCode
 from src.service import RadarService
 from src.source_audit import GUIDE, compare_guide, source_summary
 
@@ -56,6 +56,25 @@ def test_compare_without_new_evidence_or_reactivation(tmp_path):
     svc._memory_data = data
     output = " ".join(svc.diagnostics())
     assert "secret" not in output and "example.org" not in output
+
+
+def test_guide_only_accepts_evidence_for_the_exact_issue_and_scope():
+    rule = ManualCode(
+        game_id="genshin", server="global", code="CANDIDATE4",
+        expire_at=NOW, source_url="https://example.org/game/1",
+    )
+
+    def compare(**changes):
+        manual = ManualOverride(codes=[rule.model_copy(update=changes)])
+        return compare_guide(sample(), manual, PAGE, NOW)
+
+    assert "往期截止 2026-12-27 17:00 · CANDIDATE4" in compare()
+    for changes in (
+        {"game_id": "hsr"}, {"server": "cn"}, {"expire_at": NOW + timedelta(seconds=1)},
+        {"source_url": ""}, {"expire_at": None},
+    ):
+        assert "待人工核对 3 条 · CANDIDATE4" in compare(**changes)
+    assert "往期截止" not in compare(code="OVERLAP123")
 
 
 @pytest.mark.parametrize("wrong", [

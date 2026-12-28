@@ -10,15 +10,18 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .code_ranking import is_historical_code, is_valid_active_code, sort_codes_by_reward_value
 from .models import (
+    ALL_SERVERS,
     EXPIRY_CONFLICT,
     GameData,
     MaintenanceInfo,
+    ManualOverride,
     RadarData,
     RedeemCode,
     is_valid_redeem_code,
 )
 from .regions import REGION_NAMES, SUBREGIONS, Scope, in_regions, item_region, matches_region
 from .service import build_codes_forward_bundle, collect_maintenance_by_game, parse_game_and_server
+from .source_audit import past_deadlines
 
 _DAY = timedelta(days=1)
 _PAGE_RE = re.compile(r"(?:第(\d{1,5})页|page\s*(\d{1,5}))", re.I)
@@ -182,8 +185,40 @@ def _code_status(row: RedeemCode, now: datetime) -> str:
     return "在列，兑换资格以游戏内为准"
 
 
+def _lookup_missing(
+    data: RadarData, code: str, now: datetime, rules: ManualOverride, region: Scope | None,
+) -> str:
+    past = {
+        (c.game_id, c.server): c for c in past_deadlines(rules, now) if c.code == code
+    }
+    lines = []
+    for gid, game in data.games.items():
+        for server in ALL_SERVERS:
+            if region and region != server:
+                continue
+            key = f"{gid}:{server}:{code}".upper()
+            if {key, f"{server.upper()}:{code}", code}.intersection(rules.suppress_codes):
+                continue
+            label = f"{game.name} · {REGION_NAMES[server]}"
+            if row := past.get((gid, server)):
+                lines.append(
+                    f"{label} · 上次发放已过期，截止 {row.expire_at:%Y-%m-%d %H:%M} 北京时间"
+                )
+                if link := _public_link(row.source_url):
+                    lines.append(link)
+            elif key in rules.hold_undated:
+                lines.append(f"{label} · 无明确期限，来源存在分歧，暂缓推荐。")
+    if not lines:
+        return ""
+    lines.append("当前快照未收录，无法确认本期可兑换。")
+    if data._snapshot_notice:
+        lines.append(data._snapshot_notice)
+    return "\n".join([f"兑换码 · {code}", *lines])
+
+
 def lookup(
     data: RadarData, code: str, now: datetime, *, previous: RadarData | None = None,
+    rules: ManualOverride | None = None, region: Scope | None = None,
 ) -> str:
     rows = code_matches(data, code)
     if not rows:
@@ -192,6 +227,8 @@ def lookup(
             if old:
                 names = "、".join(dict.fromkeys(row_name(previous, row) for row in old))
                 return f"{data._snapshot_notice}。\n仅作历史核对，上次完整快照曾收录于{names}。"
+        if rules and (note := _lookup_missing(data, code, now, rules, region)):
+            return note
         return data._snapshot_notice or "当前快照未收录该码或所选区服，无法确认有效性。"
     lines = [f"兑换码 · {code}"]
     for row in rows[:8]:

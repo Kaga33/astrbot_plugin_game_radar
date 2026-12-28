@@ -18,6 +18,7 @@ from .adapters import discover_adapters
 from .adapters.base import BaseGameAdapter
 from .code_ranking import (
     filter_and_sort_codes,
+    is_historical_code,
     is_valid_active_code,
     score_reward_value,
     sort_codes_by_reward_value,
@@ -31,6 +32,7 @@ from .logger import logger
 from .merger import ScrapeResult, dump_json, load_history, load_manual, merge, run_adapter
 from .models import (
     ALL_SERVERS,
+    EXPIRY_CONFLICT,
     GameData,
     MaintenanceInfo,
     ManualOverride,
@@ -549,25 +551,39 @@ class RadarService:
         local = read(self.manual_path)
         # User deadlines are binding, even when a publisher later reuses that code.
         # Only mark the in-memory copy. The data directory belongs to the user.
-        if local.codes:
-            now = now or now_cn()
-            for item in local.codes:
-                if item.status is None and item.expire_at is not None and item.expire_at <= now:
-                    item.status = "expired"
+        now = now or now_cn()
+        for item in local.codes:
+            if item.status is None and item.expire_at is not None and item.expire_at <= now:
+                item.status = "expired"
         if snapshot is not None and not self._use_shipped_rules:
             return local
 
         shipped = read(MANUAL_PATH)
-        present = {
-            (gid, item.server, item.code)
-            for gid, game in snapshot.games.items()
-            for item in game.codes if item.status == "active"
-        } if snapshot is not None else None
+        present = set()
+        disputed = set()
+        if snapshot is not None:
+            for gid, game in snapshot.games.items():
+                for row in game.codes:
+                    key = (gid, row.server, row.code)
+                    if row.status == "active":
+                        present.add(key)
+                    elif (
+                        row.expire_at is None and EXPIRY_CONFLICT in row.tags
+                        and "来源冲突暂缓" in row.tags and "已归档" not in row.tags
+                        and not is_historical_code(row)
+                    ):
+                        disputed.add(key)
         custom = {(c.game_id, c.server, c.code) for c in local.codes}
         defaults = [
             c for c in shipped.codes
             if (c.game_id, c.server, c.code) not in custom
-            and (present is None or (c.game_id, c.server, c.code) in present)
+            and (
+                snapshot is None or (c.game_id, c.server, c.code) in present
+                or (
+                    (c.game_id, c.server, c.code) in disputed and c.only_if_present
+                    and c.source_url and c.expire_at and c.expire_at > now
+                )
+            )
         ]
         return ManualOverride(
             codes=[*defaults, *local.codes],
@@ -575,6 +591,21 @@ class RadarService:
             suppress_codes=[*shipped.suppress_codes, *local.suppress_codes],
             hold_undated=[*shipped.hold_undated, *local.hold_undated],
         )
+
+    def lookup_rules(self, code: str) -> ManualOverride | None:
+        """Explain omissions from project feeds without publishing local overrides."""
+        if not self._use_shipped_rules:
+            return None
+        try:
+            local = load_manual(self.manual_path)
+            shipped = load_manual(MANUAL_PATH)
+        except ValueError:
+            return None
+        if any(c.code == code for c in local.codes) or any(
+            key.rsplit(":", 1)[-1] == code for key in (*local.suppress_codes, *local.hold_undated)
+        ):
+            return None
+        return shipped
 
     def get_last_checked_at(self) -> datetime | None:
         """Return timestamp of the latest successful sync (memory or local cache mtime)."""
@@ -679,9 +710,8 @@ class RadarService:
             for gid, res in results:
                 scraped[gid] = res
 
-        issues = direct_issues(scraped)
         if all(r.codes is None and r.maintenance is None for r in scraped.values()):
-            self.sync_errors.extend(issues)
+            self.sync_errors.extend(direct_issues(scraped))
             raise RuntimeError("所有游戏数据源直连抓取均失败")
 
         self._use_shipped_rules = True
@@ -704,7 +734,8 @@ class RadarService:
             if live_inventory(data) != live_inventory(local):
                 changed_at = now
         self.snapshot = SnapshotMeta(
-            checked_at=now, published_at=data.generated_at, kind="direct", issues=issues,
+            checked_at=now, published_at=data.generated_at, kind="direct",
+            issues=direct_issues(scraped, data),
             direct_changed_at=changed_at,
             source=self._direct_source,
             versions=self.snapshot.versions, full_at=self.snapshot.full_at,

@@ -44,6 +44,24 @@ class ScrapeResult:
     official_issues: tuple[tuple[RedeemCode, datetime], ...] = ()
     agreed_deadlines: frozenset[tuple[str, ServerRegion, datetime]] = frozenset()
 
+    def code_diagnostics(self, game: GameData | None) -> tuple[str, ...]:
+        """Report unresolved disputes separately from source dates corrected at merge."""
+        dispute = f"global/{EXPIRY_CONFLICT}"
+        if dispute not in self.code_issues or not game:
+            return self.code_issues
+        conflicts = {
+            c.code for c in self.codes or () if c.server == "global" and EXPIRY_CONFLICT in c.tags
+        }
+        resolved = {
+            c.code for c in game.codes
+            if c.server == "global" and c.expire_at and EXPIRY_CONFLICT not in c.tags
+        }
+        if not conflicts or not conflicts <= resolved:
+            return self.code_issues
+        return tuple(
+            "global/来源期限不一已校正" if name == dispute else name for name in self.code_issues
+        )
+
 
 async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
     """Use identical per-source diagnostics and retirement evidence in CLI and direct mode."""

@@ -73,6 +73,8 @@ https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json
 
 当妮姬国际服同一码在 GameKee 和 Prydwen 都可见，但换算为北京时间后截止时间不一致，抓取端会标注“期限待核实”，将 `expire_at` 留空。用户仍能查码，暂时没有倒计时和临期提醒。只有一边可读时会保留冲突提示。远程模式只读取发布方提供的快照，不能自行发现旧快照里缺少的冲突标记。
 
+项目快照有[官方公告](https://game.naver.com/lounge/nikke/board/detail/8632673)可核对时，插件按游戏、区服和完整码串校正期限。妮姬国际服 5 条新年码的截止时间为北京时间 2027 年 1 月 27 日 22:59。查码未命中仍可核对部分往期期限和争议记录，例如 `/radar 查码 ARCHONSANSWERS 原神 国际服`。查询不会把历史记录加回清单。
+
 ### 维护信息 (`MaintenanceInfo`)
 
 | 字段 | 类型 | 说明 |

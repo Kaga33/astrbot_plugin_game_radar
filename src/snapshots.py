@@ -62,11 +62,14 @@ def snapshot_kind(url: str) -> SnapshotKind:
     return "custom"
 
 
-def direct_issues(results: Mapping[str, ScrapeResult]) -> list[str]:
+def direct_issues(
+    results: Mapping[str, ScrapeResult], data: RadarData | None = None,
+) -> list[str]:
     issues = []
     for gid, result in results.items():
+        game = data.games.get(gid) if data else None
         for label, rows, partial in (
-            ("兑换码", result.codes, result.code_issues),
+            ("兑换码", result.codes, result.code_diagnostics(game)),
             ("维护", result.maintenance, result.maintenance_issues),
         ):
             if rows is None:
@@ -74,7 +77,7 @@ def direct_issues(results: Mapping[str, ScrapeResult]) -> list[str]:
             elif partial:
                 # Only expose adapter labels, never exception details, URLs or response text.
                 names = [s for s in partial if re.fullmatch(r"[\w/ .-]{1,36}", s)]
-                issues.append(f"{gid} {label}缺源 {'、'.join(names) or len(partial)}")
+                issues.append(f"{gid} {label}来源提示 {'、'.join(names) or len(partial)}")
     return issues
 
 

@@ -154,6 +154,41 @@ async def test_v3_same_platform_name_keeps_bot_instances_separate(runner):
     assert "FRESH" in (await run("未领 绝区零 text"))[0]
 
 
+async def test_lookup_missing_project_code_can_explain_past_issue_and_dispute(runner):
+    plugin, _, run = runner
+    game = GameData(name="原神")
+    data = RadarData(generated_at=NOW, games={"genshin": game})
+    plugin.service.get_data.return_value = (data, "remote")
+    archived, = await run("查码 archonsanswers 原神 国际服")
+    assert "上次发放已过期" in archived and "2026-11-29 00:00" in archived
+    assert "genshin.hoyoverse.com/m/en/news/detail/167340" in archived
+    assert "来源存在分歧" in (await run("查码 genshingift"))[0]
+    for scope in ("原神国服", "原神日服", "星铁"):
+        assert "原神 · 国际服" not in (await run("查码 GENSHINGIFT " + scope))[0]
+        assert "上次发放" not in (await run("查码 ARCHONSANSWERS " + scope))[0]
+    assert not game.codes
+    game.codes.append(code("ARCHONSANSWERS", gid="genshin", server="global", expiry=NOW + DAY))
+    current, = await run("查码 ARCHONSANSWERS")
+    assert "在列" in current and "上次发放" not in current
+
+
+async def test_lookup_missing_never_publishes_local_or_fork_corrections(runner):
+    plugin, _, run = runner
+    data = RadarData(generated_at=NOW, games={"genshin": GameData(name="原神")})
+    plugin.service.get_data.return_value = (data, "remote")
+    plugin.service._use_shipped_rules = False
+    assert "来源存在分歧" not in (await run("查码 GENSHINGIFT"))[0]
+    plugin.service._use_shipped_rules = True
+    plugin.service.manual_path.write_text(
+        '{"suppress_codes":["GENSHINGIFT"],"codes":[{"game_id":"genshin","server":"global",'
+        '"code":"ARCHONSANSWERS","source_url":"https://local.example/secret",'
+        '"expire_at":"2026-12-01T00:00:00+08:00"}]}', encoding="utf-8",
+    )
+    for name in ("GENSHINGIFT", "ARCHONSANSWERS"):
+        result, = await run("查码 " + name)
+        assert "未收录" in result and "分歧" not in result and "https://" not in result
+
+
 async def test_briefing_commands_subscriptions_and_fallback(runner):
     plugin, ev, run = runner
     await run("sub 星铁国服")

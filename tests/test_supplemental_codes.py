@@ -521,3 +521,84 @@ async def test_gachafeed_is_a_supplement_not_a_retirement_list():
             assert "global/GachaFeed" in instance.source_issues
             assert not instance.get_succeeded_authoritative_code_scopes()
             assert feed.call_count == 2
+
+
+def test_new_year_deadlines_only_repair_listed_global_issues(tmp_path):
+    from src.models import GameData, RedeemCode
+    from src.service import RadarService
+
+    now = datetime(2026, 12, 28, 12, tzinfo=CN_TZ)
+    deadline = datetime(2027, 1, 27, 22, 59, tzinfo=CN_TZ)
+    expected = {f"{name}2027GIFT" for name in ("DOROTHY", "EDEN", "GODDESS", "MATIS", "COUNTERS")}
+    rows = [
+        RedeemCode(
+            game_id="nikke", server="global", code=code, first_seen_at=now - timedelta(days=1),
+            updated_at=now, expire_at=deadline + timedelta(hours=1),
+        )
+        for code in sorted(expected)
+    ]
+    cn = rows[0].model_copy(update={"server": "cn"})
+    raw = RadarData(generated_at=now, games={"nikke": GameData(name="妮姬", codes=[*rows, cn])})
+    svc = RadarService(tmp_path)
+
+    def read(data, at=now):
+        return _merge_nikke(data, {}, manual=svc._load_manual_safe(data, now=at), now=at)
+
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("user", {"nikke": ["global"]})
+    assert not plan(store, raw, now)
+    corrected = read(raw)
+    for row in corrected.games["nikke"].codes:
+        if row.server == "global":
+            assert row.expire_at == deadline and row.first_seen_at == rows[0].first_seen_at
+            assert row.source_url == "https://game.naver.com/lounge/nikke/board/detail/8632673"
+        else:
+            assert row == cn
+    assert read(corrected, now + timedelta(minutes=5)) == corrected
+    assert not plan(SubscriptionStore(tmp_path), corrected, now + timedelta(minutes=5))
+    assert {c.code for c in expiring(corrected, deadline - timedelta(seconds=1), 1)} == expected
+    assert all(c.status == "expired" for c in read(corrected, deadline).games["nikke"].codes
+               if c.server == "global")
+
+    disputed = rows[0].model_copy(update={
+        "status": "expired", "expire_at": None, "tags": [EXPIRY_CONFLICT, "来源冲突暂缓"],
+    })
+    raw.games["nikke"].codes = [disputed]
+    restored, = read(raw).games["nikke"].codes
+    assert restored.status == "active" and not restored.tags and restored.expire_at == deadline
+    assert not plan(SubscriptionStore(tmp_path), read(raw), now + timedelta(minutes=6))
+    fresh = SubscriptionStore(tmp_path / "first")
+    fresh.subscribe_targets("another", {"nikke": ["global"]})
+    assert not plan(fresh, raw, now)
+    new_job, = plan(fresh, read(raw), now + timedelta(minutes=1))
+    assert len(new_job.keys) == 1 and disputed.code in new_job.keys[0]
+    assert not plan(fresh, read(raw), now + timedelta(minutes=2))
+    for changes in (
+        {"tags": ["已归档"]}, {"tags": [*disputed.tags, "往期"]},
+        {"expire_at": now - timedelta(minutes=1)},
+    ):
+        raw.games["nikke"].codes = [disputed.model_copy(update=changes)]
+        assert read(raw).games["nikke"].codes[0].status == "expired"
+    raw.games["nikke"].codes.clear()
+    assert not read(raw).games["nikke"].codes
+    empty = _merge_nikke(None, {}, now=now, manual=svc._load_manual_safe(now=now))
+    assert expected.isdisjoint(c.code for c in empty.games["nikke"].codes)
+
+    raw.games["nikke"].codes = rows
+    svc._use_shipped_rules = False
+    assert read(raw).games["nikke"].codes[0].expire_at == deadline + timedelta(hours=1)
+
+
+async def test_dispute_diagnostics_follow_corrections_without_hiding_other_errors():
+    batch = await _dual_listing("2026-12-20T15:59:00Z", "2027-01-20T14:59:00Z")
+    result = batch["nikke"]
+    result.code_issues = ("global/期限待核实", "cn/Test")
+    game = _merge_nikke(None, batch).games["nikke"]
+    assert result.code_diagnostics(game) == result.code_issues
+    manual = ManualOverride(codes=[ManualCode(
+        game_id="nikke", code="TIMEDGIFT", server="global", expire_at="2026-12-20T15:59:00Z",
+        source_url="https://example.org/notice", only_if_present=True,
+    )])
+    fixed = _merge_nikke(None, batch, manual=manual).games["nikke"]
+    assert result.code_diagnostics(fixed) == ("global/来源期限不一已校正", "cn/Test")
+    assert result.code_issues == ("global/期限待核实", "cn/Test")

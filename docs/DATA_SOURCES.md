@@ -22,6 +22,10 @@
 
 12 月 27 日 22:50 的只读核对中，`DOROTHY2027GIFT` 的两处标注分别换算为北京时间 2026 年 12 月 27 日 23:59 和 2027 年 1 月 27 日 22:59。同组其他四条也相差一小时。该样本用于检验时间冲突处理，未作为官方日期录入。不对游戏账号做试兑。
 
+12 月 28 日核对[妮姬官方社区的新年特别直播公告](https://game.naver.com/lounge/nikke/board/detail/8632673)后，确认国际服 `DOROTHY2027GIFT`、`MATIS2027GIFT`、`EDEN2027GIFT`、`COUNTERS2027GIFT` 和 `GODDESS2027GIFT` 均在韩国时间 2027 年 1 月 27 日 23:59 截止，即北京时间 22:59。随包规则用 `only_if_present` 逐条校正项目快照中已在列或仅因同一期期限分歧暂缓的记录。保留首次发现时间。缺项、归档、往期、已明确撤回的记录均不重新上架。国服和独立发布源不套用上述规则。
+
+[原神官方活动公告](https://genshin.hoyoverse.com/m/en/news/detail/167340)给出的 `ARCHONSANSWERS` 上期截止时间为北京时间 2026 年 11 月 29 日零点。独立核查会列出有公开依据的往期截止时间，有新一期公告时以新证据为准。`GENSHINGIFT` 在 [Prydwen](https://www.prydwen.gg/genshin-impact/codes) 被归档，[Pocket Tactics](https://www.pockettactics.com/genshin-impact/codes) 提到间歇可用，暂无一致的当期有效证据，按 `hold_undated` 暂缓。查码未命中时可以查看对应游戏和区服的往期依据或争议提示。此回查不添加、续期或推送任何码，不公开本地兜底内容。
+
 ### 从来源到展示
 
 - 同一游戏按区服和规范化后的码去重。公开清单的 `active` 不能证明个人账号能兑换。官方公告、明确区服与截止时间优先。过滤个人专用、已过期和往期码。蔚蓝档案日服公告沿用单独标签。

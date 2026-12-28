@@ -111,6 +111,51 @@
       "expire_at": "2026-12-13T23:59:59+08:00"
     },
     {
+      "code": "DOROTHY2027GIFT",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+      "expire_at": "2027-01-27T22:59:00+08:00",
+      "only_if_present": true
+    },
+    {
+      "code": "MATIS2027GIFT",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+      "expire_at": "2027-01-27T22:59:00+08:00",
+      "only_if_present": true
+    },
+    {
+      "code": "EDEN2027GIFT",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+      "expire_at": "2027-01-27T22:59:00+08:00",
+      "only_if_present": true
+    },
+    {
+      "code": "COUNTERS2027GIFT",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+      "expire_at": "2027-01-27T22:59:00+08:00",
+      "only_if_present": true
+    },
+    {
+      "code": "GODDESS2027GIFT",
+      "game_id": "nikke",
+      "server": "global",
+      "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+      "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+      "expire_at": "2027-01-27T22:59:00+08:00",
+      "only_if_present": true
+    },
+    {
       "code": "TOTHEFRONTLINE",
       "game_id": "nikke",
       "server": "global",
@@ -239,6 +284,14 @@
       "expire_at": "2026-12-14T00:00:00+08:00"
     },
     {
+      "code": "ARCHONSANSWERS",
+      "game_id": "genshin",
+      "server": "global",
+      "source_title": "原神 · Trial of the Usurper（官方兑换期限）",
+      "source_url": "https://genshin.hoyoverse.com/m/en/news/detail/167340",
+      "expire_at": "2026-11-29T00:00:00+08:00"
+    },
+    {
       "code": "她所眷爱的世界",
       "game_id": "genshin",
       "server": "cn",
@@ -284,6 +337,7 @@
     "zzz:global:INKSHIFT33",
     "zzz:global:LEVELUP33",
     "genshin:global:POYMANSXF877",
+    "genshin:global:GENSHINGIFT",
     "hsr:global:NS4DU8AAGXBP",
     "hsr:global:DSLSPNBREASP",
     "hsr:global:PEARLAPPRAISE",

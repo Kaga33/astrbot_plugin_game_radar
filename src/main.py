@@ -174,7 +174,7 @@ async def run_radar(
             latest_maint.append(f"{server}={status}")
         res = scraped.get(gid)
         code_ok = (
-            _outcome(res.code_issues)
+            _outcome(res.code_diagnostics(gdata))
             if (res and res.codes is not None)
             else ("skipped" if res is None else "fail")
         )
