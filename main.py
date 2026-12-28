@@ -685,6 +685,10 @@ class GameRadarPlugin(Star):
                     exc.accepted = offset
                     exc.compact = external_overview or offset > 0
                     raise
+                if job is not None:
+                    # submitted is relative to the original keys. Don't trim the
+                    # accepted prefix a second time before preserving later batches.
+                    raise _DeliveryUncertain("纯文本投递结果未知") from exc
                 logger.warning(
                     "仅发送了前 %d 个兑换码，纯文本投递失败：%s", offset, format_http_error(exc)
                 )
@@ -925,7 +929,8 @@ class GameRadarPlugin(Star):
                 )
             except Exception as exc:
                 failed.add(umo)
-                if job.submitted and job.submitted < len(job.keys):
+                # Zero means only the separate group intro went to the host.
+                if job.submitted is not None and job.submitted < len(job.keys):
                     scheduler.preserve_unsent(self.subscriptions, [job], now_cn())
                 else:
                     scheduler.finish(self.subscriptions, job, now_cn(), uncertain=True)

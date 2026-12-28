@@ -184,13 +184,13 @@ async def test_onebot_explicit_refusal_retries_only_the_rejected_group(setup, on
     assert not plugin.subscriptions.delivery["bad"].pending
 
 
-@pytest.mark.parametrize("step", ["intro", "forward", "card", "pure", "fallback"])
+@pytest.mark.parametrize("step", ["forward", "card", "pure", "fallback"])
 async def test_onebot_network_timeout_stops_at_that_step(setup, onebot, step):
     _, build, clock = setup
     plugin = build(snapshot())
     plugin.subscriptions.unsubscribe("healthy")
     replies = {
-        "intro": [], "forward": [True], "card": [True, False],
+        "forward": [True], "card": [True, False],
         "pure": [True, False, True], "fallback": [True, False, True, False],
     }[step]
     replies.append(onebot.NetworkError("WebSocket API call timeout"))
@@ -202,6 +202,32 @@ async def test_onebot_network_timeout_stops_at_that_step(setup, onebot, step):
     clock[0] += MIN * 10
     assert await plugin._push_once() == 0
     assert plugin.context.send_message.await_count == len(replies)
+
+
+@pytest.mark.parametrize("size", [2, 107])
+async def test_intro_timeout_never_replays_intro_but_keeps_unsent_forwards(setup, onebot, size):
+    _, build, clock = setup
+    data = snapshot(size)
+    data.games["zzz"].codes[0].expire_at = NOW + MIN
+    plugin = build(data)
+    plugin.subscriptions.unsubscribe("healthy")
+    plugin.context.send_message = AsyncMock(side_effect=onebot.NetworkError("timeout"))
+    assert await plugin._push_once() == 0
+    plugin.context.send_message.assert_awaited_once()
+    assert "新兑换码推送" in plugin.context.send_message.await_args.args[1].parts[0]
+    clock[0] += MIN
+    restored = build(data)
+    state = restored.subscriptions.delivery["bad"]
+    assert state.uncertain == 1 and len(state.pending) == size
+    assert all(p.intro_sent and not p.attempt for p in state.pending.values())
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 1
+    messages = [c.args[1] for c in restored.context.send_message.await_args_list]
+    assert all(not message.parts for message in messages)
+    nodes = [row[2] for msg in messages for row in _extract_forward_nodes(msg.chain)]
+    assert nodes[0].startswith("[IMAGE:")
+    assert nodes[1:] == [f"CODE{i:04}" for i in range(1, size)]
+    assert not await build(data)._push_once()
 
 
 @pytest.mark.parametrize("kind", ["HttpFailed", "ApiNotAvailable", "ActionFailed"])
@@ -460,14 +486,22 @@ async def test_partial_unsubscribe_during_earlier_message_keeps_other_expiry(set
     assert not await build(data)._push_once()
 
 
-async def test_forward_timeout_drops_unknown_batch_but_not_later_unsent_codes(setup):
+@pytest.mark.parametrize("failure", ["timeout", "ambiguous_fallback"])
+async def test_unknown_batch_keeps_later_unsent_codes(setup, failure):
     _, build, clock = setup
     data = snapshot(107)
     plugin = build(data)
     plugin.subscriptions.unsubscribe("healthy")
-    plugin.context.send_message = AsyncMock(side_effect=[True, True, TimeoutError()])
+    replies = [True, True]
+    if failure == "timeout":
+        replies.append(TimeoutError())
+    else:
+        replies.extend([False, RuntimeError("unknown text outcome")])
+    plugin.context.send_message = AsyncMock(side_effect=replies)
     assert await plugin._push_once() == 0
-    assert plugin.context.send_message.await_count == 3
+    assert plugin.context.send_message.await_count == len(replies)
+    state = plugin.subscriptions.delivery["bad"]
+    assert state.uncertain == 1 and len(state.pending) == 7
     clock[0] += MIN
     restored = build(data)
     restored.context.send_message = AsyncMock(return_value=True)
@@ -526,10 +560,10 @@ async def test_unresponsive_host_does_not_stop_following_groups(setup, monkeypat
     count = await asyncio.wait_for(plugin._push_once(), 2)
     assert cancelled.is_set()
     restored = build(data)
-    assert not await restored._push_once()
     calls = plugin.context.send_message.await_args_list
     assert [call.args[0] for call in calls][-2:] == ["healthy", "healthy"]
     if stalled.endswith("render"):
+        assert not await restored._push_once()
         assert count == 2 and plugin.html_render.await_count == 1
         for call in calls[1::2]:
             nodes = _extract_forward_nodes(call.args[1].chain)
@@ -537,7 +571,13 @@ async def test_unresponsive_host_does_not_stop_following_groups(setup, monkeypat
     else:
         state = restored.subscriptions.delivery["bad"]
         assert count == 1 and len(calls) == 3 and state.uncertain == 1
-        assert not state.pending
+        assert len(state.pending) == 2
+        restored.context.send_message = AsyncMock(return_value=True)
+        assert await restored._push_once() == 1
+        restored.context.send_message.assert_awaited_once()
+        target, message = restored.context.send_message.await_args.args
+        assert target == "bad" and not message.parts
+        assert not await build(data)._push_once()
 
 
 async def test_receipt_disk_error_does_not_block_next_target(setup, monkeypatch):

@@ -51,7 +51,10 @@ async def local_api():
         packets.append((target, action, body))
         if target == BAD and state.outcome == "failed":
             return web.json_response({"status": "failed", "retcode": 100})
-        if target == BAD and state.outcome == "timeout" and action == "send_group_forward_msg":
+        if target == BAD and (
+            (state.outcome == "timeout" and action == "send_group_forward_msg")
+            or (state.outcome == "intro_timeout" and action == "send_group_msg")
+        ):
             await asyncio.sleep(1.5)
         if target == GOOD and state.outcome == "pause" and action == "send_group_forward_msg":
             state.received.set()
@@ -309,6 +312,25 @@ async def verify(root, api, plugin, adapter, handlers):
         assert api.packets[-1][2]["messages"][1]["data"]["content"][0]["data"]["text"] == "CHECK104"
         api.packets.clear()
         assert await plugin._push_once() == 0 and not api.packets
+
+        # A separate intro carries no codes. A timeout on it must leave exactly
+        # one forward for the affected group, without repeating the intro.
+        add("CHECK105")
+        api.outcome = "intro_timeout"
+        assert await plugin._push_once() == 1
+        assert [(to, op) for to, op, _ in api.packets] == [
+            (GOOD, "send_group_msg"), (GOOD, "send_group_forward_msg"), (BAD, "send_group_msg"),
+        ]
+        api.outcome = "ok"
+        now += timedelta(minutes=1)
+        plugin.subscriptions = module.SubscriptionStore(plugin.data_dir, clock=lambda: now)
+        api.packets.clear()
+        assert await plugin._push_once() == 1
+        assert [(to, op) for to, op, _ in api.packets] == [(BAD, "send_group_forward_msg")]
+        assert api.packets[0][2]["messages"][1]["data"]["content"][0]["data"]["text"] == "CHECK105"
+        api.packets.clear()
+        assert await plugin._push_once() == 0 and not api.packets
+
         plugin.group_admin_only = True
         assert "权限不足" in await command("radar unsub")
         assert "权限不足" in await command("radar 推送设置 暂停")
