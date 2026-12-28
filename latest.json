@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-28T07:43:22+08:00",
+  "generated_at": "2026-12-28T13:50:47+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -1043,12 +1043,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "Advanced Recruit Voucher ×2, Growth Set: 24H ×1",
-          "source_title": "Prydwen NIKKE Codes",
-          "source_url": "https://www.prydwen.gg/nikke/codes",
-          "expire_at": "2027-01-27T22:59:00+08:00",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2027-01-27T23:59:00+08:00",
           "status": "active",
           "first_seen_at": "2026-12-27T23:39:00+08:00",
-          "updated_at": "2026-12-28T04:01:45+08:00"
+          "updated_at": "2026-12-28T13:50:47+08:00"
         },
         {
           "code": "EDEN2027GIFT",
