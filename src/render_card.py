@@ -16,7 +16,14 @@ from .code_ranking import (
     is_valid_active_code,
 )
 from .config import CN_TZ, ROOT_DIR, now_cn
-from .regions import REGION_NAMES, SUBREGIONS, item_region, matches_region
+from .regions import (
+    REGION_NAMES,
+    SUBREGIONS,
+    code_gap_notice,
+    display_code_tags,
+    item_region,
+    matches_region,
+)
 
 ASSETS_DIR = ROOT_DIR / "assets"
 
@@ -34,7 +41,7 @@ _STATUS_LABELS: dict[str, str] = {
 _SOURCE_LABELS: dict[str, str] = {
     "remote": "远程最新",
     "cache": "本地缓存(实时状态)",
-    "direct": "官方直连",
+    "direct": "直连采集",
     "stale": "离线缓存(较旧)",
     "bundled": "内置快照",
 }
@@ -492,6 +499,17 @@ def _render_status_badge(status: str) -> str:
     )
 
 
+def _inventory_badge(radar_data: Any, gid: str, count: int) -> str:
+    incomplete = bool(code_gap_notice(radar_data, gid))
+    label = "待核实" if incomplete or _get_field(radar_data, "_snapshot_notice", "") else "暂无"
+    if count:
+        label = f"已收录 {count}" if incomplete else f"{count} 码"
+    return (
+        f'<span class="code-badge {"has" if count else "none"}">'
+        f'<span class="badge-label">{label}</span></span>'
+    )
+
+
 def _render_game_card_html(
     adapter: _GameMetadata,
     *,
@@ -538,16 +556,7 @@ def _render_game_card_html(
             "</span>"
         )
 
-    if snapshot.total_active_codes > 0:
-        code_badge_html = (
-            '<span class="code-badge has">'
-            f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
-            "</span>"
-        )
-    else:
-        code_badge_html = (
-            '<span class="code-badge none"><span class="badge-label">暂无</span></span>'
-        )
+    code_badge_html = _inventory_badge(radar_data, adapter.game_id, snapshot.total_active_codes)
 
     sub_tag_html = (
         '<span class="sw-sub-pill"><span class="badge-label">已订阅</span></span>'
@@ -1849,7 +1858,7 @@ def build_subs_card_html(
         else f"已订阅 {sub_count} 款游戏 · 请在 AstrBot 插件设置中开启 enable_push 以启用定时推送"
     )
 
-    empty_codes = "中文码待核实" if _get_field(radar_data, "_snapshot_notice", "") else "暂无有效码"
+    fallback = "中文码待核实" if _get_field(radar_data, "_snapshot_notice", "") else "暂无有效码"
     if ordered_gids:
         cards_html: list[str] = []
         for gid in ordered_gids:
@@ -1869,6 +1878,8 @@ def build_subs_card_html(
             safe_gid = html.escape(gid, quote=True)
             safe_overall = snapshot.overall if snapshot.overall in _STATUS_LABELS else "unknown"
             overall_badge = _render_status_badge(snapshot.overall)
+            gaps = {srv for srv in sub_servers if code_gap_notice(radar_data, gid, srv)}
+            empty_codes = "清单待核实" if gaps else fallback
             total_codes_badge = (
                 '<span class="code-badge has">'
                 f'<span class="badge-label">{snapshot.total_active_codes} 个有效码</span>'
@@ -1895,8 +1906,13 @@ def build_subs_card_html(
                 codes_text = (
                     f"{srv_info.active_codes} 个有效码"
                     if srv_info.active_codes > 0
-                    else empty_codes
+                    else fallback
                 )
+                if srv in gaps:
+                    codes_text = (
+                        f"收录 {srv_info.active_codes} 码 · 清单待核实"
+                        if srv_info.active_codes else "清单待核实"
+                    )
                 srv_rows.append(
                     '<div class="sub-srv-row">'
                     f'<span class="{srv_cls}">'
@@ -2101,6 +2117,7 @@ def build_codes_card_html(
     server: str | None = None,
     title_override: str | None = None,
     subtitle_override: str | None = None,
+    is_delta: bool = False,
     data_source: str = "",
     checked_at: datetime | None = None,
     adapters: Sequence[_GameMetadata] | None = None,
@@ -2139,6 +2156,10 @@ def build_codes_card_html(
     subtitle_text = subtitle_override or (
         f"按游戏分组，组内按奖励价值排序 · 已过滤过期与往期码 · 范围：{srv_label}"
     )
+    gap = "" if is_delta else code_gap_notice(radar_data, game_id, server)
+    if gap:
+        subtitle_text = gap
+    total_label = f"收录 {total_codes} 条" if gap else f"共 {total_codes} 个有效码"
 
     if grouped:
         game_blocks: list[str] = []
@@ -2165,7 +2186,7 @@ def build_codes_card_html(
                 source_title = str(get_code_field(item, "source_title", "") or "").strip()
                 tags = [
                     str(t).strip()
-                    for t in (get_code_field(item, "tags", ()) or ())
+                    for t in display_code_tags(radar_data, item)
                     if str(t).strip()
                 ]
                 expire_at = _parse_optional_dt(get_code_field(item, "expire_at", None))
@@ -2232,6 +2253,8 @@ def build_codes_card_html(
             empty_text = f"暂未收录可确认适用于{REGION_NAMES[server]}的兑换码"
         elif _get_field(radar_data, "_snapshot_notice", ""):
             empty_text = "当前仅有兼容数据，中文码暂无法确认"
+        elif gap:
+            empty_text = "暂无法确认是否有可用兑换码"
         body_html = (
             '<div class="empty-state">'
             f'<div class="empty-state-title">{empty_text}</div>'
@@ -2266,7 +2289,7 @@ def build_codes_card_html(
       <div class="sw-top-badges">
         <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
         <span class="pill pill-sub">
-          <span class="badge-label">共 {total_codes} 个有效码</span>
+          <span class="badge-label">{total_label}</span>
         </span>
       </div>
       <span class="pill pill-count">
@@ -2658,12 +2681,8 @@ def build_games_card_html(
                     "</span>"
                 )
 
-            code_badge_html = (
-                '<span class="code-badge has">'
-                f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
-                "</span>"
-                if snapshot.total_active_codes > 0
-                else '<span class="code-badge none"><span class="badge-label">暂无</span></span>'
+            code_badge_html = _inventory_badge(
+                radar_data, adapter.game_id, snapshot.total_active_codes,
             )
             sub_tag_html = (
                 '<span class="sw-sub-pill"><span class="badge-label">已订阅</span></span>'
@@ -2853,6 +2872,8 @@ def build_today_card_html(
     logo = load_logo_data_uri(assets_dir)
     meta = _format_data_meta(radar_data, data_source, checked_at=checked_at)
     body = []
+    if briefing.notice and not _get_field(radar_data, "_snapshot_notice", ""):
+        body.append(f'<p class="more">{esc(briefing.notice)}</p>')
     for row in briefing.rows:
         icon = load_game_icon_data_uri(row.game_id, row.title, assets_dir=assets_dir)
         status = row.kind if row.kind in _STATUS_LABELS else "unknown"

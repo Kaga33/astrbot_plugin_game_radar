@@ -780,6 +780,7 @@ class GameRadarPlugin(Star):
                     html = build_codes_card_html(
                         codes_by_game=payload.codes_by_game,
                         title_override="新增有效兑换码速报",
+                        is_delta=True,
                         **card_options,
                     )
                 else:
@@ -1452,11 +1453,17 @@ class GameRadarPlugin(Star):
         if not candidates:
             if data._snapshot_notice and not code.isascii():
                 return f"{data._snapshot_notice}。本次未修改个人标记。"
+            if data._code_gaps:
+                return f"{data.code_notice()}未找到匹配记录，本次未修改个人标记。"
             return "没有找到匹配的已领记录。" if undo else "没有匹配的有效兑换码，未做标记。"
         if len(candidates) != 1:
             names = "、".join(briefing.row_name(data, c) for c in candidates[:6])
             return f"匹配多条（{names}），请在码后指定游戏和区服，未做更改。"
         row = candidates[0]
+        if not undo and any(
+            gid == row.game_id and srv != row.server for gid, srv in data._code_gaps
+        ):
+            return f"{data.code_notice(row.game_id)}请在码后指定区服，未做标记。"
         result = self.claims.set(owner, row, now, undo=undo)
         return f"{briefing.row_name(data, row)} · {row.code} · {result}。"
 
@@ -1576,8 +1583,8 @@ class GameRadarPlugin(Star):
                 remaining = [c for c in rows if not self.claims.has(owner, c)]
                 if rows and not remaining:
                     result = f"{title}\n当前快照中匹配的 {len(rows)} 条码都已标记。"
-                    if view._snapshot_notice:
-                        result += f"\n{view._snapshot_notice}"
+                    if notice := view.code_notice():
+                        result += f"\n{notice}"
                     yield event.plain_result(result)
                     return
                 rows = remaining

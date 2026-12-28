@@ -149,6 +149,29 @@ async def test_missing_or_stale_cn_panel_cannot_retire_and_valid_empty_can():
         )
 
 
+@pytest.mark.parametrize("seconds", [-1, 0, 1])
+async def test_cn_panel_loses_authority_at_thirty_days_even_when_global_is_newer(seconds):
+    boundary = datetime(2026, 12, 29, tzinfo=CN_TZ)
+    page = PANELS.replace("2026-12-19", "2026-11-29", 1)
+    with respx.mock() as mock:
+        mock.get(HSRAdapter.cn_codes_url).respond(200, text=page)
+        mock.get(HSRAdapter.prydwen_codes_url).respond(
+            200,
+            text='<article class="code-card" data-code="NOTCN99" data-state="active"></article>',
+        )
+        mock.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(
+                HSRAdapter(client, None, boundary + timedelta(seconds=seconds))
+            )
+    assert ("cn/Gachage" in result.code_issues) == (seconds >= 0)
+    assert ((HSRAdapter.cn_codes_url, "cn") in result.authoritative_code_scopes) == (seconds < 0)
+    assert ("NOTCN99", "global") in result.corroborated_keys
+    assert {row.code for row in result.codes if row.server == "cn"} == (
+        {"CN2026"} if seconds < 0 else set()
+    )
+
+
 @pytest.mark.parametrize("day", [0, 15, 60])
 async def test_cold_fetch_does_not_reissue_undated_pinned_post(day):
     async with httpx.AsyncClient() as client:

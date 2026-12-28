@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from .code_ranking import is_valid_active_code
 from .config import atomic_write_text
 from .merger import ScrapeResult
-from .models import CNDateTime, OptionalCNDateTime, RadarData
+from .models import ALL_SERVERS, CNDateTime, OptionalCNDateTime, RadarData, ServerRegion
 
 SnapshotKind = Literal["full", "legacy", "custom", "direct", "unknown"]
 DIRECT_GRACE = timedelta(hours=6)
@@ -81,6 +81,15 @@ def direct_issues(
     return issues
 
 
+def direct_code_gaps(results: Mapping[str, ScrapeResult]) -> list[tuple[str, ServerRegion]]:
+    """Warn on a missing inventory or total failure, not every optional comparison."""
+    inventories = {"cn": "cn/Gachage", "global": "global/Prydwen"}
+    return [
+        (gid, server) for gid, result in results.items() for server in ALL_SERVERS
+        if result.codes is None or inventories[server] in result.code_issues
+    ]
+
+
 class SnapshotMeta(BaseModel):
     """The publication clock must survive local expiry transitions and restarts."""
 
@@ -98,6 +107,7 @@ class SnapshotMeta(BaseModel):
     coverage: list[str] = Field(default_factory=list)
     project_games: list[str] = Field(default_factory=list)
     issues: list[str] = Field(default_factory=list)
+    code_gaps: list[tuple[str, ServerRegion]] = Field(default_factory=list)
 
     @classmethod
     def load(cls, path: Path, cache: Path) -> SnapshotMeta:

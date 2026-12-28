@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -46,6 +46,7 @@ from .regions import (
     REGION_NAMES,
     SUBREGIONS,
     Scope,
+    display_code_tags,
     excludes_region,
     in_regions,
     item_region,
@@ -56,6 +57,7 @@ from .snapshots import (
     BehindDirect,
     SnapshotMeta,
     SnapshotRejected,
+    direct_code_gaps,
     direct_issues,
     live_inventory,
     snapshot_kind,
@@ -744,6 +746,7 @@ class RadarService:
         self.snapshot = SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind="direct",
             issues=direct_issues(scraped, data),
+            code_gaps=direct_code_gaps(scraped),
             direct_changed_at=changed_at,
             source=self._direct_source,
             versions=self.snapshot.versions, full_at=self.snapshot.full_at,
@@ -792,6 +795,12 @@ class RadarService:
 
     def _present(self, data: RadarData, source: str) -> RadarData:
         meta = self.snapshot
+        if source != "bundled" and meta.kind == "direct" and meta.code_gaps:
+            data = data.model_copy()
+            data._code_gaps = {
+                (gid, server): data.games[gid].name
+                for gid, server in meta.code_gaps if gid in data.games
+            }
         if source != "bundled" and meta.coverage:
             # The shared merger creates placeholders for every installed adapter.
             # Do not advertise absent games as healthy for partial custom feeds.
@@ -972,13 +981,14 @@ def _format_code_lines(
     server: Scope | None = None,
     limit: int | None = None,
     incomplete: bool = False,
+    data: RadarData | None = None,
 ) -> list[str]:
     selected = _filter_codes(codes, include_expired=include_expired, server=server)
     if not selected:
         if server in SUBREGIONS:
             return [f"  暂未收录可确认适用于{REGION_NAMES[server]}的兑换码。"]
         if incomplete:
-            return ["  未收录英文数字码，中文码暂无法确认。"]
+            return ["  当前数据不全，暂无法确认是否有可用兑换码。"]
         if server is not None:
             return [f"  暂无{REGION_NAMES[server]}有效兑换码。"]
         return ["  暂无有效兑换码。"]
@@ -986,7 +996,7 @@ def _format_code_lines(
     lines: list[str] = []
     for c in displayed:
         srv_meta = _code_server_meta(c)
-        tags_str = f" [{'、'.join(c.tags)}]" if c.tags else ""
+        tags_str = f" [{'、'.join(display_code_tags(data, c))}]" if c.tags else ""
         exp_part = _format_code_expiry_part(c)
         reward = c.rewards or "详见公告"
         tag = "[已过期] " if c.status == "expired" else ""
@@ -1067,6 +1077,7 @@ def format_codes_message(
         for gid, gdata in targets
     ]
     non_empty = [(gid, gdata, sel) for gid, gdata, sel in per_game if sel]
+    notice = data.code_notice(game_id, server)
     if not non_empty and not include_expired:
         if server in SUBREGIONS:
             scope = targets[0][1].name if game_id else "全部游戏"
@@ -1074,6 +1085,8 @@ def format_codes_message(
         if data._snapshot_notice:
             scope = targets[0][1].name if game_id else "全部游戏"
             return f"【{scope}】{data._snapshot_notice}。目前仅可查询已收录的英文数字码。"
+        if notice:
+            return f"{notice}暂无法确认是否有可用兑换码。"
         srv_suffix = f"（{REGION_NAMES[server]}）" if server is not None else ""
         if game_id is not None:
             return f"【{targets[0][1].name}{srv_suffix}】当前暂无有效兑换码。"
@@ -1083,14 +1096,14 @@ def format_codes_message(
     if server is not None:
         title += f"（{REGION_NAMES[server]}）"
     parts: list[str] = [title]
-    if data._snapshot_notice:
-        parts.append(data._snapshot_notice)
+    if notice:
+        parts.append(notice)
     for gid, gdata, _ in non_empty if not include_expired else per_game:
         parts.append(f"\n【{gdata.name} ({gid})】")
         parts.extend(
             _format_code_lines(
                 gdata.codes, include_expired=include_expired, server=server,
-                incomplete=bool(data._snapshot_notice),
+                incomplete=bool(data.code_notice(gid, server)), data=data,
             )
         )
     parts.append(f"\n更新时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
@@ -1124,11 +1137,17 @@ class PushPayload:
     codes_pure_text: str | None = None
 
 
+def distinct_pure_codes(rows: Iterable[RedeemCode]) -> str:
+    """Collapse only identical tokens within a game. Forward nodes keep server labels."""
+    distinct = dict.fromkeys((row.game_id, row.code) for row in rows)
+    return "\n".join(code for _, code in distinct)
+
+
 def format_pure_codes_text(
     codes_by_game: Sequence[tuple[str, str, Sequence[RedeemCode]]],
 ) -> str:
     """Format valid codes strictly one pure code per line for fallback/private chat."""
-    return "\n".join(c.code for _, _, items in codes_by_game for c in items)
+    return distinct_pure_codes(c for _, _, items in codes_by_game for c in items)
 
 
 def _build_pure_code_nodes(
@@ -1166,12 +1185,13 @@ def _build_text_overview_node(
     updated_str: str,
     *,
     include_expired: bool = False,
+    data: RadarData | None = None,
 ) -> tuple[str, str]:
     sections: list[str] = []
     for gid, gname, items in codes_by_game:
         lines = "\n".join(
             line.lstrip()
-            for line in _format_code_lines(list(items), include_expired=include_expired)
+            for line in _format_code_lines(list(items), include_expired=include_expired, data=data)
         )
         sections.append(f"【{gname} ({gid})】共 {len(items)} 个\n{lines}")
     sections.append(f"数据更新时间：{updated_str} (+08:00)")
@@ -1265,11 +1285,11 @@ def build_codes_forward_bundle(
             f"共 {total_codes} 个{code_label}（按游戏分组，组内按奖励价值排序，点击复制 👇）"
         )
 
-    if data._snapshot_notice:
-        intro += f"\n{data._snapshot_notice}"
+    if notice := data.code_notice(game_id, server):
+        intro += f"\n{notice}"
     pure_nodes = _build_pure_code_nodes(games_with_codes, max_nodes=max_pure_nodes)
     overview_node = _build_text_overview_node(
-        games_with_codes, updated_str, include_expired=include_expired
+        games_with_codes, updated_str, include_expired=include_expired, data=data,
     )
     pure_text = format_pure_codes_text(games_with_codes)
     compat_nodes = [overview_node, *pure_nodes]
@@ -1346,15 +1366,15 @@ def format_overview_message(
     if tags:
         header += f"（{'，'.join(tags)}）"
     parts: list[str] = [header]
-    if data._snapshot_notice:
-        parts.append(data._snapshot_notice)
+    if notice := data.code_notice(game_id, server):
+        parts.append(notice)
     for gid, gdata in targets:
         parts.append(f"\n【{gdata.name} ({gid})】")
         parts.append("• 版本维护：")
         parts.extend(_format_maint_lines(gdata.maintenance, server=server))
         parts.append("• 有效兑换码：")
         parts.extend(_format_code_lines(
-            gdata.codes, server=server, incomplete=bool(data._snapshot_notice),
+            gdata.codes, server=server, incomplete=bool(data.code_notice(gid, server)), data=data,
         ))
     parts.append(f"\n数据生成时间：{data.content_time.strftime('%Y-%m-%d %H:%M')} (+08:00)")
     return "\n".join(parts)
@@ -1450,8 +1470,8 @@ def format_llm_radar_result(
         if is_codes_only and server is not None:
             header += f"（{REGION_NAMES[server]}）"
         parts: list[str] = [header]
-        if data._snapshot_notice:
-            parts.append(data._snapshot_notice)
+        if notice := data.code_notice(game_id, server):
+            parts.append(notice)
         for gid, gdata in targets:
             parts.append(f"\n【{gdata.name} ({gid})】")
             if not is_codes_only:
@@ -1464,7 +1484,7 @@ def format_llm_radar_result(
                     include_expired=False,
                     server=server,
                     limit=plain_max_codes,
-                    incomplete=bool(data._snapshot_notice),
+                    incomplete=bool(data.code_notice(gid, server)), data=data,
                 )
             )
         time_label = "更新时间" if is_codes_only else "数据生成时间"
@@ -1479,8 +1499,8 @@ def format_llm_radar_result(
     ]
     if is_codes_only and server is not None:
         parts[0] += f"（{REGION_NAMES[server]}）"
-    if data._snapshot_notice:
-        parts.append(data._snapshot_notice)
+    if notice := data.code_notice(game_id, server):
+        parts.append(notice)
 
     for gid, gdata in targets:
         active = _filter_codes(gdata.codes, include_expired=False, server=server)
@@ -1489,7 +1509,7 @@ def format_llm_radar_result(
             parts.append("• 版本维护：")
             parts.extend(_format_maint_lines(gdata.maintenance, server=server))
         preview_cnt = min(preview_limit, len(active))
-        if active or not data._snapshot_notice:
+        if active or not data.code_notice(gid, server):
             parts.append(f"• 有效兑换码：共 {len(active)} 个（前 {preview_cnt} 条预览）")
         if active:
             for c in active[:preview_limit]:
@@ -1502,7 +1522,8 @@ def format_llm_radar_result(
                 parts.append(f"  ... 其余 {len(active) - preview_limit} 个{delivered}。")
         else:
             parts.extend(_format_code_lines(
-                gdata.codes, server=server, incomplete=bool(data._snapshot_notice),
+                gdata.codes, server=server, incomplete=bool(data.code_notice(gid, server)),
+                data=data,
             ))
 
     via = "" if mixed_delivery else "通过合并转发卡片"
@@ -1626,7 +1647,7 @@ def _build_push_payload(
         sec: list[str] = [f"【{gname}】"]
         if c_list:
             code_games.append((gid, gname, c_list))
-            code_lines = _format_code_lines(c_list, include_expired=False)
+            code_lines = _format_code_lines(c_list, include_expired=False, data=data)
             sec.append("🎁 新增有效兑换码：")
             sec.extend(code_lines)
             code_plain_chunks.append("\n".join([f"【{gname}】", *code_lines]))
@@ -1679,7 +1700,7 @@ def _build_push_payload(
             )
         codes_nodes = _build_pure_code_nodes(code_games, rank_offset=rank_offset)
         updated_str = data.content_time.strftime("%Y-%m-%d %H:%M")
-        codes_overview_node = _build_text_overview_node(code_games, updated_str)
+        codes_overview_node = _build_text_overview_node(code_games, updated_str, data=data)
         codes_pure_text = format_pure_codes_text(code_games)
         codes_plain_fallback = "🎁 新增有效兑换码：\n\n" + "\n\n".join(code_plain_chunks)
 

@@ -21,6 +21,33 @@ def field_value(item: Any, name: str, default: Any = None) -> Any:
     return getattr(item, name, default)
 
 
+def code_gap_notice(
+    data: Any, game_id: str | None = None, server: str | None = None,
+) -> str:
+    """Scope a direct collection warning without modifying public rows or pure codes."""
+    names = [
+        f"{name} · {REGION_NAMES[region]}"
+        for (gid, region), name in field_value(data, "_code_gaps", {}).items()
+        if (not game_id or gid == game_id) and (not server or region == server)
+    ]
+    if not names:
+        return ""
+    scope = "、".join(names[:3])
+    if len(names) > 3:
+        scope += f"等 {len(names)} 个区服"
+    return f"{scope} 的部分来源未核实，兑换码清单可能不全。"
+
+
+def display_code_tags(data: Any, row: Any) -> list[str]:
+    """A retained listing is historical evidence when its inventory did not refresh."""
+    key = field_value(row, "game_id"), field_value(row, "server", "cn")
+    incomplete = key in field_value(data, "_code_gaps", {})
+    return [
+        "待复核" if incomplete and tag == "在架" else tag
+        for tag in field_value(row, "tags", ()) or ()
+    ]
+
+
 def labelled_region(title: str) -> Scope | None:
     for scope in SUBREGIONS:
         if title.startswith(f"[{REGION_NAMES[scope]}]"):

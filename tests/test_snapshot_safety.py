@@ -6,18 +6,26 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.adapters import discover_adapters
-from src.briefing import lookup, scoped_data
+from src.briefing import code_page, lookup, page_data, scoped_data, today
 from src.config import CN_TZ
 from src.merger import ScrapeResult
 from src.models import GameData, RadarData, RedeemCode
-from src.render_card import _derive_game_status, build_codes_card_html, build_subs_card_html
+from src.render_card import (
+    _derive_game_status,
+    build_codes_card_html,
+    build_subs_card_html,
+    build_today_card_html,
+)
 from src.service import (
     DEFAULT_DATA_URL,
     RadarService,
+    build_codes_forward_bundle,
     format_codes_message,
     format_llm_radar_result,
+    format_maintenance_message,
     format_overview_message,
 )
+from src.snapshots import direct_code_gaps
 
 NOW = datetime(2026, 12, 27, 12, tzinfo=CN_TZ)
 
@@ -284,3 +292,107 @@ async def test_legacy_warning_also_applies_to_long_llm_previews(tmp_path, monkey
         text = format_llm_radar_result(data, plain_max_codes=0, forwarded_codes=forwarded)
         assert "中文码暂无法确认" in text
         assert "暂无有效兑换码" not in text and "共 0 个" not in text
+
+
+@pytest.mark.parametrize(("codes", "issues", "regions"), [
+    ([], (), []),
+    ([], ("global/Gachage", "global/HoYoLAB", "cn/米游社详情"), []),
+    ([], ("cn/Gachage",), ["cn"]),
+    ([], ("global/Prydwen",), ["global"]),
+    ([], ("cn/Gachage", "global/Prydwen"), ["cn", "global"]),
+    (None, (), ["cn", "global"]),
+])
+def test_only_missing_inventories_or_total_failures_warn(codes, issues, regions):
+    result = ScrapeResult(codes=codes, code_issues=issues, maintenance_issues=("cn/Gachage",))
+    assert direct_code_gaps({"hsr": result}) == [("hsr", r) for r in regions]
+
+
+@pytest.mark.parametrize("warm", [False, True])
+async def test_direct_incomplete_list_scoped_restored_and_cleared(tmp_path, monkeypatch, warm):
+    observed = NOW - timedelta(days=8)
+    cn = RedeemCode(
+        game_id="hsr", code="COMMON", server="cn", first_seen_at=observed, updated_at=observed,
+        source_url="https://gachage.win/zh/hsr/codes/",
+    )
+    international = cn.model_copy(update={"server": "global", "source_url": ""})
+    fail = False
+
+    async def collect(adapter):
+        result = ScrapeResult(codes=[], maintenance=[])
+        if adapter.game_id == "hsr":
+            result.codes = [international] if fail else [international, cn]
+            if fail:
+                result.authoritative_code_scopes = frozenset()
+                result.code_issues = ("cn/Gachage", "https://private.invalid/?token=secret")
+            else:
+                result.authoritative_code_scopes = frozenset({(cn.source_url, "cn")})
+                result.listed_codes = frozenset({(cn.code, "cn", cn.source_url)})
+        return adapter.game_id, result
+
+    monkeypatch.setattr("src.service.run_adapter", collect)
+    svc = RadarService(tmp_path, fetch_mode="direct")
+    if warm:
+        monkeypatch.setattr("src.service.now_cn", lambda: observed)
+        initial, _ = await svc.get_data()
+        assert not initial.code_notice()
+        assert "在架" in next(c.tags for c in initial.games["hsr"].codes if c.server == "cn")
+        monkeypatch.setattr("src.service.now_cn", lambda: NOW)
+    fail = True
+    data, source = await svc.get_data(force_refresh=True)
+    assert source == "direct"
+    assert "secret" not in svc.meta_path.read_text(encoding="utf-8")
+    assert "code_gaps" not in svc.cache_path.read_text(encoding="utf-8")
+    assert not svc._memory_data._code_gaps
+    restart = RadarService(tmp_path, fetch_mode="direct")
+    cached, source = await restart.get_data()
+    assert source == "cache"
+    for view in (data, svc.cached_view(), cached):
+        assert set(view.model_dump()) == {"games", "schema_version", "generated_at"}
+        assert not view._snapshot_notice
+        assert set(view._code_gaps) == {("hsr", "cn")}
+        warning = view.code_notice("hsr", "cn")
+        assert "星穹铁道 · 国服" in warning and "可能不全" in warning
+        assert not view.code_notice("hsr", "global") and not view.code_notice("zzz")
+        local = scoped_data(view, "hsr", "cn")
+        assert [c.code for c in local.games["hsr"].codes] == (["COMMON"] if warm else [])
+        if warm:
+            assert local.games["hsr"].codes[0].updated_at == observed
+            assert "待复核" in format_codes_message(view, "hsr", server="cn")
+            assert "待复核" in build_codes_card_html(radar_data=view, game_id="hsr", server="cn")
+            assert "在架" in local.games["hsr"].codes[0].tags
+        for output in (
+            format_codes_message(view, "hsr", server="cn"),
+            format_overview_message(view, "hsr", server="cn"),
+            format_llm_radar_result(view, "hsr", server="cn"),
+            format_llm_radar_result(view, "hsr", server="cn", forwarded_codes=True),
+            build_codes_card_html(radar_data=view, game_id="hsr", server="cn"),
+            lookup(local, "COMMON", NOW), lookup(view, "COMMON", NOW),
+            code_page(local, [], "临期")[0],
+        ):
+            assert warning in output and "暂无有效" not in output and "secret" not in output
+        assert "清单待核实" in build_subs_card_html({"hsr": ["cn"]}, radar_data=view)
+        assert "清单待核实" not in build_subs_card_html({"hsr": ["global"]}, radar_data=view)
+        both = build_codes_forward_bundle(view, "hsr")
+        assert warning in both.intro and both.pure_codes_text == "COMMON"
+        assert warning not in build_codes_card_html(radar_data=view, is_delta=True)
+        assert warning not in format_maintenance_message(view, "hsr")
+        assert warning not in format_codes_message(view, "hsr", server="global")
+        assert warning not in build_codes_card_html(radar_data=view, server="global")
+        assert not scoped_data(view, targets={"hsr": ["global"]}).code_notice()
+        assert not scoped_data(view, targets={"zzz": ["cn"]}).code_notice()
+        assert not scoped_data(view, region="jp").code_notice()
+        assert page_data(view, None, None, 1, codes=True)[0].code_notice() == warning
+        report = today(scoped_data(view, targets={"hsr": ["cn"]}), NOW, "订阅")
+        assert warning in report.text(NOW)
+        assert warning in build_today_card_html(report, radar_data=view, now=NOW)
+        assert warning not in today(view, NOW, "仅维护", codes=False).text(NOW)
+    monkeypatch.setattr("src.service.now_cn", lambda: observed + timedelta(days=15))
+    later = restart.cached_view()
+    assert later.code_notice("hsr", "cn")
+    assert "COMMON" not in format_codes_message(later, "hsr", server="cn")
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW)
+    fail = False
+    recovered, _ = await restart.get_data(force_refresh=True)
+    assert not recovered.code_notice() and not restart.snapshot.code_gaps
+    assert not RadarService(tmp_path, fetch_mode="direct").cached_view().code_notice()
+    assert data.code_notice()  # no mutation of a view already delivered

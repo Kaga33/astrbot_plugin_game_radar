@@ -16,7 +16,7 @@ from src import scheduler
 from src.config import CN_TZ
 from src.delivery import Preferences
 from src.models import GameData, MaintenanceInfo, RadarData, RedeemCode
-from src.service import SubscriptionStore
+from src.service import SubscriptionStore, build_codes_forward_bundle
 
 NOW = datetime(2026, 12, 27, 21, 30, tzinfo=CN_TZ)
 MIN = timedelta(minutes=1)
@@ -40,6 +40,29 @@ def snapshot(count=2, *, maint=False, lifetime=DAY * 3):
         maintenance=[window] if maint else [],
     )
     return RadarData(generated_at=NOW, games={"zzz": game})
+
+
+def test_same_token_has_one_copy_line_per_game_but_separate_server_receipts(tmp_path):
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("group", {"zzz": ["cn", "global"], "hsr": ["cn"]})
+    assert not scheduler.plan(store, snapshot(0), NOW)
+    data = snapshot(2)
+    cn = data.games["zzz"].codes[0]
+    other = cn.model_copy(update={"server": "global", "rewards": "菲林×80"})
+    data.games["zzz"].codes.append(other)
+    data.games["hsr"] = GameData(
+        name="星铁", codes=[cn.model_copy(update={"game_id": "hsr", "rewards": "星琼×5"})],
+    )
+    bundle = build_codes_forward_bundle(data, "zzz")
+    assert bundle.pure_codes_text.splitlines() == ["CODE0000", "CODE0001"]
+    assert len(bundle.pure_code_nodes) == 3
+    for label in ("国服", "国际服", "菲林×80", "菲林×2"):
+        assert label in bundle.text_overview_node[1]
+    job, = scheduler.plan(store, data, NOW + MIN)
+    assert len(job.keys) == len(job.payload.codes_nodes) == 4
+    assert job.payload.codes_pure_text.splitlines() == ["CODE0000", "CODE0001", "CODE0000"]
+    assert {scheduler.event_key(row, "codes") for row in (cn, other)} <= set(job.keys)
+    assert not scheduler.plan(SubscriptionStore(tmp_path), data, NOW + MIN * 2)
 
 
 def test_legacy_first_sync_recovers_only_new_chinese_codes_across_restarts(tmp_path):

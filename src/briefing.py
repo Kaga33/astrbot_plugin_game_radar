@@ -19,8 +19,21 @@ from .models import (
     RedeemCode,
     is_valid_redeem_code,
 )
-from .regions import REGION_NAMES, SUBREGIONS, Scope, in_regions, item_region, matches_region
-from .service import build_codes_forward_bundle, collect_maintenance_by_game, parse_game_and_server
+from .regions import (
+    REGION_NAMES,
+    SUBREGIONS,
+    Scope,
+    code_gap_notice,
+    in_regions,
+    item_region,
+    matches_region,
+)
+from .service import (
+    build_codes_forward_bundle,
+    collect_maintenance_by_game,
+    distinct_pure_codes,
+    parse_game_and_server,
+)
 from .source_audit import past_deadlines
 
 _DAY = timedelta(days=1)
@@ -106,7 +119,13 @@ def scoped_data(
             "codes": [row for row in game.codes if matches(row)],
             "maintenance": [row for row in game.maintenance if matches(row)],
         })
-    return data.model_copy(update={"games": games})
+    view = data.model_copy(update={"games": games})
+    view._code_gaps = {
+        (gid, srv): name for (gid, srv), name in data._code_gaps.items()
+        if gid in games and (not region or region == srv)
+        and (targets is None or srv in targets[gid])
+    }
+    return view
 
 
 def page_data(
@@ -228,8 +247,8 @@ def _lookup_missing(
     if not lines:
         return ""
     lines.append("当前快照未收录，无法确认本期可兑换。")
-    if data._snapshot_notice:
-        lines.append(data._snapshot_notice)
+    if notice := data.code_notice(server=region):
+        lines.append(notice)
     return "\n".join([f"兑换码 · {code}", *lines])
 
 
@@ -246,6 +265,8 @@ def lookup(
                 return f"{data._snapshot_notice}。\n仅作历史核对，上次完整快照曾收录于{names}。"
         if rules and (note := _lookup_missing(data, code, now, rules, region)):
             return note
+        if notice := code_gap_notice(data, server=region):
+            return f"{notice}当前快照未收录该码或所选区服，无法确认有效性。"
         return data._snapshot_notice or "当前快照未收录该码或所选区服，无法确认有效性。"
     lines = [f"兑换码 · {code}"]
     for row in rows[:8]:
@@ -269,6 +290,9 @@ def lookup(
             lines.append(link)
     if len(rows) > 8:
         lines.append("还有其他匹配项，可在码后加游戏和区服。")
+    for gid in dict.fromkeys(row.game_id for row in rows[:8]):
+        if notice := code_gap_notice(data, gid, region):
+            lines.append(notice)
     return "\n".join(lines)
 
 
@@ -320,8 +344,8 @@ def claimed_page(
     """Show checkmarks even if a matching code has since expired. No copyable code batch."""
     heading = f"个人已领记录 · {scope}"
     lines = [heading]
-    if data._snapshot_notice:
-        lines.append(data._snapshot_notice)
+    if notice := data.code_notice():
+        lines.append(notice)
     if not rows:
         lines.append("当前快照中没有匹配的个人标记。")
         return "\n".join(lines)
@@ -340,11 +364,11 @@ def code_page(
     data: RadarData, rows: list[RedeemCode], heading: str, page: int = 1,
 ) -> tuple[str, str]:
     if not rows:
-        return data._snapshot_notice or f"{heading} · 当前范围没有匹配的已收录兑换码。", ""
+        return data.code_notice() or f"{heading} · 当前范围没有匹配的已收录兑换码。", ""
     section, label = page_slice(len(rows), page, 10)
     lines = [f"{heading} · 共 {len(rows)} 条 · {label} · 北京时间"]
-    if data._snapshot_notice:
-        lines.append(data._snapshot_notice)
+    if notice := data.code_notice():
+        lines.append(notice)
     for row in rows[section]:
         details = f"{row_name(data, row)} · {row.code}"
         if row.channel and row.channel != REGION_NAMES[item_region(row)]:
@@ -355,9 +379,7 @@ def code_page(
         lines.append(" · ".join(s for s in (deadline, _short(row.rewards, 40), source) if s))
     if section.stop < len(rows):
         lines.append(f"在原指令末尾加 第{page + 1}页 继续查看。")
-    distinct = dict.fromkeys((c.game_id, c.code) for c in rows[section])
-    pure = "\n".join(code for _, code in distinct)
-    return "\n".join(lines), pure
+    return "\n".join(lines), distinct_pure_codes(rows[section])
 
 
 @dataclass(frozen=True)
@@ -488,7 +510,9 @@ def today(
         if due:
             hint += f" · 另有 {len(due)} 条码将在 7 天内到期"
     if not summary:
-        summary.append("当前范围暂无新动态")
+        summary.append(
+            "已收录内容暂无新动态" if codes and data._code_gaps else "当前范围暂无新动态"
+        )
         if not codes:
             hint = "已检查进行中的维护和未来 24 小时维护"
         elif not maintenance:
@@ -506,5 +530,5 @@ def today(
         page_note = f"{label} · 另有 {more} 项，发送 {command}"
     return Briefing(
         scope, "，".join(summary), tuple(rows[section]), more, hint,
-        data._snapshot_notice, page_note,
+        data.code_notice() if codes else "", page_note,
     )

@@ -189,6 +189,29 @@ async def test_lookup_missing_never_publishes_local_or_fork_corrections(runner):
         assert "未收录" in result and "分歧" not in result and "https://" not in result
 
 
+async def test_partial_inventory_does_not_silently_choose_the_remaining_server(runner):
+    plugin, _, run = runner
+    data = sample()
+    data.games["hsr"].codes = [code("DUAL", gid="hsr", server="global", expiry=NOW + DAY)]
+    data._code_gaps = {("hsr", "cn"): "星铁"}
+    plugin.service.get_data.return_value = (data, "direct")
+    assert "清单可能不全" in (await run("查码 DUAL 星铁"))[0]
+    assert "清单可能不全" not in (await run("查码 DUAL 星铁 国际服"))[0]
+    assert "清单可能不全" not in (await run("查码 FRESH"))[0]
+    assert "未做标记" in (await run("已领 DUAL"))[0]
+    assert "未修改" in (await run("已领 DUAL 星铁 国服"))[0]
+    assert "DUAL" not in (await run("已领列表 星铁 国际服"))[0]
+    assert "已标记" in (await run("已领 DUAL 星铁 国际服"))[0]
+    assert "清单可能不全" in (await run("未领 星铁"))[0]
+    assert "清单可能不全" not in (await run("未领 星铁 国际服"))[0]
+    assert "清单可能不全" in (await run("已领列表 星铁"))[0]
+    assert "已标记" in (await run("已领 FRESH"))[0]
+    assert "清单可能不全" not in (await run("今日 仅维护 星铁 text"))[0]
+    await run("sub 星铁国际服")
+    assert "清单可能不全" not in (await run("今日 text"))[0]
+    assert "清单可能不全" in (await run("今日 全部 text"))[0]
+
+
 async def test_briefing_commands_subscriptions_and_fallback(runner):
     plugin, ev, run = runner
     await run("sub 星铁国服")
