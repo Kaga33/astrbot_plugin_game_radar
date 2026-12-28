@@ -98,6 +98,15 @@ else:  # pragma: no cover - fallback when loaded directly as top-level module
     )
 
 
+class _SyncPending(RuntimeError):
+    """The shared refresh is still running and no cached view is available."""
+
+
+_SYNCING = "同步中，使用缓存"
+_SYNC_NOTE = "后台正在同步，以下为缓存数据，已按当前时间检查有效期。"
+_SYNC_WAIT = "后台正在同步数据，请稍后再查。"
+
+
 class _DeliveryRefused(RuntimeError):
     """The platform explicitly rejected a message. Keep only the unsent suffix."""
 
@@ -516,6 +525,9 @@ class GameRadarPlugin(Star):
                 )
         self.claims = ClaimStore(self.data_dir)
         self._push_task: asyncio.Task[None] | None = None
+        self._sync_task: asyncio.Task[tuple[Any, str]] | None = None
+        self._sync_started = 0.0
+        self._sync_forced = False
         self._push_lifecycle_lock = asyncio.Lock()
         self._superseded = False
         self._predecessor = self._registered_predecessor()
@@ -557,7 +569,10 @@ class GameRadarPlugin(Star):
         if (
             type(old) is type(self) and old is not self and old.context is self.context
             and old.data_dir == self.data_dir
-            and (old._predecessor or (old._push_task and not old._push_task.done()))
+            and (
+                old._predecessor is not None
+                or any(t and not t.done() for t in (old._push_task, old._sync_task))
+            )
         ):
             return old
         return None
@@ -572,11 +587,12 @@ class GameRadarPlugin(Star):
         old = self._predecessor
         if old is None:
             return
-        task = old._push_task
-        if task is not None and not task.done() and (
-            task.get_loop() is not asyncio.get_running_loop() or task is asyncio.current_task()
+        if any(
+            t and not t.done()
+            and (t.get_loop() is not asyncio.get_running_loop() or t is asyncio.current_task())
+            for t in (old._push_task, old._sync_task)
         ):
-            logger.warning("无法安全接管旧推送任务，已暂停新推送，请完整重启 AstrBot")
+            logger.warning("无法安全接管旧任务，已暂停新推送，请完整重启 AstrBot")
             return
         old._superseded = True
         await old.terminate()
@@ -593,13 +609,14 @@ class GameRadarPlugin(Star):
     async def terminate(self) -> None:
         async with self._push_lifecycle_lock:
             await self._stop_predecessor()
-            if self._push_task is not None and not self._push_task.done():
-                self._push_task.cancel()
-                try:
-                    await self._push_task
-                except asyncio.CancelledError:
-                    pass
-            self._push_task = None
+            for task in (self._push_task, self._sync_task):
+                if task is not None and not task.done():
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+            self._push_task = self._sync_task = None
 
     def _umo_supports_forward(self, umo: str) -> tuple[bool, str]:
         if Node is None or Nodes is None or Plain is None:
@@ -930,7 +947,7 @@ class GameRadarPlugin(Star):
         if self._watch_needed():
             await self.service.watch.check(now_cn())
         if refresh:
-            data, source = await self.service.get_data(force_refresh=True)
+            data, source = await self._read_radar(force_refresh=True, interactive=False)
         else:
             local = await self.service.local_data()
             if local is None:
@@ -1034,11 +1051,9 @@ class GameRadarPlugin(Star):
         data_source: str = "",
     ) -> list[Any]:
         bundle = build_codes_forward_bundle(data, gid, server=srv)
-        if bundle is None:
-            return [event.plain_result(format_codes_message(data, gid, server=srv))]
-
-        if wants_text:
-            return [event.plain_result(format_codes_message(data, gid, server=srv))]
+        note = _SYNC_NOTE + "\n" if data_source == _SYNCING else ""
+        if bundle is None or wants_text:
+            return [event.plain_result(note + format_codes_message(data, gid, server=srv))]
 
         img_url = ""
         if callable(getattr(self, "html_render", None)):
@@ -1055,7 +1070,7 @@ class GameRadarPlugin(Star):
 
         if _supports_forward_message(event):
             uin = _resolve_forward_uin(event)
-            results = [event.plain_result(bundle.intro)]
+            results = [event.plain_result(note + bundle.intro)]
             for offset, batch in _code_batches(bundle.pure_code_nodes):
                 card = img_url if offset == 0 else ""
                 try:
@@ -1091,7 +1106,7 @@ class GameRadarPlugin(Star):
 
         if img_url:
             return [event.image_result(img_url), event.plain_result(bundle.pure_codes_text)]
-        return [event.plain_result(format_codes_message(data, gid, server=srv))]
+        return [event.plain_result(note + format_codes_message(data, gid, server=srv))]
 
     async def _build_maintenance_results(
         self,
@@ -1104,9 +1119,10 @@ class GameRadarPlugin(Star):
         theme: str | None = None,
         data_source: str = "",
     ) -> list[Any]:
+        note = _SYNC_NOTE + "\n" if data_source == _SYNCING else ""
         grouped = collect_maintenance_by_game(data, gid, server=srv)
         if not grouped or wants_text or not callable(getattr(self, "html_render", None)):
-            return [event.plain_result(format_maintenance_message(data, gid, server=srv))]
+            return [event.plain_result(note + format_maintenance_message(data, gid, server=srv))]
 
         maint_html = build_maintenance_card_html(
             radar_data=data,
@@ -1120,7 +1136,7 @@ class GameRadarPlugin(Star):
         img_url = await self._render_card_image(maint_html, "维护情报卡片")
         if img_url:
             return [event.image_result(img_url)]
-        return [event.plain_result(format_maintenance_message(data, gid, server=srv))]
+        return [event.plain_result(note + format_maintenance_message(data, gid, server=srv))]
 
     async def _build_overview_results(
         self,
@@ -1195,7 +1211,7 @@ class GameRadarPlugin(Star):
             yield event.plain_result(str(exc))
             return
         try:
-            data, source = await self.service.get_data()
+            data, source = await self._read_radar()
             if page is not None:
                 try:
                     data, label = briefing.page_data(data, gid, srv, page, codes=True)
@@ -1214,6 +1230,8 @@ class GameRadarPlugin(Star):
                 data_source=source,
             ):
                 yield res
+        except _SyncPending:
+            yield event.plain_result(_SYNC_WAIT)
         except Exception as exc:
             logger.error("查询兑换码失败：%s", format_http_error(exc))
             yield event.plain_result("获取兑换码失败，请稍后重试。")
@@ -1234,7 +1252,7 @@ class GameRadarPlugin(Star):
             yield event.plain_result(str(exc))
             return
         try:
-            data, source = await self.service.get_data()
+            data, source = await self._read_radar()
             if page is not None:
                 try:
                     data, label = briefing.page_data(data, gid, srv, page, codes=False)
@@ -1253,6 +1271,8 @@ class GameRadarPlugin(Star):
                 data_source=source,
             ):
                 yield res
+        except _SyncPending:
+            yield event.plain_result(_SYNC_WAIT)
         except Exception as exc:
             logger.error("查询维护信息失败：%s", format_http_error(exc))
             yield event.plain_result("获取维护信息失败，请稍后重试。")
@@ -1343,6 +1363,8 @@ class GameRadarPlugin(Star):
                 *self.service.diagnostics(upstream=upstream),
                 self.subscriptions.delivery_summary(event.unified_msg_origin),
             ]
+            if self._sync_task is not None and not self._sync_task.done():
+                lines.append("后台同步进行中")
             yield event.plain_result("\n".join(lines))
             return
         if subcmd == "refresh":
@@ -1367,9 +1389,47 @@ class GameRadarPlugin(Star):
         async for res in self.radar_status(event, tail):
             yield res
 
+    def _sync_finished(self, task: asyncio.Task[tuple[Any, str]]) -> None:
+        if self._sync_task is task:
+            self._sync_task = None
+        if not task.cancelled():
+            # The caller may already have received the cached reply. Avoid
+            # unhandled exception reports containing remote URLs or payloads.
+            task.exception()
+
+    async def _read_radar(
+        self, *, force_refresh: bool = False, interactive: bool = True,
+    ) -> tuple[Any, str]:
+        """Share a refresh across commands and the scheduler, never its fallback reply."""
+        while True:
+            task = self._sync_task
+            if task is None or task.done():
+                self._sync_started = time.monotonic()
+                self._sync_forced = force_refresh
+                task = asyncio.create_task(self.service.get_data(force_refresh=force_refresh))
+                self._sync_task = task
+                task.add_done_callback(self._sync_finished)
+            joined_regular = force_refresh and not self._sync_forced
+            if interactive:
+                # Later callers share the original deadline. A slow direct run
+                # must be able to finish even when no one is still waiting.
+                left = self._sync_started + _CARD_DATA_TIMEOUT_SECONDS - time.monotonic()
+                await asyncio.wait({task}, timeout=max(0.0, left))
+                if not task.done():
+                    if not force_refresh and (cached := self.service.cached_view()) is not None:
+                        return cached, _SYNCING
+                    raise _SyncPending(_SYNC_WAIT)
+            data, source = await asyncio.shield(task)
+            if joined_regular and source == "cache":
+                # A simultaneous cache hit must not swallow a scheduled refresh.
+                continue
+            return data, source
+
     async def _briefing_data(self) -> tuple[Any, str]:
         try:
-            return await self.service.get_data()
+            return await self._read_radar()
+        except _SyncPending:
+            raise
         except Exception as exc:
             # Validation / HTTP errors may include response bodies. Only show input errors.
             raise RuntimeError("同步失败") from exc
@@ -1438,6 +1498,8 @@ class GameRadarPlugin(Star):
                         result += "\n当前使用离线快照，实际状态可能已变化。"
                 else:
                     result = self._record_claim(view, owner, code, undo=topic == "undo")
+                if source == _SYNCING:
+                    result += "\n后台正在同步，本次按缓存记录核对。"
                 yield event.plain_result(result)
                 return
 
@@ -1465,13 +1527,18 @@ class GameRadarPlugin(Star):
                     scope = subscription_summary({gid: subs[gid]})
             if region:
                 scope += " · " + REGION_NAMES[region]
-            if source in {"stale", "bundled"}:
+            if source == _SYNCING:
+                scope += " · " + _SYNCING
+            elif source in {"stale", "bundled"}:
                 scope += " · 离线快照"
             if not view.games:
                 yield event.plain_result("所选范围暂无可用数据。用“全部”可查询订阅外的游戏。")
                 return
             if topic == "history":
-                yield event.plain_result(briefing.maintenance_history(view, page or 1))
+                history = briefing.maintenance_history(view, page or 1)
+                if source == _SYNCING:
+                    history = _SYNC_NOTE + "\n" + history
+                yield event.plain_result(history)
                 return
             if topic == "today":
                 report = briefing.today(view, now, scope)
@@ -1514,6 +1581,8 @@ class GameRadarPlugin(Star):
                 yield event.plain_result(pure)
         except ValueError as exc:
             yield event.plain_result(str(exc))
+        except _SyncPending:
+            yield event.plain_result(_SYNC_WAIT)
         except Exception as exc:
             logger.warning("雷达摘要查询失败：%s", type(exc).__name__)
             yield event.plain_result("查询或保存失败，请稍后重试。")
@@ -1530,7 +1599,7 @@ class GameRadarPlugin(Star):
             yield event.plain_result(str(exc))
             return
         try:
-            data, source = await self.service.get_data()
+            data, source = await self._read_radar()
             for res in await self._build_overview_results(
                 event,
                 data,
@@ -1541,6 +1610,8 @@ class GameRadarPlugin(Star):
                 theme=theme,
             ):
                 yield res
+        except _SyncPending:
+            yield event.plain_result(_SYNC_WAIT)
         except Exception as exc:
             logger.error("查询雷达状态失败：%s", format_http_error(exc))
             yield event.plain_result("获取雷达状态失败，请稍后重试。")
@@ -1655,10 +1726,9 @@ class GameRadarPlugin(Star):
 
     async def _fetch_card_data(self) -> tuple[Any | None, str]:
         try:
-            return await asyncio.wait_for(
-                self.service.get_data(force_refresh=False),
-                timeout=_CARD_DATA_TIMEOUT_SECONDS,
-            )
+            return await self._read_radar()
+        except _SyncPending:
+            return None, "unavailable"
         except Exception as exc:
             logger.warning(
                 "渲染卡片前获取游戏状态失败，状态将降级标记为未知：%s", format_http_error(exc)
@@ -1753,11 +1823,13 @@ class GameRadarPlugin(Star):
             yield event.plain_result("权限不足：仅管理员可执行 /radar refresh。")
             return
         try:
-            data, source = await self.service.get_data(force_refresh=True)
+            data, source = await self._read_radar(force_refresh=True)
             for res in await self._build_overview_results(
                 event, data, None, None, source_tag=source
             ):
                 yield res
+        except _SyncPending:
+            yield event.plain_result(_SYNC_WAIT)
         except Exception as exc:
             logger.error("强制刷新雷达数据失败：%s", format_http_error(exc))
             yield event.plain_result("强制刷新失败，请稍后重试。")
@@ -1816,14 +1888,17 @@ class GameRadarPlugin(Star):
             return str(exc)
 
         try:
-            data, source = await self.service.get_data()
+            data, source = await self._read_radar()
+        except _SyncPending:
+            return _SYNC_WAIT
         except Exception as exc:
             logger.error("游戏雷达工具获取数据失败：%s", format_http_error(exc))
             return "获取游戏雷达数据失败，请稍后重试。"
 
         normalized_topic = (topic or "all").strip().lower()
         if normalized_topic in {"maintenance", "maint", "维护"}:
-            return format_maintenance_message(data, gid, server=srv)
+            text = format_maintenance_message(data, gid, server=srv)
+            return _SYNC_NOTE + "\n" + text if source == _SYNCING else text
 
         forwarded_codes = False
         mixed_delivery = False
@@ -1875,7 +1950,7 @@ class GameRadarPlugin(Star):
                         "LLM Tool 合并转发失败，已降级为精简文本：%s", format_http_error(exc)
                     )
 
-        return format_llm_radar_result(
+        result = format_llm_radar_result(
             data,
             gid,
             topic=normalized_topic,
@@ -1884,3 +1959,6 @@ class GameRadarPlugin(Star):
             forwarded_codes=forwarded_codes,
             mixed_delivery=mixed_delivery,
         )
+        if source == _SYNCING and _SYNCING not in result:
+            return _SYNC_NOTE + "\n" + result
+        return result

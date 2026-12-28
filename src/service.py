@@ -767,18 +767,28 @@ class RadarService:
     def previous_full(self) -> RadarData | None:
         return self.snapshot.previous_full(self.full_path)
 
+    def cached_view(self) -> RadarData | None:
+        """Re-evaluate the last complete write while a network refresh holds the lock.
+
+        This path must remain synchronous. On the event loop, cache and metadata
+        are replaced together between awaits. Never advance a sync clock here.
+        """
+        data = self._cached_data()
+        if data is None:
+            return None
+        now = now_cn()
+        data = merge(
+            data, {}, self._load_manual_safe(data, now=now), discover_adapters(), now,
+        )
+        return self._present(data, "cache")
+
     async def local_data(self) -> tuple[RadarData, str] | None:
         """Advance known windows and deadlines without starting a network request."""
         async with self._lock:
-            data = self._cached_data()
+            data = self.cached_view()
             if data is None:
                 return None
-            now = now_cn()
-            data = merge(
-                data, {}, self._load_manual_safe(data, now=now), discover_adapters(), now,
-            )
-            source = "stale" if self._fallback_served_at else "cache"
-            return self._present(data, source), source
+            return data, "stale" if self._fallback_served_at else "cache"
 
     def _present(self, data: RadarData, source: str) -> RadarData:
         meta = self.snapshot

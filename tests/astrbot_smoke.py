@@ -38,10 +38,15 @@ async def local_api():
     packets = []
     state = SimpleNamespace(
         snapshot={}, outcome="ok", packets=packets,
-        received=asyncio.Event(), release=asyncio.Event(),
+        received=asyncio.Event(), release=asyncio.Event(), requests=0,
+        syncing=asyncio.Event(), resume=asyncio.Event(),
     )
 
     async def serve(_):
+        state.requests += 1
+        if state.outcome == "slow_snapshot":
+            state.syncing.set()
+            await state.resume.wait()
         return web.json_response(state.snapshot)
 
     async def receive(request):
@@ -244,7 +249,27 @@ async def verify(root, api, plugin, adapter, handlers):
     assert await plugin._push_once() == 0 and not api.packets
     add("CHECK101")
     add("CHECK102")
-    await plugin.service.get_data(force_refresh=True)
+    # Hold the actual snapshot HTTP response. Several interactive commands
+    # must share it without treating old data as a completed new refresh.
+    api.outcome = "slow_snapshot"
+    before = api.requests
+    try:
+        with patch.object(module, "_CARD_DATA_TIMEOUT_SECONDS", 0.05):
+            assert "后台正在同步" in await command("radar refresh", admin=True)
+            await asyncio.wait_for(api.syncing.wait(), 2)
+            pending = plugin._sync_task
+            assert pending is not None and not pending.done()
+            assert "后台同步进行中" in await command("radar doctor", admin=True)
+            cached = await command("radar 今日 text")
+            assert "缓存" in cached and "CHECK101" not in cached
+            assert "缓存" in await command("兑换码 绝区零 国服 text")
+            assert api.requests == before + 1
+            api.packets.clear()
+    finally:
+        api.resume.set()
+        api.outcome = "ok"
+    await asyncio.wait_for(pending, 3)
+    assert not api.packets and api.requests == before + 1
     assert "今日雷达" in await command("radar 今日 text")
     assert "CHECK102" in await command("radar 临期 1天")
     assert "权限不足" in await command("radar doctor")
