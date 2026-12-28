@@ -18,7 +18,9 @@ def slow(tmp_path, monkeypatch):
     service = sys.modules[module.RadarService.__module__]
     monkeypatch.setattr(module, "now_cn", lambda: NOW)
     monkeypatch.setattr(service, "now_cn", lambda: NOW)
-    monkeypatch.setattr(module, "_CARD_DATA_TIMEOUT_SECONDS", 0.01)
+    # Expire the interactive deadline deterministically. Tests that need
+    # a waiting caller below re-enable the wait until their event fires.
+    monkeypatch.setattr(module, "_CARD_DATA_TIMEOUT_SECONDS", 0.0)
     plugin = module.GameRadarPlugin(module.Context(), {"fetch_mode": "remote"})
     started, finish = asyncio.Event(), asyncio.Event()
     latest = service.RadarData.model_validate_json(_data(3).model_dump_json())
@@ -106,8 +108,11 @@ async def test_slow_refresh_recomputes_expiry_without_touching_freshness_or_pure
         await plugin.terminate()
 
 
-async def test_stopping_one_waiter_does_not_cancel_the_refresh_or_the_scheduler(slow):
+async def test_stopping_one_waiter_does_not_cancel_the_refresh_or_the_scheduler(
+    slow, monkeypatch,
+):
     module, plugin, started, finish, latest = slow
+    monkeypatch.setattr(module, "_CARD_DATA_TIMEOUT_SECONDS", 60.0)
     plugin.context.send_message = AsyncMock(return_value=True)
     plugin.subscriptions.subscribe_targets("queue", {"zzz": ["global"]})
     caller = asyncio.create_task(plugin._read_radar())
@@ -116,6 +121,7 @@ async def test_stopping_one_waiter_does_not_cancel_the_refresh_or_the_scheduler(
         caller.cancel()
         with pytest.raises(asyncio.CancelledError):
             await caller
+        monkeypatch.setattr(module, "_CARD_DATA_TIMEOUT_SECONDS", 0.0)
         push = asyncio.create_task(plugin._push_once())
         assert await _run(module, plugin, "今日 text") == [module._SYNC_WAIT]
         assert not push.done() and not plugin.subscriptions.initialized
@@ -129,19 +135,23 @@ async def test_stopping_one_waiter_does_not_cancel_the_refresh_or_the_scheduler(
         await plugin.terminate()
 
 
-async def test_force_refresh_joins_a_network_call_but_does_not_accept_a_cache_hit(slow):
-    _, plugin, _, _, latest = slow
+async def test_force_refresh_joins_a_network_call_but_does_not_accept_a_cache_hit(
+    slow, monkeypatch,
+):
+    module, plugin, started, _, latest = slow
+    monkeypatch.setattr(module, "_CARD_DATA_TIMEOUT_SECONDS", 60.0)
     ordinary = asyncio.Event()
 
     async def get(*, force_refresh=False):
         if not force_refresh:
+            started.set()
             await ordinary.wait()
             return latest, "cache"
         return latest, "remote"
 
     plugin.service.get_data = AsyncMock(side_effect=get)
     first = asyncio.create_task(plugin._read_radar())
-    await asyncio.sleep(0)
+    await asyncio.wait_for(started.wait(), 2)
     other = asyncio.create_task(plugin._read_radar(force_refresh=True))
     await asyncio.sleep(0)
     ordinary.set()
