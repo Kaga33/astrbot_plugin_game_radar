@@ -36,7 +36,10 @@ async def local_api():
     from aiohttp import web
 
     packets = []
-    state = SimpleNamespace(snapshot={}, outcome="ok", packets=packets)
+    state = SimpleNamespace(
+        snapshot={}, outcome="ok", packets=packets,
+        received=asyncio.Event(), release=asyncio.Event(),
+    )
 
     async def serve(_):
         return web.json_response(state.snapshot)
@@ -50,6 +53,9 @@ async def local_api():
             return web.json_response({"status": "failed", "retcode": 100})
         if target == BAD and state.outcome == "timeout" and action == "send_group_forward_msg":
             await asyncio.sleep(1.5)
+        if target == GOOD and state.outcome == "pause" and action == "send_group_forward_msg":
+            state.received.set()
+            await state.release.wait()
         return web.json_response(
             {"status": "ok", "retcode": 0, "data": {"message_id": len(packets)}},
         )
@@ -272,6 +278,28 @@ async def verify(root, api, plugin, adapter, handlers):
         uncertain = await command("radar doctor", group=BAD, admin=True)
         assert "结果未知 1 批" in uncertain and "下次补发" not in uncertain
         now += timedelta(minutes=6)
+        api.packets.clear()
+        assert await plugin._push_once() == 0 and not api.packets
+
+        # Stop after the first group's forward reached the HTTP listener but before
+        # it replied. Only the second group should be eligible after a store reload.
+        add("CHECK104")
+        api.outcome = "pause"
+        plugin._push_task = asyncio.create_task(plugin._push_once())
+        try:
+            await asyncio.wait_for(api.received.wait(), 5)
+            await plugin.terminate()
+        finally:
+            api.release.set()
+            api.outcome = "ok"
+        assert [to for to, _, _ in api.packets] == [GOOD, GOOD]
+        plugin.subscriptions = module.SubscriptionStore(plugin.data_dir, clock=lambda: now)
+        api.packets.clear()
+        assert await plugin._push_once() == 1
+        assert [(to, op) for to, op, _ in api.packets] == [
+            (BAD, "send_group_msg"), (BAD, "send_group_forward_msg"),
+        ]
+        assert api.packets[-1][2]["messages"][1]["data"]["content"][0]["data"]["text"] == "CHECK104"
         api.packets.clear()
         assert await plugin._push_once() == 0 and not api.packets
         plugin.group_admin_only = True

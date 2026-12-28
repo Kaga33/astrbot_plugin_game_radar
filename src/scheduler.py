@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 
 from .briefing import Briefing, active, code_page, expiring, scoped_data, today
-from .delivery import DeliveryReceipt, DeliveryState, Topic, event_key, next_daily
+from .delivery import DeliveryReceipt, DeliveryState, Preferences, Topic, event_key, next_daily
 from .models import MaintenanceInfo, RadarData, RedeemCode
 from .regions import Scope
 from .service import PushPayload, SubscriptionStore, _build_push_payload
@@ -26,6 +26,21 @@ class Job:
     payload: PushPayload | None = None
     text: str = ""
     intro_sent: bool = False
+    schedule: Preferences | None = None
+    # None while preparing, 0 during the separate intro, otherwise the end
+    # of the batch handed to the host. Its outcome may be unknown on shutdown.
+    submitted: int | None = None
+
+    def wanted(self, prefs: Preferences) -> bool:
+        """A changed schedule supersedes an old reservation, even on refusal or reload."""
+        if not prefs.wants(self.topic):
+            return False
+        if self.schedule is not None:
+            if self.topic == "daily":
+                return self.schedule.daily == prefs.daily
+            if self.topic == "expiry":
+                return self.schedule.expiry_days == prefs.expiry_days
+        return True
 
 
 def payload_keys(payload: PushPayload, topic: Topic) -> tuple[str, ...]:
@@ -131,7 +146,7 @@ def _scheduled_jobs(
             if report.rows and (retry or signature != state.last_digest):
                 result.append(Job(
                     umo, "daily", ("daily",), retry.attempt if retry else 0,
-                    text=report.text(now),
+                    text=report.text(now), schedule=prefs,
                 ))
             state.last_digest = signature
     state.reminders = {k: v for k, v in state.reminders.items() if v > now}
@@ -167,7 +182,8 @@ def _scheduled_jobs(
             heading = f"临期提醒 · 未来 {prefs.expiry_days} 天内到期"
             text, _ = code_page(view, batch, heading)
             result.append(Job(
-                umo, "expiry", tuple(event_key(c, "expiry") for c in batch), attempt, text=text,
+                umo, "expiry", tuple(event_key(c, "expiry") for c in batch), attempt,
+                text=text, schedule=prefs,
             ))
     return result
 
@@ -245,7 +261,7 @@ def _plan_sessions(
 def current_text(job: Job, store: SubscriptionStore, data: RadarData, now: datetime) -> str:
     """Recheck time-sensitive text after other sessions' deliveries have yielded."""
     prefs = store.preferences(job.umo)
-    if job.umo not in store.targets or not prefs.wants(job.topic) or prefs.is_quiet(now):
+    if job.umo not in store.targets or not job.wanted(prefs) or prefs.is_quiet(now):
         return ""
     view = scoped_data(data, targets=store.targets[job.umo])
     if job.topic == "daily":
@@ -263,7 +279,7 @@ def hold_if_quiet(store: SubscriptionStore, job: Job, now: datetime) -> bool:
     state = store.delivery.get(job.umo)
     if not state or not state.prefs.is_quiet(now):
         return False
-    if job.umo in store.targets and state.prefs.wants(job.topic) and job.keys:
+    if job.umo in store.targets and job.wanted(state.prefs) and job.keys:
         state.defer(
             list(job.keys), job.topic, now, attempt=job.attempt, paused=True,
             compact=job.compact, intro_sent=job.intro_sent,
@@ -273,10 +289,33 @@ def hold_if_quiet(store: SubscriptionStore, job: Job, now: datetime) -> bool:
     return True
 
 
+def preserve_unsent(store: SubscriptionStore, jobs: list[Job], now: datetime) -> None:
+    """Save interrupted deliveries. Never replay an in-flight batch."""
+    if not store.initialized:
+        return
+    current = jobs[0]
+    if current.submitted is not None:
+        finish(store, current, now, uncertain=True, save=False)
+    for job in jobs:
+        targets = store.targets.get(job.umo)
+        keys = job.keys[job.submitted or 0:]
+        if not keys or not targets or not job.wanted(store.preferences(job.umo)):
+            continue
+        state = store.delivery.setdefault(job.umo, DeliveryState())
+        state.defer(
+            list(keys), job.topic, now, attempt=job.attempt, paused=True,
+            compact=job.compact or bool(job.submitted),
+            intro_sent=job.intro_sent or job.submitted == 0,
+        )
+        state.narrow(targets)
+    # Include the receipts from sessions completed before cancellation.
+    store.save_receipts()
+
+
 def finish(
     store: SubscriptionStore, job: Job, now: datetime, *, refused: bool = False,
     uncertain: bool = False, remaining: PushPayload | None = None, compact: bool = False,
-    batch_success: bool = False,
+    save: bool = True,
 ) -> None:
     if job.umo not in store.targets:
         return
@@ -285,7 +324,7 @@ def finish(
         at=now, attempt=job.attempt,
         result="refused" if refused else ("unknown" if uncertain else "accepted"),
     )
-    if refused:
+    if refused and job.wanted(state.prefs):
         keys = payload_keys(remaining, job.topic) if remaining is not None else job.keys
         state.defer(
             list(keys), job.topic, now, attempt=job.attempt + 1,
@@ -295,7 +334,7 @@ def finish(
             state.narrow(store.targets[job.umo])
     elif uncertain:
         state.uncertain += 1
-    elif job.attempt:
+    elif job.attempt and not refused:
         state.recovered += 1
-    if not batch_success or refused or uncertain:
+    if save:
         store.save_receipts()

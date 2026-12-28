@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from datetime import datetime, timedelta
 from types import ModuleType
@@ -278,6 +279,265 @@ async def test_receipts_batch_all_successes_and_survive_reload(setup, monkeypatc
         assert "最近新码推送" in summary and "最近维护推送" in summary
         assert summary.count("宿主返回成功") == 2 and "CODE0000" not in summary
     assert await restored._push_once() == 0
+
+
+async def stop_mid_push(plugin, *, call=1, rendering=False):
+    """Ask the plugin to terminate while it awaits a specific host call."""
+    entered = asyncio.Event()
+    calls = []
+
+    async def host(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == call:
+            entered.set()
+            await asyncio.Event().wait()
+        return True
+
+    plugin.context.send_message = AsyncMock(return_value=True)
+    if rendering:
+        plugin.html_render = host
+    else:
+        plugin.context.send_message = host
+    task = plugin._push_task = asyncio.create_task(plugin._push_once())
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+    finally:
+        await plugin.terminate()
+    assert task.cancelled()
+    return calls
+
+
+@pytest.mark.parametrize("maintenance", [False, True])
+async def test_reload_before_first_send_resumes_every_unsent_topic(setup, maintenance):
+    _, build, clock = setup
+    data = snapshot(maint=maintenance)
+    first = build(data)
+    await stop_mid_push(first, rendering=True)
+    first.context.send_message.assert_not_called()
+    clock[0] += MIN
+    restored = build(data)
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 2
+    assert restored.context.send_message.await_count == (6 if maintenance else 4)
+    assert not await build(data)._push_once()
+    assert all(not s.pending and not s.uncertain for s in restored.subscriptions.delivery.values())
+
+
+@pytest.mark.parametrize("call,remaining", [(1, 107), (2, 57), (3, 7), (4, 0)])
+async def test_cancel_group_forward_keeps_only_never_submitted_batches(setup, call, remaining):
+    _, build, clock = setup
+    data = snapshot(107)
+    first = build(data)
+    await stop_mid_push(first, call=call)
+    clock[0] += MIN
+    restored = build(data)
+    state = restored.subscriptions.delivery["bad"]
+    assert state.uncertain == 1 and len(state.pending) == remaining
+    assert "结果未知" in restored.subscriptions.delivery_summary("bad")
+    assert not restored.subscriptions.delivery["healthy"].uncertain
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 1 + bool(remaining)
+    calls = restored.context.send_message.await_args_list
+    for session, start in (("bad", 107 - remaining), ("healthy", 0)):
+        messages = [item.args[1] for item in calls if item.args[0] == session]
+        nodes = [
+            row[2] for msg in messages if not msg.parts for row in _extract_forward_nodes(msg.chain)
+        ]
+        assert sum(bool(msg.parts) for msg in messages) == (session == "healthy")
+        assert [n for n in nodes if n.startswith("CODE")] == [
+            f"CODE{i:04}" for i in range(start, 107)
+        ]
+        assert len(nodes) == 107 - start + (start == 0)
+    assert not await build(data)._push_once()
+
+
+async def test_reload_preserves_success_receipt_and_checks_new_scope_and_expiry(setup):
+    _, build, clock = setup
+    data = snapshot(2, maint=True)
+    data.games["zzz"].codes[0].expire_at = NOW + MIN
+    plugin = build(data)
+    plugin.subscriptions.subscribe("last", ["zzz"])
+    await stop_mid_push(plugin, call=2)  # first maintenance accepted, code intro in flight
+    clock[0] += MIN
+    restored = build(data)
+    assert "宿主返回成功" in restored.subscriptions.delivery_summary("bad")
+    restored.subscriptions.unsubscribe("healthy")
+    restored.subscriptions.configure("last", "仅维护", clock[0])
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 2
+    calls = restored.context.send_message.await_args_list
+    assert [call.args[0] for call in calls] == ["bad", "last"]
+    assert [row[2] for row in _extract_forward_nodes(calls[0].args[1].chain)[1:]] == [
+        "CODE0001"
+    ]
+    assert not await build(data)._push_once()
+
+
+async def test_reload_scheduled_text_honors_quiet_and_avoids_unknown_batch(setup):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data)
+    plugin.subscriptions.compute_push_payloads(data)
+    for umo in ("bad", "healthy"):
+        plugin.subscriptions.configure(umo, "日报 21:31", NOW)
+        plugin.subscriptions.configure(umo, "临期 5天", NOW)
+    clock[0] += MIN
+    await stop_mid_push(plugin)
+    restored = build(data)
+    restored.subscriptions.configure("healthy", "免打扰 21:31-22:00", clock[0])
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 1
+    call, = restored.context.send_message.await_args_list
+    assert call.args[0] == "bad" and "临期提醒" in call.args[1].parts[0]
+    clock[0] += MIN * 30
+    assert await restored._push_once() == 1
+    assert [call.args[0] for call in restored.context.send_message.await_args_list] == [
+        "bad", "healthy", "healthy",
+    ]
+    assert not await build(data)._push_once()
+
+
+@pytest.mark.parametrize("reason", ["quiet", "interrupted", "refused"])
+async def test_retimed_digest_is_never_delivered_at_the_old_time(setup, reason):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data)
+    store = plugin.subscriptions
+    store.compute_push_payloads(data)
+    for umo in ("bad", "healthy"):
+        store.configure(umo, "日报 21:31", NOW)
+    clock[0] += MIN
+
+    async def change_schedule(umo, chain):
+        target = "bad" if reason == "refused" else "healthy"
+        store.configure(target, "日报 22:00", clock[0])
+        if reason == "quiet":
+            store.configure(target, "免打扰 21:30-21:45", clock[0])
+        if reason == "interrupted":
+            asyncio.current_task().cancel()
+            await asyncio.Event().wait()
+        return umo != target
+
+    plugin.context.send_message = change_schedule
+    if reason == "interrupted":
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(plugin._push_once())
+    else:
+        assert await plugin._push_once() == 1
+    restored = build(data)
+    restored.context.send_message = AsyncMock(return_value=True)
+    clock[0] = NOW + MIN * 15
+    assert await restored._push_once() == 0
+    clock[0] = NOW + MIN * 30
+    assert await restored._push_once() == 1
+    assert restored.context.send_message.await_count == 1
+    assert restored.context.send_message.await_args.args[0] == (
+        "bad" if reason == "refused" else "healthy"
+    )
+
+
+async def test_partial_unsubscribe_during_earlier_message_keeps_other_expiry(setup):
+    _, build, clock = setup
+    data = snapshot()
+    data.games["zzz"].codes[1].server = "global"
+    plugin = build(data)
+    store = plugin.subscriptions
+    store.subscribe("healthy", ["zzz"])
+    store.compute_push_payloads(data)
+    for umo in ("bad", "healthy"):
+        store.configure(umo, "临期 5天", NOW)
+
+    async def narrow(umo, chain):
+        if umo == "bad":
+            store.unsubscribe_targets("healthy", {"zzz": ["global"]})
+        return True
+
+    plugin.context.send_message = AsyncMock(side_effect=narrow)
+    assert await plugin._push_once() == 2
+    message = plugin.context.send_message.await_args.args[1].parts[0]
+    assert "CODE0000" in message and "CODE0001" not in message
+    clock[0] += MIN
+    assert not await build(data)._push_once()
+
+
+async def test_forward_timeout_drops_unknown_batch_but_not_later_unsent_codes(setup):
+    _, build, clock = setup
+    data = snapshot(107)
+    plugin = build(data)
+    plugin.subscriptions.unsubscribe("healthy")
+    plugin.context.send_message = AsyncMock(side_effect=[True, True, TimeoutError()])
+    assert await plugin._push_once() == 0
+    assert plugin.context.send_message.await_count == 3
+    clock[0] += MIN
+    restored = build(data)
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 1
+    assert restored.context.send_message.await_count == 1
+    nodes = _extract_forward_nodes(restored.context.send_message.await_args.args[1].chain)
+    assert [n[2] for n in nodes] == [f"CODE{i:04}" for i in range(100, 107)]
+    assert not await build(data)._push_once()
+
+
+async def test_reload_during_retry_keeps_attempt_budget_and_private_format(setup):
+    _, build, clock = setup
+    data = snapshot()
+    plugin = build(data, group=False)
+    plugin.context.send_message = AsyncMock(side_effect=[False, False, True, False, False])
+    assert await plugin._push_once() == 0
+    clock[0] += MIN
+    await stop_mid_push(plugin, rendering=True)
+    restored = build(data, group=False)
+    for state in restored.subscriptions.delivery.values():
+        assert {entry.attempt for entry in state.pending.values()} == {1}
+    restored.context.send_message = AsyncMock(return_value=True)
+    assert await restored._push_once() == 2
+    assert restored.html_render.await_count == 1
+    assert restored.context.send_message.await_args.args[1].parts == ["CODE0000\nCODE0001"]
+    assert not await build(data)._push_once()
+
+
+@pytest.mark.parametrize("stalled", ["render", "send", "cancelled_render", "cancelled_send"])
+async def test_unresponsive_host_does_not_stop_following_groups(setup, monkeypatch, stalled):
+    module, build, _ = setup
+    data = snapshot()
+    plugin = build(data)
+    monkeypatch.setattr(module, "_CARD_RENDER_TIMEOUT_SECONDS", 0.02)
+    monkeypatch.setattr(module, "_SEND_TIMEOUT_SECONDS", 0.02)
+    cancelled = asyncio.Event()
+
+    async def block(*args, **kwargs):
+        try:
+            if stalled.startswith("cancelled"):
+                pending = asyncio.get_running_loop().create_future()
+                pending.cancel()
+                await pending
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    async def send(umo, chain):
+        if umo == "bad" and stalled.endswith("send"):
+            await block()
+        return True
+
+    plugin.context.send_message = AsyncMock(side_effect=send)
+    if stalled.endswith("render"):
+        plugin.html_render = AsyncMock(side_effect=block)
+    count = await asyncio.wait_for(plugin._push_once(), 2)
+    assert cancelled.is_set()
+    restored = build(data)
+    assert not await restored._push_once()
+    calls = plugin.context.send_message.await_args_list
+    assert [call.args[0] for call in calls][-2:] == ["healthy", "healthy"]
+    if stalled.endswith("render"):
+        assert count == 2 and plugin.html_render.await_count == 1
+        for call in calls[1::2]:
+            nodes = _extract_forward_nodes(call.args[1].chain)
+            assert "[IMAGE:" not in nodes[0][2] and nodes[1][2] == "CODE0000"
+    else:
+        state = restored.subscriptions.delivery["bad"]
+        assert count == 1 and len(calls) == 3 and state.uncertain == 1
+        assert not state.pending
 
 
 async def test_receipt_disk_error_does_not_block_next_target(setup, monkeypatch):

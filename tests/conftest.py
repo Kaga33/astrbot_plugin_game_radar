@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import socket
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -57,7 +59,12 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 def _fast_http_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     """Skip real backoff delays during unit tests."""
 
-    async def _noop_sleep(_delay: float) -> None:
-        return None
+    async def _yield_once(_delay: float) -> None:
+        await asyncio.sleep(0)
 
-    monkeypatch.setattr("src.http_client.asyncio.sleep", _noop_sleep)
+    # Changing asyncio.sleep on the shared module also removes task switches
+    # from unrelated tests, including cancellation and concurrent requests.
+    fast_http = SimpleNamespace(**vars(asyncio))
+    fast_http.sleep = _yield_once
+    monkeypatch.setattr("src.http_client.asyncio", fast_http)
+    monkeypatch.setattr("src.adapters._web_utils.asyncio", fast_http)

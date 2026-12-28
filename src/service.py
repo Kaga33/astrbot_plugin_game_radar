@@ -1840,7 +1840,7 @@ class SubscriptionStore:
         state = self.delivery.get(umo, DeliveryState())
         waiting = sum(not entry.attempt for entry in state.pending.values())
         summary = (
-            f"本会话 · 待补发 {len(state.pending) - waiting} 项 · 静默暂存 {waiting} 项"
+            f"本会话 · 待补发 {len(state.pending) - waiting} 项 · 暂存待发 {waiting} 项"
             f"\n成功补发 {state.recovered} 批 · 结果未知 {state.uncertain} 批"
             f" · 已停止重试 {state.exhausted} 批"
         )

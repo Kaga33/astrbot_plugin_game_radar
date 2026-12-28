@@ -164,6 +164,8 @@ _CARD_THEME_TOKENS: dict[str, str] = {
     "自动": "auto",
 }
 _CARD_DATA_TIMEOUT_SECONDS = 6.0
+_CARD_RENDER_TIMEOUT_SECONDS = 30.0
+_SEND_TIMEOUT_SECONDS = 30.0
 _FORWARD_SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"aiocqhttp"})
 _DEFAULT_FORWARD_UIN = "10000"
 _LLM_TOOL_FORWARD_THRESHOLD = 5
@@ -576,7 +578,13 @@ class GameRadarPlugin(Star):
         # AstrBot's bool indicates a matching platform. The OneBot driver can
         # raise before that bool is returned. Some other adapters return None.
         try:
-            accepted = await self.context.send_message(umo, chain)
+            async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
+                accepted = await self.context.send_message(umo, chain)
+        except asyncio.CancelledError as exc:
+            # A cancelled platform future must not stop the entire background loop.
+            if asyncio.current_task().cancelling():
+                raise
+            raise _DeliveryUncertain("平台取消了投递，结果未知") from exc
         except (TimeoutError, httpx.TransportError, ConnectionError) as exc:
             raise _DeliveryUncertain("平台投递结果未知") from exc
         except Exception as exc:
@@ -597,13 +605,16 @@ class GameRadarPlugin(Star):
         sections: list[tuple[str, str]],
         image: str,
         overview: tuple[str, str] | None,
-        push: PushPayload | None = None,
+        job: scheduler.Job | None = None,
     ) -> tuple[int, bool, bool]:
         """Return accepted count, text fallback use, and external overview delivery."""
 
+        push = job.payload if job else None
         mixed = False
         external_overview = False
         for offset, batch in _code_batches(sections):
+            if job is not None:
+                job.submitted = offset + len(batch)
             ambiguous = False
             card = image if offset == 0 else ""
             try:
@@ -696,13 +707,15 @@ class GameRadarPlugin(Star):
                     )
                 # Share only identical public cards within this run. No personal data in HTML.
                 reuse = self._umo_supports_forward(umo)[0]
-                if reuse and html in rendered:
+                if html in rendered and (reuse or not rendered[html]):
                     image = rendered[html]
                 else:
                     image = await self._render_card_image(
                         html, "兑换码推送卡片" if codes else "维护推送卡片"
                     )
-                    if reuse and image and len(rendered) < 32:
+                    # A stalled renderer should cost at most one wait per identical
+                    # card in this run. Local private images may be deleted on send.
+                    if (reuse or not image) and len(rendered) < 32:
                         rendered[html] = image
             except Exception as exc:
                 logger.warning("推送卡片生成失败：%s", format_http_error(exc))
@@ -713,12 +726,14 @@ class GameRadarPlugin(Star):
             payload = remaining
         return None, ""
 
-    async def _push_maintenance(
-        self, umo: str, queued: PushPayload, **card_options: Any
-    ) -> bool:
-        payload, image = await self._prepare_push_card(umo, queued, "maintenance", **card_options)
+    async def _push_maintenance(self, job: scheduler.Job, **card_options: Any) -> bool:
+        umo = job.umo
+        payload, image = await self._prepare_push_card(
+            umo, job.payload, "maintenance", **card_options
+        )
         if payload is None:
             return False
+        job.submitted = len(job.keys)
         if image:
             try:
                 chain = _build_image_message_chain(image)
@@ -751,6 +766,7 @@ class GameRadarPlugin(Star):
             intro = payload.codes_intro or "🎁 新增有效兑换码推送"
             try:
                 if not (job.attempt or job.intro_sent or compact):
+                    job.submitted = 0
                     job.intro_sent = await self._send_checked(
                         umo, MessageChain().message(intro), payload,
                     )
@@ -759,6 +775,7 @@ class GameRadarPlugin(Star):
             except Exception as exc:
                 logger.warning("摘要发送失败，继续发送兑换码：%s", format_http_error(exc))
             if not self.subscriptions.push_still_wanted(umo, payload):
+                job.submitted = None
                 payload, image = await self._prepare_push_card(
                     umo, payload, "codes", **card_options
                 )
@@ -766,10 +783,13 @@ class GameRadarPlugin(Star):
             sent = 0
             overview_sent = compact
             while payload is not None and payload.codes_nodes:
+                if job.payload is not payload:
+                    job.payload = payload
+                    job.keys = scheduler.payload_keys(payload, "codes")
                 try:
                     accepted, _, external = await self._send_code_batches(
                         umo, uin, payload.codes_nodes, image,
-                        None if overview_sent else payload.codes_overview_node, payload,
+                        None if overview_sent else payload.codes_overview_node, job,
                     )
                 except _DeliveryRefused as exc:
                     job.keys = scheduler.payload_keys(payload, "codes")[exc.accepted:]
@@ -799,6 +819,7 @@ class GameRadarPlugin(Star):
                 image = ""
             return sent > 0
 
+        job.submitted = len(job.keys)
         image_accepted = compact
         if image:
             try:
@@ -852,37 +873,36 @@ class GameRadarPlugin(Star):
             # The last user may have unsubscribed while the refresh was in flight.
             return 0
         jobs = scheduler.plan(self.subscriptions, data, now_cn())
-        targets = self.subscriptions.list_target_details()
-        prefs = {job.umo: self.subscriptions.preferences(job.umo) for job in jobs}
         card_options = {
             "radar_data": data, "data_source": source, "rendered": {},
             "checked_at": self.service.get_last_checked_at(), "theme": self.card_theme,
         }
         sent: set[str] = set()
         failed: set[str] = set()
-        for job in jobs:
+        for index, job in enumerate(jobs):
             umo = job.umo
             current = self.subscriptions.preferences(umo)
-            if not current.wants(job.topic) or scheduler.hold_if_quiet(
+            if not job.wanted(current) or scheduler.hold_if_quiet(
                 self.subscriptions, job, now_cn()
             ):
                 continue
             try:
                 if job.topic == "maintenance":
-                    delivered = await self._push_maintenance(umo, job.payload, **card_options)
+                    delivered = await self._push_maintenance(job, **card_options)
                 elif job.topic == "codes":
                     delivered = await self._push_codes(job, **card_options)
                 else:
-                    # An earlier send may have yielded to a settings change or unsubscribe.
-                    if (
-                        not self.subscriptions.initialized or current != prefs[umo]
-                        or targets[umo] != self.subscriptions.targets.get(umo)
-                    ):
+                    # Rebuild from the remaining subscriptions, not the original scope.
+                    if not self.subscriptions.initialized:
                         continue
                     text = scheduler.current_text(job, self.subscriptions, data, now_cn())
                     if not text:
                         continue
+                    job.submitted = len(job.keys)
                     delivered = await self._send_checked(umo, MessageChain().message(text))
+            except asyncio.CancelledError:
+                scheduler.preserve_unsent(self.subscriptions, jobs[index:], now_cn())
+                raise
             except _DeliveryRefused as exc:
                 failed.add(umo)
                 scheduler.finish(
@@ -891,12 +911,15 @@ class GameRadarPlugin(Star):
                 )
             except Exception as exc:
                 failed.add(umo)
-                scheduler.finish(self.subscriptions, job, now_cn(), uncertain=True)
+                if job.submitted and job.submitted < len(job.keys):
+                    scheduler.preserve_unsent(self.subscriptions, [job], now_cn())
+                else:
+                    scheduler.finish(self.subscriptions, job, now_cn(), uncertain=True)
                 logger.warning("推送结果未知，不自动重发：%s", type(exc).__name__)
             else:
                 if delivered:
                     sent.add(umo)
-                    scheduler.finish(self.subscriptions, job, now_cn(), batch_success=True)
+                    scheduler.finish(self.subscriptions, job, now_cn(), save=False)
                 else:
                     scheduler.hold_if_quiet(self.subscriptions, job, now_cn())
         if sent:
@@ -1537,18 +1560,25 @@ class GameRadarPlugin(Star):
         if not callable(renderer):
             return ""
         try:
-            return await renderer(html_str, {}, options=dict(_HELP_CARD_RENDER_OPTIONS))
-        except Exception as exc:
-            logger.warning(
-                "%s高清参数渲染失败，尝试兼容参数重试：%s", card_label, format_http_error(exc)
-            )
-            try:
+            # Both rendering attempts share a single time budget.
+            async with asyncio.timeout(_CARD_RENDER_TIMEOUT_SECONDS):
+                try:
+                    return await renderer(html_str, {}, options=dict(_HELP_CARD_RENDER_OPTIONS))
+                except Exception as exc:
+                    logger.warning(
+                        "%s高清参数渲染失败，尝试兼容参数重试：%s",
+                        card_label, format_http_error(exc),
+                    )
                 return await renderer(html_str, {}, options=dict(_HELP_CARD_COMPAT_OPTIONS))
-            except Exception as retry_exc:
-                logger.warning(
-                    "%s渲染失败，已自动降级为纯文本：%s", card_label, format_http_error(retry_exc)
-                )
-                return ""
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            logger.warning("%s渲染被取消，改用文本", card_label)
+        except TimeoutError:
+            logger.warning("%s渲染超时，改用文本", card_label)
+        except Exception as exc:
+            logger.warning("%s渲染失败，改用文本：%s", card_label, format_http_error(exc))
+        return ""
 
     async def radar_subs(self, event: AstrMessageEvent, mode: str = "") -> Any:
         """查看当前会话已订阅的游戏与区服（支持状态卡片及 /radar subs text 纯文本降级）"""
