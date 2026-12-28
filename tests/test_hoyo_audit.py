@@ -84,6 +84,30 @@ async def test_same_version_independent_servers_and_cached_localized_hoyolab_fee
     }
 
 
+async def test_cross_check_requires_two_matching_current_international_listings():
+    primary = HSRAdapter.prydwen_codes_url
+    rows = {("NOTCN99", "global", primary), ("CN2026", "global", primary)}
+    with respx.mock() as mock:
+        panel = mock.get(HSRAdapter.cn_codes_url).respond(200, text=PANELS)
+        async with httpx.AsyncClient() as client:
+            adapter = HSRAdapter(client, None, NOW)
+            adapter.listed_codes.update(rows)
+            await adapter._cn_community_codes()
+            assert adapter.corroborated_keys == {("NOTCN99", "global")}
+            assert adapter.hold_undated_keys == {("CN2026", "global")}
+            adapter.reset_authoritative_code_scopes()
+            adapter.listed_codes.update({
+                ("NOTCN99", "cn", primary), ("NOTCN99", "global", "https://other.invalid"),
+            })
+            await adapter._cn_community_codes()
+            assert not adapter.corroborated_keys
+            adapter.listed_codes.update(rows)
+            for invalid in ("待核实", "限量", ""):
+                panel.respond(200, text=PANELS.replace("长期码", invalid))
+                await adapter._cn_community_codes()
+                assert not adapter.corroborated_keys
+
+
 async def test_missing_or_stale_cn_panel_cannot_retire_and_valid_empty_can():
     url = HSRAdapter.cn_codes_url
     with respx.mock(assert_all_called=False) as mock:

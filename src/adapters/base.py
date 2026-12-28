@@ -109,6 +109,7 @@ class BaseGameAdapter(ABC):
         self.agreed_deadlines: set[tuple[str, ServerRegion, datetime]] = set()
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
+        self.corroborated_keys: set[tuple[str, ServerRegion]] = set()
         self.source_issues: set[str] = set()
 
     def note_issue(self, scope: str) -> None:
@@ -123,6 +124,18 @@ class BaseGameAdapter(ABC):
         self.agreed_deadlines.clear()
         self.expired_code_keys.clear()
         self.hold_undated_keys.clear()
+        self.corroborated_keys.clear()
+
+    def cross_check_listing(
+        self, source: str, server: ServerRegion, active: Iterable[str], expired: set[str],
+    ) -> None:
+        """Compare an independent panel without importing its rows or claiming coverage."""
+        self.hold_undated_keys.update((code, server) for code in expired)
+        confirmed = set(active) - expired
+        self.corroborated_keys.update(
+            (code, region) for code, region, url in self.listed_codes
+            if region == server and url == source and code in confirmed
+        )
 
     def record_expired(self, codes: Iterable[str], server: ServerRegion) -> None:
         """Keep explicit archive evidence separate from absence in a listing."""

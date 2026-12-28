@@ -43,6 +43,7 @@ class ScrapeResult:
     listed_codes: frozenset[tuple[str, ServerRegion, str]] = frozenset()
     official_issues: tuple[tuple[RedeemCode, datetime], ...] = ()
     agreed_deadlines: frozenset[tuple[str, ServerRegion, datetime]] = frozenset()
+    corroborated_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
 
     def code_diagnostics(self, game: GameData | None) -> tuple[str, ...]:
         """Report unresolved disputes separately from source dates corrected at merge."""
@@ -75,6 +76,7 @@ async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
         result.hold_undated_keys = frozenset(adapter.hold_undated_keys)
         result.listed_codes = frozenset(adapter.listed_codes)
         result.agreed_deadlines = frozenset(adapter.agreed_deadlines)
+        result.corroborated_keys = frozenset(adapter.corroborated_keys)
         returned = {(c.code, c.server) for c in result.codes}
         result.official_issues = tuple(
             (item, posted) for item, posted in adapter.official_issues
@@ -509,16 +511,18 @@ def merge(
                 code_key in scraped_expired_keys
                 or (was_hist_expired and "已归档" in prev_hist.tags)
             )
-            held = scoped_key in hold_undated or (
+            current_hold = scoped_key in hold_undated or (
                 scrape_res is not None and code_key in scrape_res.hold_undated_keys
-            ) or (
-                # A disputed listing was suspended after one publisher reported
-                # expiry. Losing that source does not prove it is active again.
+            )
+            # Losing a cross-check cannot clear a previous conflict. Two positive
+            # listings can settle availability even if their dates still differ.
+            carried_hold = (
                 was_hist_expired and "来源冲突暂缓" in prev_hist.tags
-                and EXPIRY_CONFLICT in prev_hist.tags and code_key not in disputed_listings
+                and code_key not in disputed_listings
+                and not (scrape_res is not None and code_key in scrape_res.corroborated_keys)
             )
             pause = (
-                held and not archived and item.expire_at is None
+                (current_hold or carried_hold) and not archived and item.expire_at is None
                 and manual_forced_status.get(code_key) != "active"
             )
             if (
@@ -627,7 +631,10 @@ def merge(
                 # through the next retention period, including cache round-trips.
                 refresh_withdrawal = (
                     (was_hist_expired and code_key in listed_urls)
-                    or (item.expire_at is None and (held or code_key in scraped_expired_keys))
+                    or (
+                        item.expire_at is None
+                        and (current_hold or code_key in scraped_expired_keys)
+                    )
                 )
                 if not refresh_withdrawal:
                     continue

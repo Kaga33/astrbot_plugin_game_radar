@@ -609,12 +609,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         return results, expired
 
     async def _cn_community_codes(self) -> list[RedeemCode]:
-        """Only import CN rows. The separate international archive can flag conflicts."""
+        """Only import CN rows. The international panel can cross-check the primary."""
         page = await request_text(self.client, "GET", self.cn_codes_url)
         if 'data-panel="国际服"' in page:
             try:
-                _, conflicts = self._community_panel(page, "国际服")
-                self.hold_undated_keys.update((code, "global") for code in conflicts)
+                current, conflicts = self._community_panel(page, "国际服")
+                self.cross_check_listing(
+                    self.prydwen_codes_url, "global", (code for code, _, _ in current), conflicts,
+                )
             except ValueError as exc:
                 self.note_issue("global/Gachage")
                 logger.info("[%s] 国际服交叉核验已跳过：%s", self.game_id, exc)
