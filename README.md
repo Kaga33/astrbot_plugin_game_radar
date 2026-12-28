@@ -196,6 +196,7 @@ OneBot 群聊每批最多发送 50 条纯码，总览卡片只在首批发送。
 | `push_interval_minutes` | `30` | 常规数据刷新间隔，最低 5 分钟。开启推送且有订阅时，每分钟左右用本地缓存检查已知维护时间、免打扰、补发和定时提醒 |
 | `group_admin_only` | `false` | 开启后仅 AstrBot 管理员可更改群订阅和推送设置。私聊不受影响 |
 | `enable_ak_watch` | `false` | 允许补查明日方舟国服官网闪断。还需开启推送、有国服维护订阅且模式为 `auto` 或 `direct`。约每 15 分钟共用一次列表请求，限流会退避 |
+| `enable_ak_global_watch` | `false` | 补查方舟国际服官号的短维护。开启推送、有国际服维护订阅且允许直连时，每 15 分钟最多补查一次 GachaFeed。仅提醒时长不超过 1 小时的明确维护窗口。转载可能延迟 |
 | `default_games` | `["wuthering_waves", "zzz"]` | `/radar sub` 不指定游戏时默认订阅列表 |
 | `card_theme` | `dark` | 各类卡片视觉主题（`dark` 深色护眼 / `light` 浅色 / `auto` 东八区昼夜自动切换） |
 | `enable_llm_fallback` | `false` | 直连抓取时是否使用 OpenAI 兼容模型补全非标准公告（关闭时严格使用纯正则模式） |
@@ -206,7 +207,7 @@ OneBot 群聊每批最多发送 50 条纯码，总览卡片只在首批发送。
 
 ---
 
-**数据与备份**　升级前可备份 AstrBot 插件数据目录。保留原有 `subscriptions.json`，新增可选的会话偏好和投递状态。个人标记保存在 `claims.json`，只保存身份与发放期的摘要和时间，不保存账号口令。数据目录仍含订阅会话标识，请勿公开。另有 `cache.json`、`cache_meta.json`、`cache_full.json` 及可选的 `ak_watch.json`。回退旧版前先备份数据，旧版无法识别新增偏好和细分订阅。
+**数据与备份**　升级前可备份 AstrBot 插件数据目录。保留原有 `subscriptions.json`，新增可选的会话偏好和投递状态。个人标记保存在 `claims.json`，只保存身份与发放期的摘要和时间，不保存账号口令。数据目录仍含订阅会话标识，请勿公开。另有 `cache.json`、`cache_meta.json`、`cache_full.json` 及可选的 `ak_watch.json`、`ak_global_watch.json`。回退旧版前先备份数据，旧版无法识别新增偏好和细分订阅。
 
 **默认数据源的恢复保护**　自动模式下，曾成功读取远程快照，随后通过直连发现了新变化，插件会暂时保留直连结果。6 小时内再次遇到直连前的旧版本会先试其他镜像，远程一有新版就切回。有效期照常计算。需要以远程为准时可改用 `remote`。
 

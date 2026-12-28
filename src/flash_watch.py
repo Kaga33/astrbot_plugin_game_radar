@@ -1,9 +1,11 @@
-"""Small opt-in Arknights CN check between regular snapshot refreshes."""
+"""Small opt-in Arknights checks between regular snapshot refreshes."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -19,6 +21,7 @@ from .adapters._web_utils import (
 from .adapters.arknights import (
     AK_CN_DETAIL_URL,
     AK_CN_NEWS_URL,
+    AK_GLOBAL_POST,
     ArknightsAdapter,
     _is_ak_cn_maint_title,
     _published_at,
@@ -27,7 +30,14 @@ from .adapters.base import compute_maintenance_status
 from .config import atomic_write_text
 from .http_client import build_client, format_http_error, request_json
 from .logger import logger
-from .models import CNDateTime, GameData, MaintenanceInfo, OptionalCNDateTime, RadarData
+from .models import (
+    CNDateTime,
+    GameData,
+    MaintenanceInfo,
+    OptionalCNDateTime,
+    RadarData,
+    ServerRegion,
+)
 
 _GAME = "arknights"
 _INTERVAL = timedelta(minutes=15)
@@ -42,6 +52,7 @@ class FlashEntry(BaseModel):
     detected_at: OptionalCNDateTime = None
     window: MaintenanceInfo | None = None
     withdrawn: bool = False
+    withdrawn_at: OptionalCNDateTime = None
     missing_detail: bool = False
     detail_attempts: int = Field(default=0, ge=0)
     retry_at: OptionalCNDateTime = None
@@ -114,20 +125,145 @@ async def _parse_window(
 class FlashWatch:
     """One bounded list request shared by all sessions. No API keys or LLM usage."""
 
-    def __init__(self, path: Path):
+    def __init__(
+        self, path: Path, *, server: ServerRegion = "cn",
+        subscribed: Callable[[], bool] | None = None,
+    ):
         self.path = path
+        self._subscribed = subscribed
+        self.server = server
         try:
             self.state = WatchState.model_validate_json(path.read_bytes())
         except (OSError, ValueError):
             self.state = WatchState()
 
     def due(self, now: datetime) -> bool:
+        if self._subscribed and not self._subscribed():
+            return False
         state = self.state
         return not state.next_at or now >= state.next_at or bool(
             state.attempt_at and state.attempt_at > now
         )
 
-    async def check(self, now: datetime) -> None:
+    async def _read_cn(self, client: httpx.AsyncClient, now: datetime) -> tuple[bool, bool]:
+        state = self.state
+        raw = await request_json(
+            client, "GET", AK_CN_NEWS_URL, params={"category": "ANNOUNCEMENT", "page": 1},
+            timeout=_TIMEOUT, max_retries=0,
+        )
+        items = raw.get("data", {}).get("list")
+        if raw.get("code", 0) != 0 or not isinstance(items, list):
+            raise ValueError("国服公告清单结构缺失")
+        adapter = ArknightsAdapter(client, None, now)
+        parsed = 0
+        partial = False
+        limited = False
+        changes = 0
+        for item in items[:20]:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("cid") or "").strip()
+            title = str(item.get("title") or "").strip()
+            posted = _published_at(item)
+            if not re.fullmatch(r"[0-9]{1,14}", cid) or not title or not posted:
+                continue
+            parsed += 1
+            if not now - timedelta(days=2) <= posted <= now:
+                continue
+            brief = str(item.get("brief") or "")
+            signature = hashlib.sha256(f"{title}\n{brief}".encode()).hexdigest()
+            previous = state.entries.get(cid)
+            unchanged = previous is not None and signature == previous.signature
+            if unchanged and not previous.retry_due(now):
+                partial |= previous.missing_detail and (
+                    not previous.window or not previous.window.end_time
+                    or previous.window.end_time > now
+                )
+                continue
+            if "闪断" not in title or not _is_ak_cn_maint_title(title) or "取消" in title:
+                if previous:
+                    state.entries[cid] = FlashEntry(
+                        signature=signature, published=posted, withdrawn=True, withdrawn_at=now,
+                    )
+                continue
+            if changes >= 3 or limited:
+                # Still process any explicit cancellations later in the list.
+                partial = True
+                continue
+            changes += 1
+            window, detail = await _parse_window(adapter, cid, title, brief)
+            missing = detail != "ok"
+            limited = detail == "limited"
+            partial |= missing
+            attempts = previous.detail_attempts + 1 if unchanged else 1
+            retry_at = None
+            if detail in ("retry", "limited") and attempts <= len(_DETAIL_DELAYS):
+                retry_at = now + _DETAIL_DELAYS[attempts - 1]
+            if window is None and missing and previous:
+                window = previous.window
+            same_start = bool(
+                previous and previous.window and window
+                and previous.window.start_time == window.start_time
+            )
+            detected = previous.detected_at if same_start else (now if window else None)
+            if same_start and missing and previous.window.compensation:
+                window = window.model_copy(update={
+                    "compensation": previous.window.compensation,
+                })
+            if same_start and previous.window.end_time != window.end_time:
+                window = window.model_copy(update={
+                    "title": f"[开服时间更新] {window.title}",
+                })
+            withdrawn = bool(previous and previous.window and not window and not missing)
+            state.entries[cid] = FlashEntry(
+                signature=signature, published=posted, window=window,
+                detected_at=detected, missing_detail=missing,
+                detail_attempts=attempts, retry_at=retry_at,
+                withdrawn=withdrawn, withdrawn_at=now if withdrawn else None,
+            )
+        if not parsed:
+            raise ValueError("国服公告清单没有可核验的条目")
+        return partial, limited
+
+    async def _read_global(self, adapter: ArknightsAdapter, now: datetime) -> None:
+        windows = await adapter.global_announcements(max_age=timedelta(minutes=30))
+        entries = self.state.entries
+        for url in adapter.cancelled_posts:
+            cid = url.removeprefix(AK_GLOBAL_POST)
+            if cid in entries and not entries[cid].withdrawn:
+                entries[cid].withdrawn = True
+                entries[cid].withdrawn_at = now
+        for row, published in windows:
+            if (
+                not row.end_time or row.end_time <= now or row.end_time_estimated
+                or not timedelta(0) < row.end_time - row.start_time <= timedelta(hours=1)
+                or not now - timedelta(days=2) <= published <= now
+                or row.start_time > now + timedelta(days=2)
+            ):
+                continue
+            cid = row.source_url.removeprefix(AK_GLOBAL_POST)
+            old = entries.get(cid)
+            if old and old.withdrawn:
+                continue
+            end = row.end_time
+            signature = f"{row.start_time.isoformat()}/{end.isoformat()}"
+            if old and old.signature == signature:
+                continue
+            same = old and old.window and old.window.start_time == row.start_time
+            if same and old.window.end_time != end:
+                row = row.model_copy(update={"title": f"[开服时间更新] {row.title}"})
+            entries[cid] = FlashEntry(
+                signature=signature, published=published, window=row,
+                detected_at=old.detected_at if same else now,
+            )
+
+    async def check(self, now: datetime, *, direct: ArknightsAdapter | None = None) -> None:
+        # The full collection already paid for this response. A passive refresh must
+        # never cause an extra request, even if the combined request failed.
+        if direct is not None and (
+            self.server != "global" or not direct.feed_batch or not direct.feed_batch.ready
+        ):
+            return
         if not self.due(now):
             return
         state = self.state
@@ -138,96 +274,34 @@ class FlashWatch:
             if now - timedelta(days=2) <= v.published <= now
         }
         try:
-            async with build_client() as client:
-                raw = await request_json(
-                    client, "GET", AK_CN_NEWS_URL, params={"category": "ANNOUNCEMENT", "page": 1},
-                    timeout=_TIMEOUT, max_retries=0,
-                )
-                items = raw.get("data", {}).get("list")
-                if raw.get("code", 0) != 0 or not isinstance(items, list):
-                    raise ValueError("国服公告清单结构缺失")
-                adapter = ArknightsAdapter(client, None, now)
-                parsed = 0
-                partial = False
-                limited = False
-                changes = 0
-                for item in items[:20]:
-                    if not isinstance(item, dict):
-                        continue
-                    cid = str(item.get("cid") or "").strip()
-                    title = str(item.get("title") or "").strip()
-                    posted = _published_at(item)
-                    if not re.fullmatch(r"[0-9]{1,14}", cid) or not title or not posted:
-                        continue
-                    parsed += 1
-                    if not now - timedelta(days=2) <= posted <= now:
-                        continue
-                    brief = str(item.get("brief") or "")
-                    signature = hashlib.sha256(f"{title}\n{brief}".encode()).hexdigest()
-                    previous = state.entries.get(cid)
-                    unchanged = previous is not None and signature == previous.signature
-                    if unchanged and not previous.retry_due(now):
-                        partial |= previous.missing_detail and (
-                            not previous.window or not previous.window.end_time
-                            or previous.window.end_time > now
+            if direct is not None:
+                await self._read_global(direct, now)
+                partial = limited = False
+            else:
+                async with build_client() as client:
+                    if self.server == "cn":
+                        partial, limited = await self._read_cn(client, now)
+                    else:
+                        await asyncio.wait_for(
+                            self._read_global(ArknightsAdapter(client, None, now), now), timeout=6,
                         )
-                        continue
-                    if "闪断" not in title or not _is_ak_cn_maint_title(title) or "取消" in title:
-                        if previous:
-                            state.entries[cid] = FlashEntry(
-                                signature=signature, published=posted, withdrawn=True,
-                            )
-                        continue
-                    if changes >= 3 or limited:
-                        # Still process any explicit cancellations later in the list.
-                        partial = True
-                        continue
-                    changes += 1
-                    window, detail = await _parse_window(adapter, cid, title, brief)
-                    missing = detail != "ok"
-                    limited = detail == "limited"
-                    partial |= missing
-                    attempts = previous.detail_attempts + 1 if unchanged else 1
-                    retry_at = None
-                    if detail in ("retry", "limited") and attempts <= len(_DETAIL_DELAYS):
-                        retry_at = now + _DETAIL_DELAYS[attempts - 1]
-                    if window is None and missing and previous:
-                        window = previous.window
-                    same_start = bool(
-                        previous and previous.window and window
-                        and previous.window.start_time == window.start_time
-                    )
-                    detected = previous.detected_at if same_start else (now if window else None)
-                    if same_start and missing and previous.window.compensation:
-                        window = window.model_copy(update={
-                            "compensation": previous.window.compensation,
-                        })
-                    if same_start and previous.window.end_time != window.end_time:
-                        window = window.model_copy(update={
-                            "title": f"[开服时间更新] {window.title}",
-                        })
-                    state.entries[cid] = FlashEntry(
-                        signature=signature, published=posted, window=window,
-                        detected_at=detected, missing_detail=missing,
-                        detail_attempts=attempts, retry_at=retry_at,
-                        withdrawn=bool(previous and previous.window and not window and not missing),
-                    )
-                if not parsed:
-                    raise ValueError("国服公告清单没有可核验的条目")
-                state.checked_at = now
-                if limited:
-                    state.failures = min(4, state.failures + 1)
-                    state.next_at = now + _INTERVAL * 2 ** state.failures
-                    state.issue = "限流退避"
-                else:
-                    state.failures = 0
-                    state.issue = "部分详情不可用" if partial else ""
+                        partial = limited = False
+            state.checked_at = now
+            if limited:
+                state.failures = min(4, state.failures + 1)
+                state.next_at = now + _INTERVAL * 2 ** state.failures
+                state.issue = "限流退避"
+            else:
+                state.failures = 0
+                state.issue = "部分详情不可用" if partial else ""
         except Exception as exc:
             state.failures = min(4, state.failures + 1)
             limited = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
             state.issue = "限流退避" if limited else "列表不可用"
             state.next_at = now + _INTERVAL * 2 ** state.failures
-            logger.warning("方舟闪断检查失败，保留原结果：%s", format_http_error(exc))
+            if direct is None:
+                log = logger.info if isinstance(exc, httpx.HTTPStatusError) else logger.warning
+                log("方舟 %s 短维护检查失败：%s", self.server, format_http_error(exc))
         try:
             atomic_write_text(self.path, state.model_dump_json(indent=2) + "\n")
         except OSError as exc:
@@ -247,29 +321,43 @@ class FlashWatch:
         minutes = int(abs(seconds) // 60)
         duration = f"{minutes} 分钟" if minutes else "不足 1 分钟"
         lead = "开始时" if not seconds else ("提前 " if seconds > 0 else "开始后 ") + duration
+        label = "最近闪断 · 公告标注" if self.server == "cn" else "最近短维护 · 原帖标注"
         return (
-            f"最近闪断 · 公告标注 {latest.published:%m-%d %H:%M}"
+            f"{label} {latest.published:%m-%d %H:%M}"
             f" · 本机首见 {latest.detected_at:%m-%d %H:%M}"
             f" · 开始 {start:%m-%d %H:%M}（{lead}识别）"
         )
 
     def overlay(self, data: RadarData, now: datetime) -> RadarData:
         """Local previews never modify the shared feed. Prefer published corrections."""
-        if not self.state.entries:
+        if not self.state.entries or (self._subscribed and not self._subscribed()):
             return data
         game = data.games.get(_GAME, GameData(name="明日方舟"))
         rows = list(game.maintenance)
         for cid, entry in self.state.entries.items():
             if not now - timedelta(days=2) <= entry.published <= now:
                 continue
-            url = AK_CN_DETAIL_URL.format(cid=cid)
+            if self.server == "cn":
+                if not re.fullmatch(r"[0-9]{1,14}", cid):
+                    continue
+                url = AK_CN_DETAIL_URL.format(cid=cid)
+            else:
+                if not re.fullmatch(r"[0-9]{16,20}", cid):
+                    continue
+                url = AK_GLOBAL_POST + cid
             if entry.withdrawn:
-                rows = [m for m in rows if m.source_url != url or m.status == "completed"]
+                rows = [
+                    m for m in rows if m.server != self.server or m.source_url != url
+                    or m.status == "completed" or m.unresolved_delay
+                    or (entry.withdrawn_at and m.updated_at > entry.withdrawn_at)
+                ]
                 continue
             row = entry.window
-            if row is None or row.game_id != _GAME or row.server != "cn" or not row.end_time:
-                continue
-            if row.source_url != url or not re.fullmatch(r"[0-9]{1,14}", cid):
+            if (
+                row is None or row.game_id != _GAME or row.server != self.server or not row.end_time
+                or row.source_url != url or row.end_time_estimated
+                or not timedelta(0) < row.end_time - row.start_time <= timedelta(hours=1)
+            ):
                 continue
             status = compute_maintenance_status(now, row.start_time, row.end_time)
             if status == "completed":
@@ -277,7 +365,8 @@ class FlashWatch:
             # A local update to the same article can move its start. Never announce both.
             rows = [
                 m for m in rows if not (
-                    m.source_url == url and m.start_time != row.start_time
+                    m.server == self.server and m.source_url == url
+                    and m.start_time != row.start_time
                     and m.status != "completed" and m.updated_at < row.updated_at
                     and not (m.confirmed_revision or m.unresolved_delay)
                 )
@@ -285,13 +374,14 @@ class FlashWatch:
             if row.confirmed_revision:
                 rows = [
                     m for m in rows if not (
-                        m.source_url == url and m.start_time == row.start_time
+                        m.server == self.server and m.source_url == url
+                        and m.start_time == row.start_time
                         and not m.confirmed_revision and not m.unresolved_delay
                         and m.updated_at < row.updated_at
                     )
                 ]
             if any(
-                m.server == "cn" and (m.start_time == row.start_time or m.source_url == url)
+                m.server == self.server and (m.start_time == row.start_time or m.source_url == url)
                 for m in rows
             ):
                 continue

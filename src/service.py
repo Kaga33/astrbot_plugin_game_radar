@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from .adapters import discover_adapters, prepare_collection
+from .adapters.arknights import ArknightsAdapter
 from .adapters.base import BaseGameAdapter
 from .code_ranking import (
     filter_and_sort_codes,
@@ -492,6 +493,7 @@ class RadarService:
         self.snapshot = SnapshotMeta.load(self.meta_path, self.cache_path)
         self.last_attempt: datetime | None = None
         self.watch: FlashWatch | None = None
+        self.global_watch: FlashWatch | None = None
         self._upstream = UpstreamProbe()
         self.sync_errors: list[str] = []
         self.manual_path = self.data_dir / "manual_override.json"
@@ -710,6 +712,11 @@ class RadarService:
             results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
             for gid, res in results:
                 scraped[gid] = res
+            if self.global_watch:
+                for instance in instances:
+                    if isinstance(instance, ArknightsAdapter):
+                        await self.global_watch.check(now_cn(), direct=instance)
+                        break
 
         if all(r.codes is None and r.maintenance is None for r in scraped.values()):
             self.sync_errors.extend(direct_issues(scraped))
@@ -786,8 +793,10 @@ class RadarService:
             data._snapshot_notice = meta.notice
             if meta.published_at != data.generated_at:
                 data._published_at = meta.published_at
-        if self.watch and self.fetch_mode != "remote":
-            data = self.watch.overlay(data, now_cn())
+        if self.fetch_mode != "remote":
+            for watch in (self.watch, self.global_watch):
+                if watch:
+                    data = watch.overlay(data, now_cn())
         return data
 
     async def upstream_report(self) -> str:
@@ -815,15 +824,17 @@ class RadarService:
             lines.append(upstream)
         elif meta.kind != "direct":
             lines.append("上游最近检查时间未知，内容未变时不会更新快照时间。")
-        if self.watch:
-            state = self.watch.state
+        for label, watch in (("国服闪断", self.watch), ("国际服短维护", self.global_watch)):
+            if not watch:
+                continue
+            state = watch.state
             lines.append(
-                f"方舟国服闪断 · 最近检查 {_fmt_dt(state.checked_at)}"
+                f"方舟{label} · 最近检查 {_fmt_dt(state.checked_at)}"
                 f" · 下次最早 {_fmt_dt(state.next_at)}"
             )
             if state.issue:
                 lines.append(f"公告异常 {state.issue}")
-            if timing := self.watch.timing(now_cn()):
+            if timing := watch.timing(now_cn()):
                 lines.append(timing)
         issues = list(dict.fromkeys([*self.sync_errors, *meta.issues]))
         if issues:

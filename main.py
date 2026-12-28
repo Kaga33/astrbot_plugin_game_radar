@@ -504,11 +504,16 @@ class GameRadarPlugin(Star):
             bundled_latest_path=bundled_latest,
         )
         self.subscriptions = SubscriptionStore(self.data_dir, clock=lambda: now_cn())
-        if (
-            self.enable_push and fetch_mode != "remote"
-            and _config_enabled(self.config.get("enable_ak_watch"))
-        ):
-            self.service.watch = FlashWatch(self.data_dir / "ak_watch.json")
+        if self.enable_push and self.service.fetch_mode != "remote":
+            if _config_enabled(self.config.get("enable_ak_watch")):
+                self.service.watch = FlashWatch(
+                    self.data_dir / "ak_watch.json", subscribed=self._watch_needed,
+                )
+            if _config_enabled(self.config.get("enable_ak_global_watch")):
+                self.service.global_watch = FlashWatch(
+                    self.data_dir / "ak_global_watch.json", server="global",
+                    subscribed=lambda: self._watch_needed("global"),
+                )
         self.claims = ClaimStore(self.data_dir)
         self._push_task: asyncio.Task[None] | None = None
 
@@ -865,11 +870,12 @@ class GameRadarPlugin(Star):
             exc.compact = image_accepted
             raise
 
-    def _watch_needed(self) -> bool:
+    def _watch_needed(self, server: Literal["cn", "global"] = "cn") -> bool:
+        watch = self.service.watch if server == "cn" else self.service.global_watch
         return bool(
-            self.enable_push and self.service.watch and self.service.fetch_mode != "remote"
+            self.enable_push and watch and self.service.fetch_mode != "remote"
             and any(
-                "cn" in subs.get("arknights", ())
+                server in subs.get("arknights", ())
                 and self.subscriptions.preferences(umo).wants("maintenance")
                 for umo, subs in self.subscriptions.targets.items()
             )
@@ -887,6 +893,11 @@ class GameRadarPlugin(Star):
             if local is None:
                 return 0
             data, source = local
+        if self._watch_needed("global"):
+            watch = self.service.global_watch
+            if watch.due(now_cn()):
+                await watch.check(now_cn())
+                data = watch.overlay(data, now_cn())
         if not self.subscriptions.list_targets():
             # The last user may have unsubscribed while the refresh was in flight.
             return 0
@@ -1277,10 +1288,15 @@ class GameRadarPlugin(Star):
                 return
             upstream = await self.service.upstream_report() if rest else ""
             push = f"开启 · 每 {self.push_interval_minutes} 分钟" if self.enable_push else "关闭"
-            watch = "已启用" if self._watch_needed() else "未启用或无国服订阅"
+            watches = []
+            if self._watch_needed():
+                watches.append("国服闪断")
+            if self._watch_needed("global"):
+                watches.append("国际服短维护")
+            watch = "、".join(watches) or "未启用或无对应维护订阅"
             lines = [
                 f"雷达诊断 · v{get_project_version()} · 北京时间",
-                f"推送 {push} · 闪断检查 {watch}",
+                f"推送 {push} · 方舟补查 {watch}",
                 *self.service.diagnostics(upstream=upstream),
                 self.subscriptions.delivery_summary(event.unified_msg_origin),
             ]

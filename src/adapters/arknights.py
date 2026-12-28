@@ -41,6 +41,7 @@ AK_ANNOUNCE_META_URL = (
 )
 AK_GLOBAL_NEWS_URL = "https://www.arknights.global/api/resource/news/list"
 AK_GLOBAL_WEB_URL = "https://www.arknights.global/news/{nid}"
+AK_GLOBAL_POST = "https://x.com/ArknightsEN/status/"
 AK_GLOBAL_REPOST_RSS = "https://arknights-global-news.tumblr.com/rss"
 AK_GLOBAL_REPOST_JSON = "https://arknights-global-news.tumblr.com/api/read/json"
 _REPOST_ACCOUNT = "arknights-global-news"
@@ -388,11 +389,15 @@ class ArknightsAdapter(BaseGameAdapter):
         payload = await _gachafeed.read_feed(self)
         feed = _gachafeed.game_feed(payload, self.game_id, self.now, max_age=max_age)
         windows = {}
+        self.cancelled_posts: set[str] = set()
         for post in _gachafeed.official_posts(feed, self.game_id, self.now):
             if not re.fullmatch(r"https://x\.com/ArknightsEN/status/\d{16,20}", post.url):
                 continue
             text = " ".join(post.text.split())
             if not text.startswith("Dear Doctor") or _REGION_ONLY_RE.search(text):
+                continue
+            if re.search(r"\bmaintenance\b.{0,80}\b(?:cancelled|canceled|postponed)\b", text, re.I):
+                self.cancelled_posts.add(post.url)
                 continue
             if row := self._repost_window(post.url, post.published, text):
                 windows.setdefault(row.start_time, (row, post.published))

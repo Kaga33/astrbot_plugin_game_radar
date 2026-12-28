@@ -49,6 +49,10 @@ class FeedBatch:
         self._error: Exception | None = None
         self.logged = False
 
+    @property
+    def ready(self) -> bool:
+        return self._data is not None or self._error is not None
+
     async def read(self, client: httpx.AsyncClient) -> dict:
         async with self._lock:
             if self._error:

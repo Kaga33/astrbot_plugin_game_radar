@@ -273,3 +273,181 @@ async def test_watch_gates_and_private_doctor(
     assert "雷达诊断" in result and "上游最近检查时间未知" in result
     for secret in ("group-1", "group-2", "password", "example.org", "private-token"):
         assert secret not in result
+
+
+GLOBAL_FEED = "https://gachafeed.moe/api/feed?games=arknights"
+GLOBAL_ID = "2100000000000000001"
+GLOBAL_URL = "https://x.com/ArknightsEN/status/" + GLOBAL_ID
+GLOBAL_START = datetime(2026, 12, 24, 13, tzinfo=CN_TZ)
+GL_NOW = GLOBAL_START - timedelta(minutes=110)
+GL_WINDOW = (
+    "Dear Doctor, please note that we plan to perform the following server maintenance "
+    "on December 23, 2026, 22:00-22:10 (UTC-7)."
+)
+
+
+def social(now=GL_NOW, body=GL_WINDOW, **post):
+    return {"generatedAt": now.isoformat(), "games": {"arknights": {"x": [{
+        "game": "arknights", "id": GLOBAL_ID, "url": GLOBAL_URL, "title": body,
+        "publishedAt": (GLOBAL_START - timedelta(hours=2)).isoformat(), **post,
+    }]}}}
+
+
+async def test_global_early_and_live_notices_are_scoped_and_deduplicated(tmp_path):
+    baseline = snapshot()
+    store = SubscriptionStore(tmp_path, clock=lambda: GL_NOW)
+    for group, scope in (("one", "global"), ("two", "cn"), ("three", "global")):
+        store.subscribe_targets(group, {"arknights": [scope]})
+    assert not store.compute_push_payloads(baseline)
+    watch = FlashWatch(tmp_path / "en.json", server="global")
+    with respx.mock() as mock:
+        route = mock.get(GLOBAL_FEED).respond(json=social())
+        await watch.check(GL_NOW)
+        await watch.check(GL_NOW + timedelta(minutes=14))
+        assert route.call_count == 1
+    watch = FlashWatch(watch.path, server="global")
+    text = watch.timing(GL_NOW)
+    assert "原帖标注 12-24 11:00" in text and "提前 110 分钟" in text
+    upcoming = watch.overlay(baseline, GL_NOW)
+    item, = upcoming.games["arknights"].maintenance
+    assert item.start_time == GLOBAL_START and item.source_url == GLOBAL_URL
+    assert item.server == "global" and item.status == "upcoming"
+    assert set(store.compute_push_payloads(upcoming)) == {"one", "three"}
+    cloud = upcoming.model_copy(deep=True)
+    cloud.games["arknights"].maintenance[0].source_url = "https://www.arknights.global/news/123"
+    assert watch.overlay(cloud, GL_NOW) is cloud and not store.compute_push_payloads(cloud)
+    running = watch.overlay(baseline, GLOBAL_START)
+    assert set(store.compute_push_payloads(running)) == {"one", "three"}
+    assert not store.compute_push_payloads(running)
+    assert watch.overlay(baseline, item.end_time) is baseline
+    assert not baseline.games["arknights"].maintenance
+
+
+@pytest.mark.parametrize("response", [
+    social(GL_NOW - timedelta(minutes=31)),
+    social(GL_NOW + timedelta(minutes=6)),
+    social(url="https://x.com/Other/status/" + GLOBAL_ID),
+    social(body=GL_WINDOW.replace("22:10", "23:30")),
+    social(body=GL_WINDOW.replace("UTC-7", "PST")),
+    social(body=GL_WINDOW.replace("server maintenance", "event")),
+    social(body="Dear Doctor, maintenance has ended."),
+    social(publishedAt=(GL_NOW + timedelta(hours=2)).isoformat()),
+    {"games": {}},
+])
+async def test_global_watch_refuses_invalid_old_or_long_notices(tmp_path, response):
+    watch = FlashWatch(tmp_path / "en.json", server="global")
+    with respx.mock() as mock:
+        mock.get(GLOBAL_FEED).respond(json=response)
+        await watch.check(GL_NOW)
+    assert watch.state.next_at and not watch.state.entries
+
+
+async def test_edited_global_window_backoff_and_same_post_cancellation(tmp_path):
+    watch = FlashWatch(tmp_path / "en.json", server="global")
+    later = GL_NOW + timedelta(minutes=45)
+    cancelled = later + timedelta(minutes=15)
+    with respx.mock() as mock:
+        route = mock.get(GLOBAL_FEED).mock(side_effect=[
+            httpx.Response(200, json=social()),
+            httpx.Response(429),
+            httpx.Response(200, json=social(later, GL_WINDOW.replace("22:10", "22:30"))),
+            httpx.Response(200, json=social(cancelled, "Dear Doctor, maintenance is cancelled.")),
+        ])
+        await watch.check(GL_NOW)
+        seen = watch.overlay(snapshot(), GL_NOW)
+        await watch.check(GL_NOW + timedelta(minutes=15))
+        watch = FlashWatch(watch.path, server="global")
+        await watch.check(GL_NOW + timedelta(minutes=30))
+        assert route.call_count == 2 and watch.state.issue == "限流退避"
+        assert watch.state.next_at == later and watch.state.checked_at == GL_NOW
+        await watch.check(later)
+        changed = watch.overlay(seen, later)
+        window, = changed.games["arknights"].maintenance
+        assert window.confirmed_revision and window.end_time == GLOBAL_START + timedelta(minutes=30)
+        assert watch.state.entries[GLOBAL_ID].detected_at == GL_NOW
+        await watch.check(cancelled)
+        assert not watch.overlay(changed, cancelled).games["arknights"].maintenance
+
+
+@pytest.mark.parametrize("mode,enabled,scope,preference,expected", [
+    ("remote", True, "global", "全部", False),
+    ("auto", False, "global", "全部", False),
+    ("auto", True, "cn", "全部", False),
+    ("auto", True, "global", "仅新码", False),
+    ("direct", True, "global", "暂停", False),
+    ("auto", True, "global", "仅维护", True),
+    ("direct", True, "global", "全部", True),
+])
+async def test_global_push_gate_does_not_change_cn_configuration(
+    tmp_path, monkeypatch, mode, enabled, scope, preference, expected,
+):
+    _install_astrbot_stubs(monkeypatch, tmp_path)
+    module = _load_plugin_as_package(monkeypatch)
+    monkeypatch.setattr(module, "now_cn", lambda: GL_NOW)
+    monkeypatch.setattr(module.GameRadarPlugin, "_ensure_push_task", lambda self: None)
+    plugin = module.GameRadarPlugin(module.Context(), {
+        "enable_push": True, "enable_ak_global_watch": enabled, "fetch_mode": mode,
+    })
+    assert not plugin.service.watch
+    assert not plugin._watch_needed("global")
+    plugin.subscriptions.subscribe_targets("one", {"arknights": [scope]})
+    plugin.subscriptions.subscribe_targets("two", {"arknights": ["cn"]})
+    plugin.subscriptions.configure("one", preference, GL_NOW)
+    plugin.subscriptions.compute_push_payloads(snapshot())
+    plugin.service.local_data = AsyncMock(return_value=(snapshot(), "cache"))
+    plugin._push_maintenance = AsyncMock(return_value=True)
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(GLOBAL_FEED).respond(json=social())
+        assert await plugin._push_once(refresh=False) == int(expected)
+        assert route.call_count == int(expected)
+        if expected:
+            assert plugin._push_maintenance.await_args.args[0].umo == "one"
+        assert await plugin._push_once(refresh=False) == 0
+        assert route.call_count == int(expected)
+
+
+async def test_direct_watch_uses_completed_shared_fetch_even_on_error(tmp_path):
+    from src.adapters import prepare_collection
+    from src.adapters.arknights import ArknightsAdapter
+    from src.adapters.pgr import PGRAdapter
+
+    with respx.mock() as mock:
+        route = mock.get(GLOBAL_FEED + ",pgr").mock(side_effect=[
+            httpx.Response(200, json=social()), httpx.Response(429),
+        ])
+        async with httpx.AsyncClient() as client:
+            watch = FlashWatch(tmp_path / "en.json", server="global")
+            adapter = ArknightsAdapter(client, None, GL_NOW)
+            prepare_collection([adapter, PGRAdapter(client, None, GL_NOW)])
+            await watch.check(GL_NOW, direct=adapter)
+            assert not route.called and watch.due(GL_NOW)
+            assert await adapter.global_announcements()
+            await watch.check(GL_NOW, direct=adapter)
+            assert watch.state.checked_at == GL_NOW and len(watch.state.entries) == 1
+            prepare_collection([adapter, PGRAdapter(client, None, GL_NOW)])
+            with pytest.raises(httpx.HTTPStatusError):
+                await adapter.global_announcements()
+            await watch.check(GL_NOW + timedelta(minutes=15), direct=adapter)
+            assert watch.state.issue == "限流退避"
+            assert route.call_count == len(mock.calls) == 2
+
+
+async def test_cancelled_preview_cannot_remove_another_server_or_newer_public_evidence(tmp_path):
+    watch = FlashWatch(tmp_path / "global.json", server="global")
+    later = GL_NOW + timedelta(minutes=15)
+    with respx.mock() as mock:
+        mock.get(GLOBAL_FEED).mock(side_effect=[
+            httpx.Response(200, json=social()),
+            httpx.Response(200, json=social(later, "Dear Doctor, maintenance is cancelled.")),
+        ])
+        await watch.check(GL_NOW)
+        published = watch.overlay(snapshot(), GL_NOW)
+        await watch.check(later)
+    row, = published.games["arknights"].maintenance
+    assert not watch.overlay(published, later).games["arknights"].maintenance
+    other = row.model_copy(update={"server": "cn"})
+    revision = row.model_copy(update={"updated_at": later + timedelta(minutes=1)})
+    published.games["arknights"].maintenance = [other, revision]
+    restored = FlashWatch(watch.path, server="global")
+    assert restored.overlay(published, later + timedelta(minutes=5)) is published
+    assert not FlashWatch(watch.path).overlay(snapshot(), GL_NOW).games["arknights"].maintenance
