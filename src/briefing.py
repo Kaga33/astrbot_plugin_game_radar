@@ -168,6 +168,20 @@ def code_matches(data: RadarData, code: str) -> list[RedeemCode]:
     return [c for game in data.games.values() for c in game.codes if c.code == code]
 
 
+def _code_status(row: RedeemCode, now: datetime) -> str:
+    if is_historical_code(row):
+        return "往期"
+    if "已归档" in row.tags:
+        return "已归档"
+    if "来源冲突暂缓" in row.tags:
+        return "来源存在分歧，暂缓推荐"
+    if row.expire_at and row.expire_at <= now:
+        return "已过期"
+    if not active(row, now):
+        return "已停止展示"
+    return "在列，兑换资格以游戏内为准"
+
+
 def lookup(
     data: RadarData, code: str, now: datetime, *, previous: RadarData | None = None,
 ) -> str:
@@ -181,19 +195,7 @@ def lookup(
         return data._snapshot_notice or "当前快照未收录该码或所选区服，无法确认有效性。"
     lines = [f"兑换码 · {code}"]
     for row in rows[:8]:
-        if is_historical_code(row):
-            status = "往期"
-        elif "已归档" in row.tags:
-            status = "已归档"
-        elif "来源冲突暂缓" in row.tags:
-            status = "来源存在分歧，暂缓推荐"
-        elif row.expire_at and row.expire_at <= now:
-            status = "已过期"
-        elif not active(row, now):
-            status = "已停止展示"
-        else:
-            status = "在列，兑换资格以游戏内为准"
-        lines.append(f"{row_name(data, row)} · {status}")
+        lines.append(f"{row_name(data, row)} · {_code_status(row, now)}")
         deadline = row.expire_at.strftime("%Y-%m-%d %H:%M 北京时间") if row.expire_at else "未公布"
         lines.append(
             "截止时间待核实，来源标注不一致" if EXPIRY_CONFLICT in row.tags
@@ -255,6 +257,28 @@ def maintenance_history(data: RadarData, page: int = 1) -> str:
         lines.append(f"补偿 {_short(row.compensation, 130) or '未公布'}")
         if link := _public_link(row.source_url):
             lines.append(link)
+    return "\n".join(lines)
+
+
+def claimed_page(
+    data: RadarData, rows: list[RedeemCode], scope: str, now: datetime, page: int,
+) -> str:
+    """Show checkmarks even if a matching code has since expired. No copyable code batch."""
+    heading = f"个人已领记录 · {scope}"
+    lines = [heading]
+    if data._snapshot_notice:
+        lines.append(data._snapshot_notice)
+    if not rows:
+        lines.append("当前快照中没有匹配的个人标记。")
+        return "\n".join(lines)
+    section, label = page_slice(len(rows), page, 10)
+    lines.append(f"当前快照匹配 {len(rows)} 条 · {label} · 最近标记在前 · 北京时间")
+    for row in rows[section]:
+        note = _code_deadline(row) if active(row, now) else _code_status(row, now)
+        lines.append(f"{row_name(data, row)} · {row.code} · {note}")
+    if section.stop < len(rows):
+        lines.append(f"用 /radar 已领列表 加原查询范围和 第{page + 1}页 继续查看。")
+    lines.append("仅记录个人标记。用 /radar 撤销 兑换码 [游戏] [区服] 取消标记。")
     return "\n".join(lines)
 
 

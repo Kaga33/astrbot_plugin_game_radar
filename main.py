@@ -174,6 +174,7 @@ _BRIEF_COMMANDS = {
     "今日": "today", "today": "today", "临期": "expiry", "expiry": "expiry",
     "查码": "lookup", "lookup": "lookup", "维护历史": "history", "history": "history",
     "已领": "claim", "claim": "claim", "撤销": "undo", "undo": "undo",
+    "已领列表": "claimed", "claimed": "claimed",
     "未领": "unclaimed", "unclaimed": "unclaimed",
 }
 
@@ -194,6 +195,19 @@ _HELP_CARD_COMPAT_OPTIONS: dict[str, Any] = {
 def _command_text(event: AstrMessageEvent) -> str:
     raw = str(getattr(event, "message_str", "") or "").strip()
     return _LEADING_IDENTITY_TAG_RE.sub("", raw).strip()
+
+
+def _personal_expiry(topic: str, raw: str) -> tuple[str, str]:
+    """Allow both word orders without interpreting literal claim codes as filters."""
+    if topic not in {"expiry", "unclaimed"}:
+        return topic, raw
+    other = "expiry" if topic == "unclaimed" else "unclaimed"
+    tokens = raw.split()
+    for index, word in enumerate(tokens):
+        if _BRIEF_COMMANDS.get(word.lower()) == other:
+            tokens.pop(index)
+            return "unclaimed_expiry", " ".join(tokens)
+    return topic, raw
 
 
 def _extract_command_tail(
@@ -1312,6 +1326,8 @@ class GameRadarPlugin(Star):
             if (self.claims.has(owner, c) if undo else briefing.active(c, now))
         ]
         if not candidates:
+            if data._snapshot_notice and not code.isascii():
+                return f"{data._snapshot_notice}。本次未修改个人标记。"
             return "没有找到匹配的已领记录。" if undo else "没有匹配的有效兑换码，未做标记。"
         if len(candidates) != 1:
             names = "、".join(briefing.row_name(data, c) for c in candidates[:6])
@@ -1323,8 +1339,16 @@ class GameRadarPlugin(Star):
     async def radar_briefing(self, event: AstrMessageEvent, topic: str, raw: str) -> Any:
         """今日摘要、临期、查码、维护历史与个人领取记录。"""
         try:
+            topic, raw = _personal_expiry(topic, raw)
+            if topic == "claim" and not raw:
+                if not _is_private_session(event):
+                    yield event.plain_result(
+                        "标记请用 /radar 已领 兑换码。查看个人记录建议私聊发送 /radar 已领列表。"
+                    )
+                    return
+                topic = "claimed"
             owner = ""
-            if topic in {"claim", "undo", "unclaimed"}:
+            if topic in {"claim", "undo", "claimed", "unclaimed", "unclaimed_expiry"}:
                 owner = self._claim_owner(event)
             if topic == "claim" and raw == "清空 确认":
                 self.claims.clear(owner)
@@ -1351,7 +1375,7 @@ class GameRadarPlugin(Star):
             query, wants_text, theme = _split_query_and_card_flags(raw, self.card_theme)
             query, page = briefing.split_page(query)
             days = 7
-            if topic == "expiry":
+            if topic in {"expiry", "unclaimed_expiry"}:
                 query, days = briefing.split_days(query)
             if topic == "today" and page:
                 raise ValueError("今日摘要最多显示 6 项，请按游戏或区服缩小范围。")
@@ -1392,12 +1416,29 @@ class GameRadarPlugin(Star):
                         return
                 yield event.plain_result(report.text(now))
                 return
+            if topic == "claimed":
+                matches = self.claims.matching(
+                    owner, (row for game in view.games.values() for row in game.codes),
+                )
+                result = briefing.claimed_page(view, matches, scope, now, page or 1)
+                yield event.plain_result(result)
+                return
             if topic == "unclaimed":
-                rows = [c for c in briefing.code_list(view, now) if not self.claims.has(owner, c)]
-                title = f"个人未标记 · {scope}"
+                rows = briefing.code_list(view, now)
+                title = scope
             else:
                 rows = briefing.expiring(view, now, days)
                 title = f"未来 {days} 天到期 · {scope}"
+            if topic in {"unclaimed", "unclaimed_expiry"}:
+                title = f"个人未标记 · {title}"
+                remaining = [c for c in rows if not self.claims.has(owner, c)]
+                if rows and not remaining:
+                    result = f"{title}\n当前快照中匹配的 {len(rows)} 条码都已标记。"
+                    if view._snapshot_notice:
+                        result += f"\n{view._snapshot_notice}"
+                    yield event.plain_result(result)
+                    return
+                rows = remaining
             details, pure = briefing.code_page(view, rows, title, page or 1)
             yield event.plain_result(details)
             if pure and not wants_text:

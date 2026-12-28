@@ -233,6 +233,13 @@ async def verify(root, api, plugin, adapter, handlers):
     assert "CHECK102" in await command("radar 临期 1天")
     assert "权限不足" in await command("radar doctor")
     assert "已标记" in await command("radar 已领 CHECK101", private=True)
+    assert "CHECK101" in await command("radar 已领", private=True)
+    assert "CHECK101" in await command("radar 已领列表 绝区零", private=True)
+    assert "CHECK101" not in await command("radar 已领列表", private=True, uid=777002)
+    assert "私聊" in await command("radar 已领")
+    due = await command("radar 临期 1天 未领", private=True)
+    assert "CHECK102" in due and "CHECK101" not in due
+    assert "CHECK101" in await command("radar 临期 1天")
     assert "CHECK101" not in await command("radar 未领 text", private=True)
     assert "CHECK101" in await command("radar 未领 text", private=True, uid=777002)
     assert "已撤销" in await command("radar 撤销 CHECK101", private=True)

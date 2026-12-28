@@ -612,7 +612,8 @@ def test_new_commands_are_discoverable_in_both_help_formats():
 
     for output in (build_help_card_html(), build_help_text()):
         for command in (
-            "今日", "临期", "查码", "已领", "撤销", "未领", "维护历史", "推送设置", "doctor",
+            "今日", "临期", "临期 7天 未领", "查码", "已领", "已领列表", "撤销", "未领",
+            "维护历史", "推送设置", "doctor",
         ):
             assert "/radar " + command in output
         assert "日服" in output and "第2页" in output and "确认" in output

@@ -1704,6 +1704,10 @@ def build_help_card_html(
             <span class="sw-cmd-desc">查看明确截止的码和复制清单，可选 1 至 30 天</span>
           </div>
           <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 临期 7天 未领</code>
+            <span class="sw-cmd-desc">只看你还没标记的临期码，按截止时间排序</span>
+          </div>
+          <div class="sw-cmd-item">
             <code class="cmd-code">/radar 维护历史 [游戏]</code>
             <span class="sw-cmd-desc">回看已结束提醒的维护、补偿和公告</span>
           </div>
@@ -1719,6 +1723,10 @@ def build_help_card_html(
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar 已领 兑换码 [游戏] [区服]</code>
             <span class="sw-cmd-desc">只记在你的清单里。发 /radar 撤销 加兑换码可取消</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 已领列表 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">回看当前快照能匹配的标记，最近标记的排在前面</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar 未领 [游戏] [区服]</code>
@@ -2798,8 +2806,10 @@ def build_help_text(
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",
         "• /radar 今日 [游戏] [区服] — 看新码、明确到期和维护。加 全部 可看订阅外的游戏",
         "• /radar 临期 7天 [游戏] — 仅列明确截止的码，可选 1 至 30 天",
+        "• /radar 临期 7天 未领 — 只看还没标记的临期码",
         "• /radar 查码 兑换码 — 核对来源、区服、平台和截止时间",
         "• /radar 已领 兑换码 [游戏] [区服] — 个人标记，用 /radar 撤销 加兑换码取消",
+        "• /radar 已领列表 [游戏] [区服] — 回看当前快照能匹配的标记，私聊可简写为 /radar 已领",
         "• /radar 未领 [游戏] — 未标记清单。建议在私聊查看，删除记录用 /radar 已领 清空 确认",
         "• /radar 维护历史 [游戏] — 查看已结束提醒的维护和补偿",
         "• 分页时在清单指令末尾加 第2页。精确查日服可用 /维护 蔚蓝档案 日服",

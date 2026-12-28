@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
@@ -45,12 +46,22 @@ class ClaimStore:
 
     @staticmethod
     def owner(platform: str, account: str, actor: str) -> str:
-        if not actor or not platform:
+        if not (actor.strip() and platform.strip() and account.strip()):
             raise ValueError("无法确认用户身份，未读取或修改任何个人记录。")
         return _key(platform, account, actor)
 
     def has(self, owner: str, row: RedeemCode) -> bool:
         return issue_id(row) in self._load().get(owner, {})
+
+    def matching(self, owner: str, rows: Iterable[RedeemCode]) -> list[RedeemCode]:
+        """Match only current snapshot issues. Never persist code strings for history."""
+        entries = self._load().get(owner, {})
+        if not entries:
+            return []
+        found = {key: row for row in rows if (key := issue_id(row)) in entries}
+        # The file keeps insertion order, including checkmarks made in the same second.
+        newest = sorted(reversed(entries), key=entries.__getitem__, reverse=True)
+        return [found[key] for key in newest if key in found]
 
     def _write(self, owner: str, entries: dict[str, int]) -> None:
         data = self._load().copy()

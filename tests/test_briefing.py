@@ -205,6 +205,8 @@ async def test_claim_commands_private_by_actor_game_region_and_issue(runner, tmp
 def test_claim_lifecycle_and_damaged_file(tmp_path):
     store = ClaimStore(tmp_path)
     owner = store.owner("qq", "bot", "user")
+    with pytest.raises(ValueError, match="身份"):
+        store.owner("qq", " ", "user")
     row = code("SAME")
     store.set(owner, row, NOW, undo=False)
     row.rewards = "new"
@@ -217,6 +219,97 @@ def test_claim_lifecycle_and_damaged_file(tmp_path):
     with pytest.raises(ValueError, match="暂不可读"):
         ClaimStore(tmp_path).set(owner, row, NOW, undo=True)
     assert store.path.read_text() == "invalid"
+
+
+async def test_claimed_list_is_explicit_in_groups_and_private_by_owner(runner, tmp_path):
+    plugin, ev, run = runner
+    await run("已领 FRESH")
+    await run("已领 DUAL 星铁 国服")
+    before = plugin.claims.path.read_bytes()
+    plugin.claims = ClaimStore(tmp_path)
+    plugin.service.get_data.reset_mock()
+    prompt, = await run("已领")
+    assert "用 /radar 已领" in prompt and "私聊" in prompt and "FRESH" not in prompt
+    plugin.service.get_data.assert_not_awaited()
+    await run("sub 星铁国服")
+    text, = await run("已领列表")
+    assert "DUAL" in text and "FRESH" not in text
+    text, = await run("claimed 全部")
+    assert "2 条" in text and text.index("DUAL") < text.index("FRESH")
+    assert "DUAL" not in (await run("已领列表 全部 星铁 国际服"))[0]
+    ev.unified_msg_origin = "qq:FriendMessage:1234"
+    assert "FRESH" in (await run("已领"))[0]
+    ev.sender_id = "other"
+    assert "没有匹配" in (await run("已领列表"))[0]
+    assert plugin.claims.path.read_bytes() == before
+    ev.sender_id = ""
+    assert "身份" in (await run("已领列表"))[0]
+    assert "身份" in (await run("未领 临期 7天"))[0]
+    assert "NEARER" in (await run("临期 7天"))[0]
+
+
+@pytest.mark.parametrize("query", [
+    "临期 未领 7天", "临期 7天 未领", "未领 临期", "unclaimed 7d expiry", "expiry UNCLAIMED",
+])
+async def test_unclaimed_deadlines_apply_personal_filter_before_copying(runner, query):
+    plugin, ev, run = runner
+    await run("已领 NEARER")
+    await run("已领 DUAL 星铁 国服")
+    details, pure = await run(query)
+    assert pure == "CNONLY\nDUAL"
+    assert "NEARER" not in details and "无截止时间" not in details
+    assert "星铁 · 国际服" in details and "星铁 · 国服" not in details
+    assert "2 条" in details and "个人未标记" in details
+    await run("sub 星铁国服")
+    text, = await run(query)
+    assert "都已标记" in text and "DUAL" not in text
+    assert "DUAL" in (await run("临期 7天 text"))[0]
+    text, = await run(query + " 全部 text")
+    assert "CNONLY" in text and "DUAL" in text and "NEARER" not in text
+    ev.sender_id = "visitor"
+    assert "NEARER" in (await run(query + " 全部"))[0]
+
+
+async def test_personal_pages_filter_before_pagination_and_preserve_code_tokens(runner):
+    plugin, _, run = runner
+    data = sample()
+    values = ["LIST", "TEXT", "未领", "临期", *(f"CODE{i:02}" for i in range(20))]
+    data.games["zzz"].codes = [code(v, expiry=NOW + DAY) for v in values]
+    plugin.service.get_data = AsyncMock(return_value=(data, "remote"))
+    for value in values[:12]:
+        assert "已标记" in (await run(f"已领 {value}"))[0]
+    text, = await run("已领列表 绝区零 第2页")
+    assert "第 2/2 页" in text and "LIST" in text and "TEXT" in text and "CODE" not in text
+    text, pure = await run("临期 1天 未领 绝区零 第2页")
+    assert "共 12 条" in text and len(pure.splitlines()) == 2
+    assert set(pure.splitlines()) <= set(values[12:])
+    assert "共 2 页" in (await run("claimed zzz page 3"))[0]
+    assert "1 到 30 天" in (await run("未领 临期 0天"))[0]
+    assert "1 到 30 天" in (await run("未领 临期 1天 7天"))[0]
+
+
+async def test_matching_claims_respect_issue_changes_expiry_and_legacy_fallback(runner):
+    plugin, _, run = runner
+    data = sample()
+    plugin.service.get_data = AsyncMock(return_value=(data, "remote"))
+    await run("已领 CNONLY")
+    await run("已领 无截止时间")
+    await run("已领 ROUND")
+    by_code = {c.code: c for c in data.games["zzz"].codes}
+    by_code["ROUND"].tags = ["官方重发 2026-12-27 10:00:00"]
+    by_code["CNONLY"].expire_at = NOW
+    data.games["zzz"].codes.remove(by_code["无截止时间"])
+    data._snapshot_notice = "兼容数据，中文码暂无法确认"
+    message, = await run("已领列表")
+    assert "已过期" in message and "CNONLY" in message
+    assert "ROUND" not in message and "中文码暂无法确认" in message
+    assert "ROUND" in (await run("未领 text"))[0]
+    assert "中文码暂无法确认" in (await run("撤销 无截止时间"))[0]
+    data._snapshot_notice = ""
+    data.games["zzz"].codes.append(by_code["无截止时间"])
+    assert "无截止时间" in (await run("已领列表"))[0]
+    assert "已撤销" in (await run("撤销 CNONLY"))[0]
+    assert "CNONLY" not in (await run("已领列表"))[0]
 
 
 async def test_code_pagination_keeps_sort_and_does_not_mutate_data(runner):
