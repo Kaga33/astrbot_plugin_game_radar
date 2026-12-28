@@ -247,7 +247,7 @@ def lookup(
             lines.append(f"奖励 {_short(row.rewards, 120)}")
         notes = [
             v for v in [row.channel, *row.tags]
-            if v and v not in {"在架", "已归档", EXPIRY_CONFLICT}
+            if v and v not in {"在架", "已归档", "来源冲突暂缓", EXPIRY_CONFLICT}
         ]
         if notes:
             lines.append(_short(" · ".join(dict.fromkeys(notes))))

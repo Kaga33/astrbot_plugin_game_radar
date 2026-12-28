@@ -375,3 +375,12 @@ def test_cli_replay_and_now_are_distinct_and_read_only(tmp_path, monkeypatch):
     assert "今日雷达" in dest.read_text()
     assert cli(["--snapshot", str(path), "--export-today-html", str(path)]) == 2
     assert path.read_text(encoding="utf-8") == initial
+
+
+def test_lookup_suspended_entry_has_one_clear_dispute_notice_and_no_expiry_claim():
+    row = code("CHECK2026", status="expired", tags=["来源冲突暂缓", "直播"])
+    data = RadarData(generated_at=NOW, games={"zzz": GameData(name="绝区零", codes=[row])})
+    response = briefing.lookup(data, row.code, NOW)
+    assert response.count("暂缓") == 1
+    assert "暂缓推荐" in response and "直播" in response
+    assert "已过期" not in response
