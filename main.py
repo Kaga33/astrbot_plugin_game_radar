@@ -516,8 +516,11 @@ class GameRadarPlugin(Star):
                 )
         self.claims = ClaimStore(self.data_dir)
         self._push_task: asyncio.Task[None] | None = None
+        self._push_lifecycle_lock = asyncio.Lock()
+        self._superseded = False
+        self._predecessor = self._registered_predecessor()
 
-        if self.enable_push:
+        if self.enable_push and self._predecessor is None:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
@@ -542,21 +545,61 @@ class GameRadarPlugin(Star):
         logger.warning("已开启 enable_llm_fallback 但 LLM 配置不完整，将回退到纯正则模式")
         return None
 
+    def _registered_predecessor(self) -> GameRadarPlugin | None:
+        # AstrBot 3.5.20 can construct a replacement from the cached module
+        # without terminating the previous instance. The host updates star_cls
+        # immediately after this constructor returns.
+        lookup = getattr(self.context, "get_registered_star", None)
+        if not callable(lookup):
+            return None
+        metadata = lookup("astrbot_plugin_game_radar")
+        old = getattr(metadata, "star_cls", None)
+        if (
+            type(old) is type(self) and old is not self and old.context is self.context
+            and old.data_dir == self.data_dir
+            and (old._predecessor or (old._push_task and not old._push_task.done()))
+        ):
+            return old
+        return None
+
     def _ensure_push_task(self) -> None:
+        if self._superseded or self._predecessor is not None:
+            return
         if self.enable_push and (self._push_task is None or self._push_task.done()):
             self._push_task = asyncio.create_task(self._push_loop())
 
+    async def _stop_predecessor(self) -> None:
+        old = self._predecessor
+        if old is None:
+            return
+        task = old._push_task
+        if task is not None and not task.done() and (
+            task.get_loop() is not asyncio.get_running_loop() or task is asyncio.current_task()
+        ):
+            logger.warning("无法安全接管旧推送任务，已暂停新推送，请完整重启 AstrBot")
+            return
+        old._superseded = True
+        await old.terminate()
+        if old._predecessor is None:
+            # Cancellation may have just saved the unsent tail of a batch.
+            self.subscriptions = SubscriptionStore(self.data_dir, clock=lambda: now_cn())
+            self._predecessor = None
+
     async def initialize(self) -> None:
-        self._ensure_push_task()
+        async with self._push_lifecycle_lock:
+            await self._stop_predecessor()
+            self._ensure_push_task()
 
     async def terminate(self) -> None:
-        if self._push_task is not None and not self._push_task.done():
-            self._push_task.cancel()
-            try:
-                await self._push_task
-            except asyncio.CancelledError:
-                pass
-        self._push_task = None
+        async with self._push_lifecycle_lock:
+            await self._stop_predecessor()
+            if self._push_task is not None and not self._push_task.done():
+                self._push_task.cancel()
+                try:
+                    await self._push_task
+                except asyncio.CancelledError:
+                    pass
+            self._push_task = None
 
     def _umo_supports_forward(self, umo: str) -> tuple[bool, str]:
         if Node is None or Nodes is None or Plain is None:

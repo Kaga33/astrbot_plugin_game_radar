@@ -1,7 +1,7 @@
 import asyncio
 import sys
 from datetime import datetime, timedelta
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -375,6 +375,119 @@ async def test_cancel_group_forward_keeps_only_never_submitted_batches(setup, ca
         ]
         assert len(nodes) == 107 - start + (start == 0)
     assert not await build(data)._push_once()
+
+
+def _register_current(plugin):
+    """Simulate v3 creating the new class before it replaces metadata.star_cls."""
+    metadata = SimpleNamespace(star_cls=plugin)
+    plugin.context.get_registered_star = Mock(return_value=metadata)
+    return metadata
+
+
+@pytest.mark.parametrize("enable", [True, False])
+async def test_cached_class_upload_reads_progress_after_stopping_the_old_job(setup, enable):
+    module, build, clock = setup
+    data = snapshot(107)
+    old = build(data)
+    entered = asyncio.Event()
+    sent = []
+
+    async def original_send(umo, chain):
+        sent.append(umo)
+        if len(sent) == 3:  # intro, 50 accepted, 50 in flight, 7 never submitted
+            entered.set()
+            await asyncio.Event().wait()
+        return True
+
+    old.context.send_message = original_send
+    metadata = _register_current(old)
+    task = old._push_task = asyncio.create_task(old._push_once())
+    await asyncio.wait_for(entered.wait(), 2)
+    new = module.GameRadarPlugin(old.context, {"enable_push": enable})
+    assert new._push_task is None and not task.done()
+    metadata.star_cls = new
+    try:
+        await asyncio.gather(new.initialize(), new.initialize())
+        assert task.cancelled() and old._push_task is None
+        successor = new._push_task
+        assert (successor is not None) == enable
+        old.enable_push = True
+        await old.initialize()
+        await old.terminate()
+        await new.initialize()
+        assert old._push_task is None and new._push_task is successor
+        assert successor is None or not successor.done()
+        state = new.subscriptions.delivery["bad"]
+        assert state.uncertain == 1 and len(state.pending) == 7
+        assert sent == ["bad"] * 3
+        clock[0] += MIN
+        new.context.send_message = AsyncMock(return_value=True)
+        new.service.get_data = AsyncMock(return_value=(data, "remote"))
+        new.html_render = old.html_render
+        assert await new._push_once() == 2
+        for session, start in (("bad", 100), ("healthy", 0)):
+            codes = [
+                row[2] for call in new.context.send_message.await_args_list
+                if call.args[0] == session and not call.args[1].parts
+                for row in _extract_forward_nodes(call.args[1].chain)
+                if row[2].startswith("CODE")
+            ]
+            assert codes == [f"CODE{i:04}" for i in range(start, 107)]
+        assert await new._push_once() == 0
+    finally:
+        await new.terminate()
+        await old.terminate()
+
+
+async def test_two_quick_replacements_cannot_leave_an_orphan_push_loop(setup):
+    module, build, _ = setup
+    old = build(snapshot())
+    descriptor = _register_current(old)
+    old.enable_push = True
+    await old.initialize()
+    task = old._push_task
+    middle = module.GameRadarPlugin(old.context, {"enable_push": True})
+    descriptor.star_cls = middle
+    final = module.GameRadarPlugin(old.context, {"enable_push": True})
+    descriptor.star_cls = final
+    try:
+        await final.initialize()
+        await middle.initialize()
+        assert task.done() and middle._push_task is None
+        assert final._push_task is not None and not final._push_task.done()
+    finally:
+        await final.terminate()
+        await middle.terminate()
+        await old.terminate()
+
+
+@pytest.mark.parametrize("mismatch", ["context", "directory", "class"])
+async def test_upload_never_cancels_unrelated_tasks(setup, monkeypatch, tmp_path, mismatch):
+    module, build, _ = setup
+    old = build(snapshot())
+    old.enable_push = True
+    await old.initialize()
+    task = old._push_task
+    descriptor = _register_current(old)
+    context = old.context
+    if mismatch == "context":
+        context = module.Context()
+        context.get_registered_star = old.context.get_registered_star
+    elif mismatch == "directory":
+        monkeypatch.setattr(module.StarTools, "get_data_dir", lambda: tmp_path / "other")
+    else:
+        descriptor.star_cls = SimpleNamespace(
+            context=context, data_dir=old.data_dir, _push_task=task, terminate=AsyncMock(),
+        )
+    try:
+        new = module.GameRadarPlugin(context)
+        await new.initialize()
+        await new.terminate()
+        assert not task.done()
+        if mismatch == "class":
+            descriptor.star_cls.terminate.assert_not_awaited()
+    finally:
+        await old.terminate()
 
 
 async def test_reload_preserves_success_receipt_and_checks_new_scope_and_expiry(setup):

@@ -81,7 +81,7 @@ uv run --no-project --isolated --python 3.11 --with astrbot==3.5.20 --with pytho
 
 检查升级时，可用 `git archive --format=zip --prefix=astrbot_plugin_game_radar/ --output=../previous.zip v0.3.5` 生成旧版，再在上面任一联调命令末尾追加 `--upgrade-from ../previous.zip`。脚本会用旧版建立分服订阅，在支持会话设置的版本上额外建立日服订阅和免打扰，再由宿主覆盖安装并验证订阅文件未变。新旧包都只能使用自己核实过的可信代码。
 
-该用例从推送关闭的默认配置升级，在 3.x 会显式重载插件。3.5.20 覆盖上传时可能不会终止已运行的旧推送任务。实际升级请完整重启宿主，再发 `/radar 今日` 和 `/radar doctor` 检查，不要只看版本号。
+跨版本用例从推送关闭的默认配置升级，在 3.x 会显式重载插件。同版本覆盖测试可将上一条命令的参数改为 `--upgrade-from ../astrbot_plugin_game_radar.zip`，两次传入相同路径。脚本会先启动旧实例的推送任务，再用默认关闭推送的配置覆盖安装，要求在显式重载前任务已停止。3.5.20 可能继续使用没有接管逻辑的旧模块。实际升级请完整重启宿主，再发 `/radar 今日` 和 `/radar doctor` 检查，不要只看版本号。
 
 ### 5. 发布和复核
 

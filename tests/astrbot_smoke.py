@@ -105,10 +105,23 @@ async def install(manager, star_map, archive, previous):
     expected = old.subscriptions.list_target_details()
     state = old.data_dir / "subscriptions.json"
     before = state.read_bytes()
+    prior_task = None
+    if previous == archive:
+        # Re-uploading this build also exercises v3's cached-class load path.
+        old.enable_push = True
+        old._ensure_push_task()
+        prior_task = old._push_task
+        await asyncio.sleep(0)
+        assert prior_task is not None and not prior_task.done()
     await send(archive)
+    if prior_task is not None:
+        assert prior_task.done() and old._push_task is None
+        assert not star_map[MODULE].star_cls.enable_push
+        assert star_map[MODULE].star_cls._push_task is None
+        print("Reinstall OK: prior push task stopped during upload")
     if version("astrbot").startswith("3."):
-        # With pushes disabled this clears the old modules after an upload.
-        # An already running v3 push loop requires a full host restart.
+        # Earlier builds can stay cached after an upload. Only enable a
+        # running push task above when the old code has the handover guard.
         loaded, error = await manager.reload(NAME)
         assert loaded, error
     current = star_map[MODULE].star_cls
