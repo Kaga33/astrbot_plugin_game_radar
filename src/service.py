@@ -14,7 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from .adapters import discover_adapters
+from .adapters import discover_adapters, prepare_collection
 from .adapters.base import BaseGameAdapter
 from .code_ranking import (
     filter_and_sort_codes,
@@ -706,6 +706,7 @@ class RadarService:
 
         async with build_client() as client:
             instances = [cls(client=client, llm=self.llm_parser, now=now) for cls in adapters]
+            prepare_collection(instances)
             results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
             for gid, res in results:
                 scraped[gid] = res

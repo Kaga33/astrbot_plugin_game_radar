@@ -212,3 +212,57 @@ async def test_truncated_list_excerpt_never_creates_a_second_code_on_detail_fail
             codes = await adapter.build_codes_from_text(title=title, text=result, source_url=url)
             assert {c.code for c in codes} == {"LISTCODE72", "SAMPLE12345C"}
             assert all(c.expire_at == datetime(2026, 12, 22, tzinfo=CN_TZ) for c in codes)
+
+
+@pytest.mark.parametrize("status", [403, 429])
+async def test_shared_hoyolab_rate_limit_stops_all_games_this_round_only(status, monkeypatch):
+    from src.adapters import prepare_collection
+    from src.adapters.genshin import GenshinAdapter
+    from src.adapters.zzz import ZZZAdapter
+
+    messages = []
+    monkeypatch.setattr(hoyo.logger, "info", lambda *args: messages.append(args))
+    with respx.mock() as mock:
+        listing = mock.get(hoyo.HOYOLAB_NEWS_URL).respond(json=EMPTY)
+        detail = mock.get(hoyo.HOYOLAB_POST_FULL_URL).respond(status)
+        async with httpx.AsyncClient() as client:
+            games = [cls(client, None, NOW) for cls in (GenshinAdapter, HSRAdapter, ZZZAdapter)]
+            prepare_collection(games)
+            assert games[0].hoyolab.interval > 0
+            games[0].hoyolab.interval = 0
+            assert await games[0]._get_hoyolab_news(1) == []
+            entries = await asyncio.gather(*(
+                game._fetch_hoyolab_post_detail(_post(str(index), "兑换码", f"正文{index}")["post"])
+                for index, game in enumerate(games)
+            ))
+            assert detail.call_count == 1 and len(messages) == 1
+            assert [text for _, _, text in entries] == ["正文0", "正文1", "正文2"]
+            assert all("global/HoYoLAB-detail" in game.source_issues for game in games)
+            assert await games[0]._get_hoyolab_news(1) == []
+            with pytest.raises(ValueError):
+                await games[1]._get_hoyolab_news(2)
+            assert listing.call_count == 1
+            next_round = HSRAdapter(client, None, NOW + timedelta(hours=1))
+            prepare_collection([next_round])
+            assert await next_round._get_hoyolab_news(1) == []
+            assert listing.call_count == 2 and not next_round.hoyolab.blocked
+
+
+async def test_limit_on_listing_keeps_earlier_list_but_avoids_further_detail_calls():
+    with respx.mock() as mock:
+        listing = mock.get(hoyo.HOYOLAB_NEWS_URL).mock(side_effect=[
+            httpx.Response(200, json=EMPTY), httpx.Response(429),
+        ])
+        async with httpx.AsyncClient() as client:
+            adapter = HSRAdapter(client, None, NOW)
+            await adapter._get_hoyolab_news(1)
+            with pytest.raises(httpx.HTTPStatusError):
+                await adapter._get_hoyolab_news(2)
+            with pytest.raises(ValueError):
+                await adapter._get_hoyolab_news(3)
+            assert await adapter._get_hoyolab_news(1) == []
+            _, _, text = await adapter._fetch_hoyolab_post_detail(
+                _post("123", "兑换码", "列表正文")["post"]
+            )
+            assert text == "列表正文"
+        assert len(mock.calls) == listing.call_count == 2

@@ -22,6 +22,7 @@ from ..extractors import (
 from ..llm_parser import LLMAnnouncement, LLMParser
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, ServerRegion, normalize_cn_datetime
+from ._gachafeed import FeedBatch
 
 _OLD_ISSUE = re.compile(
     r"上期|往期|历史|上次|上一期|已(?:经)?(?:过期|失效|作废|结束)|\b(?:old|expired|previous)\b",
@@ -96,6 +97,7 @@ class BaseGameAdapter(ABC):
         llm: LLMParser | None,
         now: datetime,
     ) -> None:
+        self.feed_batch: FeedBatch | None = None
         self.client = client
         self.llm = llm
         self.now = now

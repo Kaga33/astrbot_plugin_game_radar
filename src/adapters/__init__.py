@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from .base import BaseGameAdapter
 
@@ -39,3 +39,15 @@ def discover_adapters() -> list[type[BaseGameAdapter]]:
 
     adapters.sort(key=lambda c: c.game_id)
     return adapters
+
+
+def prepare_collection(instances: Sequence[BaseGameAdapter]) -> None:
+    """Share public source state for this run only, including single-game CLI runs."""
+    from ._gachafeed import share_feed
+    from .hoyoverse_base import BaseHoyoverseAdapter, HoYoLabRequests
+
+    share_feed(instances)
+    queue = HoYoLabRequests(interval=0.5)
+    for adapter in instances:
+        if isinstance(adapter, BaseHoyoverseAdapter):
+            adapter.hoyolab = queue

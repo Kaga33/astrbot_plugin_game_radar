@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .adapters import discover_adapters
+from .adapters import discover_adapters, prepare_collection
 from .briefing import scoped_data, today
 from .card_renderer import export_card_artifact
 from .code_ranking import is_valid_active_code
@@ -107,6 +107,7 @@ async def run_radar(
     scraped: dict[str, ScrapeResult] = {}
     async with build_client() as client:
         instances = [cls(client=client, llm=llm, now=now) for cls in selected_adapters]
+        prepare_collection(instances)
         results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
         for gid, res in results:
             scraped[gid] = res

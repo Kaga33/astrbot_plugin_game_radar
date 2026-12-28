@@ -26,6 +26,18 @@
 
 [原神官方活动公告](https://genshin.hoyoverse.com/m/en/news/detail/167340)给出的 `ARCHONSANSWERS` 上期截止时间为北京时间 2026 年 11 月 29 日零点。独立核查会列出有公开依据的往期截止时间，有新一期公告时以新证据为准。`GENSHINGIFT` 在 [Prydwen](https://www.prydwen.gg/genshin-impact/codes) 被归档，[Pocket Tactics](https://www.pockettactics.com/genshin-impact/codes) 提到间歇可用，暂无一致的当期有效证据，按 `hold_undated` 暂缓。查码未命中时可以查看对应游戏和区服的往期依据或争议提示。此回查不添加、续期或推送任何码，不公开本地兜底内容。
 
+### 国际服转载与请求限制 · 2026-12-28
+
+多游戏同轮只读一次 [GachaFeed 公开接口](https://gachafeed.moe/api/feed?games=arknights,bluearchive,genshin,nikke,pgr)。仅读取本轮所选游戏，单游戏请求独立运行。页面汇集多个地区，不能整体用于下架或续期。核对近 24 小时内的生成时间和近 30 天的发布时间，要求游戏、账号、原帖编号与固定网址一致。兑换码还须有 `x-codes` 记录、在列、无失效反馈、首次收录与原帖相差不超过两天。无法据此证明任何特定账号的兑换资格。
+
+- 原神国际服只补充有明确兑换码标签、未标注期限的普通赠礼。示例为 12 月 28 日[新年贺卡公告](https://x.com/GenshinImpact/status/2137390226691575860)中的 `HAPPYNEWYEAR`。优先用 HoYoLAB 和已有在列清单。过期标记、地区限定、单人码、时限不明的限时活动和直播预告均不用于该补充路径。按原帖和首次收录中较早的时间限制保留期。
+- 妮姬国际服要求[官号原帖](https://x.com/NIKKE_en/status/2137142034402324489)的编号清单、兑换期限与逐码时间一致。未经确认的转载不能解除争议或改写归档。无可核实的直播码时，仍可回退至 Nikke.gg 新闻。
+- 蔚蓝档案仅使用 Nexon 英文公告索引，最多补查两条官网列表缺少的优惠码公告。必须回读 Nexon 正文并核对社区、版面、帖子编号、标题和发布时间。不直接导入第三方码表。Nexon 受限后停止追加请求。
+- 战双优先用 G167 与国际服官号，蔚蓝档案优先用 Nexon 英文论坛与转载索引。主路径不完整时才读取对应的 Pocket Tactics 备源，仍拒绝过旧页面。
+- 明日方舟国际服可用 [ArknightsEN 原帖](https://x.com/ArknightsEN/status/2135933515120455701)交叉核对 Tumblr 转载。要求明确的维护措辞、日期、起止时间和 UTC−7 时区。按区服和开始时间去重，开服通知或活动时间不生成窗口。
+
+原神、星铁和绝区零在同轮共用 HoYoLAB 请求队列。两次发起请求至少间隔半秒，出现 403 或 429 时，本轮不再访问同一站点，已成功读取的列表和其他独立来源继续参与解析。下一轮重新建立队列。
+
 ### 从来源到展示
 
 - 同一游戏按区服和规范化后的码去重。公开清单的 `active` 不能证明个人账号能兑换。官方公告、明确区服与截止时间优先。过滤个人专用、已过期和往期码。蔚蓝档案日服公告沿用单独标签。
@@ -128,7 +140,7 @@
 | 国际服官网 G167 | `GET https://media-cdn-zspms.kurogame.net/pnswebsite/website2.0/json/G167/ArticleMenu.json` 与 `article/{id}.json` | 200 | 从官方英文正文读取维护、补偿、时区和活动码。[12 月 17 日公告](https://pgr.kurogame.net/news/5942)与国服是两个不同窗口。 |
 | 国服官号 | `GET https://www.taptap.cn/app/130651/topic?type=official` 与 `/moment/{id}` | 200 | 只取近期运营方帖子中的公开码。排除回归邀请和其他地区限制。 |
 | 国际服官号转载 | `GET https://gachafeed.moe/api/feed?games=pgr` | 200 | [聚合页](https://gachafeed.moe/pgr/codes/)混合多个地区。要求最近 24 小时的列表、有效的带时区期限、无失效报告、来源包含 `x-codes`，且收录时间前后两天内存在同码的 `PGR_GLOBAL` 帖子。核验原帖链接、编号、兑换码标签和限制。滚动窗口不能用来判定下架。 |
-| PocketTactics 国际服 | `GET https://www.pockettactics.com/punishing-gray-raven/codes` | 200，过旧 | 2022-01-14 旧页不得作为当前清单。按小节及单条排除明确限定为其他区服的码。 |
+| PocketTactics 国际服故障备源 | `GET https://www.pockettactics.com/punishing-gray-raven/codes` | 200，过旧 | 2022-01-14 旧页不得作为当前清单。按小节及单条排除明确限定为其他区服的码。 |
 
 ---
 
@@ -162,7 +174,7 @@
 | 国际服 Nexon Forum 详情 | `GET https://forum.nexon.com/api/v1/thread/{threadId}?alias=bluearchive-en` | 200 | 识别活动表格、UTC 期限、临时维护和删除线。[12 月 14 日修订](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3604399)以未划去的 13:20 为准。 |
 | 日服官网公告索引与详情 | `GET https://prod-noticeindex.bluearchiveyostar.com/prod/index.json` + `prod-notice.bluearchiveyostar.com` | ✅ `200 OK` | JST（`+09:00`）换算为 `+08:00`；归入 `server="global"`，兑换码标注 `channel="日服"`、`tags=["日服"]`。 |
 | 日服官网维护历史 | `GET https://api-web.bluearchive.jp/api/news/list?typeId=3&pageNum=16&pageIndex=1` | 200 | 仅解析“実施時間”段，避免把活动周期当维护窗口。与客户端索引按日服开始时间去重，补全冷启动缺少的[11 月 25 日记录](https://bluearchive.jp/news/newsJump/717)。 |
-| PocketTactics 补充源 | `GET https://www.pockettactics.com/blue-archive/codes` | 200，过旧 | 本次更新日期停在 5 月 3 日，跳过旧表。 |
+| PocketTactics 故障备源 | `GET https://www.pockettactics.com/blue-archive/codes` | 200，过旧 | 本次更新日期停在 5 月 3 日，跳过旧表。 |
 
 ---
 

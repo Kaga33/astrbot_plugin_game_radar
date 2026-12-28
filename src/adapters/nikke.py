@@ -20,6 +20,7 @@ from ..models import (
     is_legacy_ascii_code,
     is_valid_redeem_code,
 )
+from . import _gachafeed
 from ._maintenance import build_english_maintenance
 from ._nikke_official import fetch_notices
 from ._taptap import official_posts
@@ -58,6 +59,13 @@ _HAYASA_EXPIRED_STATUSES = frozenset(
 _HAYASA_ACTIVE_STATUSES = frozenset({"可用", "有效", "正常", "active", "available", "valid"})
 
 _UTC9 = timezone(timedelta(hours=9))
+
+_GIFT_BLOCK = re.compile(
+    r"(?im)^[ \t]*(?:🎁[ \t]*)?Redemption Codes[ \t]*[:：]?[ \t]*\n"
+    r"(?P<codes>(?:[ \t]*\d{1,2}\.[ \t]+[A-Z0-9]{5,32}[ \t]*\n){1,12})"
+    r"\s*(?:📅[ \t]*)?Redemption Period[ \t]*[:：]?\s*"
+    r"Until (\d{1,2}) ([A-Za-z]+), (20\d\d), (?:at )?(\d{1,2}):(\d\d) \(UTC\s*\+\s*9\)[ \t]*$"
+)
 
 _PRYDWEN_ISSUE = re.compile(
     r'"code"\s*:\s*"([A-Z0-9]{4,32})"\s*,\s*"addedAt"\s*:\s*"(\d{4}-\d\d-\d\d)"'
@@ -689,6 +697,36 @@ class NikkeAdapter(BaseGameAdapter):
             )
         return results
 
+    async def _livestream_codes(self) -> list[RedeemCode]:
+        """Only import numbered codes sharing one explicit deadline in the same post."""
+        payload = await _gachafeed.read_feed(self)
+        results = {}
+        for code, _, end, rewards, post in _gachafeed.candidates(payload, self.game_id, self.now):
+            if end is None or code in results:
+                continue
+            groups = list(_GIFT_BLOCK.finditer(post.text.replace("\r\n", "\n")))
+            if len(groups) != 1:
+                continue
+            block = groups[0]
+            numbers = [line.split(".", 1)[1].strip() for line in block["codes"].splitlines()]
+            month = _MONTH_MAP.get(block[3].lower())
+            if code not in numbers or not month:
+                continue
+            try:
+                deadline = datetime(
+                    int(block[4]), month, int(block[2]), int(block[5]), int(block[6]), tzinfo=_UTC9,
+                )
+            except ValueError:
+                continue
+            if deadline != end:
+                continue
+            results[code] = RedeemCode(
+                game_id=self.game_id, code=code, server="global", expire_at=end, rewards=rewards,
+                source_url=post.url, source_title="妮姬国际服官号（GachaFeed 转载）",
+                first_seen_at=post.published, updated_at=self.now,
+            )
+        return list(results.values())
+
     async def fetch_codes(self) -> list[RedeemCode]:
         self.reset_authoritative_code_scopes()
         all_codes: list[RedeemCode] = []
@@ -809,8 +847,22 @@ class NikkeAdapter(BaseGameAdapter):
                     format_http_error(exc),
                 )
 
-        # 3. Supplementary global news codes (filtered against known expired codes)
-        if not self._gg_blocked:
+        # A repost cannot overrule a withdrawal or resolve an existing source conflict.
+        posted = []
+        try:
+            posted = await self._livestream_codes()
+            additions = [c for c in posted if (
+                c.code not in expired_global and (c.code, c.server) not in disputed
+                and (c.code, c.server) not in suspended
+            )]
+            all_codes = _merge_codes(all_codes, additions)
+            succeeded += 1
+        except Exception as exc:
+            last_exc = exc
+            _gachafeed.note_failure(self, exc)
+
+        # 3. Community news fallback if there is no verified dated giveaway.
+        if not posted and not self._gg_blocked:
             try:
                 news_codes = await self._fetch_news_codes()
                 all_codes = _merge_codes(all_codes, news_codes)

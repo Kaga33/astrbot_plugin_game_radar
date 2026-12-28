@@ -15,8 +15,10 @@ from ..extractors import extract_codes, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, ServerRegion
+from . import _gachafeed
 from ._maintenance import build_english_maintenance
 from ._web_utils import (
+    _REGION_ONLY_RE,
     extract_nextjs_article_html,
     infer_channel,
     is_en_maintenance_title,
@@ -348,15 +350,21 @@ class ArknightsAdapter(BaseGameAdapter):
         ):
             return None
         text = " ".join(strip_style_script_html(body).split())
+        return self._repost_window(link, published, text)
+
+    def _repost_window(
+        self, link: str, published: datetime, text: str,
+    ) -> MaintenanceInfo | None:
         if re.search(
             r"\b(?:not|never)\s+(?:perform|conduct)|cancel(?:led|ed)|"
             r"postponed|maintenance has ended|no (?:server )?maintenance",
             text, re.I,
         ):
             return None
-        window = _REPOST_WINDOW.search(text)
-        if not window:
+        windows = list(_REPOST_WINDOW.finditer(text))
+        if len(windows) != 1:
             return None
+        window = windows[0]
         start, end = parse_english_maintenance_range(
             f"{window[1]} {window[2]} - {window[3]} (UTC-7)", published,
             default_tz=_UTC_MINUS_7,
@@ -372,6 +380,26 @@ class ArknightsAdapter(BaseGameAdapter):
             source_url=link, start_time=start, end_time=end, updated_at=self.now,
             status=compute_maintenance_status(self.now, start, end),
         )
+
+    async def global_announcements(
+        self, *, max_age: timedelta = timedelta(days=1),
+    ) -> list[tuple[MaintenanceInfo, datetime]]:
+        """Return scheduled ArknightsEN windows with the original announcement times."""
+        payload = await _gachafeed.read_feed(self)
+        feed = _gachafeed.game_feed(payload, self.game_id, self.now, max_age=max_age)
+        windows = {}
+        for post in _gachafeed.official_posts(feed, self.game_id, self.now):
+            if not re.fullmatch(r"https://x\.com/ArknightsEN/status/\d{16,20}", post.url):
+                continue
+            text = " ".join(post.text.split())
+            if not text.startswith("Dear Doctor") or _REGION_ONLY_RE.search(text):
+                continue
+            if row := self._repost_window(post.url, post.published, text):
+                windows.setdefault(row.start_time, (row, post.published))
+        return list(windows.values())
+
+    async def _fetch_global_social(self) -> list[MaintenanceInfo]:
+        return [row for row, _ in await self.global_announcements()]
 
     async def _fetch_repost_page(self, offset: int) -> tuple[list[MaintenanceInfo], bool]:
         params = {"start": offset} if offset else {}
@@ -508,6 +536,7 @@ class ArknightsAdapter(BaseGameAdapter):
             self._fetch_cn_maintenance,
             self._fetch_meta_maintenance,
             self._fetch_global_maintenance,
+            self._fetch_global_social,
             self._fetch_global_reposts,
         ):
             try:
@@ -519,6 +548,9 @@ class ArknightsAdapter(BaseGameAdapter):
                 succeeded += 1
             except Exception as exc:
                 last_exc = exc
+                if fetcher == self._fetch_global_social:
+                    _gachafeed.note_failure(self, exc)
+                    continue
                 self.note_issue(fetcher.__name__.removeprefix("_fetch_"))
                 log = logger.info if is_http_status(exc, 403) else logger.warning
                 log("Arknights maintenance %s failed: %s", fetcher.__name__, format_http_error(exc))
