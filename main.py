@@ -1508,8 +1508,9 @@ class GameRadarPlugin(Star):
             days = 7
             if topic in {"expiry", "unclaimed_expiry"}:
                 query, days = briefing.split_days(query)
-            if topic == "today" and page:
-                raise ValueError("今日摘要最多显示 6 项，请按游戏或区服缩小范围。")
+            if topic == "today":
+                query, category = briefing.split_today_filter(query)
+                today_query = query
             all_games = query == "全部" or query.startswith("全部 ")
             if all_games:
                 query = query[2:].strip()
@@ -1541,7 +1542,12 @@ class GameRadarPlugin(Star):
                 yield event.plain_result(history)
                 return
             if topic == "today":
-                report = briefing.today(view, now, scope)
+                reply_mode = "text" if wants_text else (theme if theme != self.card_theme else "")
+                report = briefing.today(
+                    view, now, f"{scope} · {category}" if category else scope,
+                    maintenance=category != "仅兑换码", codes=category != "仅维护",
+                    page=page or 1, query=today_query, reply_mode=reply_mode,
+                )
                 if not wants_text and report.rows and callable(getattr(self, "html_render", None)):
                     html = build_today_card_html(
                         report, radar_data=view, now=now, data_source=source,

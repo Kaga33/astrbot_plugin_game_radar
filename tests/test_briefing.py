@@ -384,3 +384,105 @@ def test_lookup_suspended_entry_has_one_clear_dispute_notice_and_no_expiry_claim
     assert response.count("暂缓") == 1
     assert "暂缓推荐" in response and "直播" in response
     assert "已过期" not in response
+
+
+def _busy_day():
+    game = GameData(
+        name="绝区零",
+        codes=[code(f"DAYCN{i:02}", age=0) for i in range(13)]
+        + [code(f"DAYGL{i:02}", age=0, server="global") for i in range(7)],
+        maintenance=[window(offset=90 + i * 60) for i in range(7)],
+    )
+    return RadarData(generated_at=NOW, games={"zzz": game})
+
+
+def test_today_pagination_keeps_global_priority_and_does_not_drop_equal_rank_entries():
+    data = _busy_day()
+    expected = briefing.code_list(data, NOW)
+    pages = [briefing.today(data, NOW, "全部游戏", page=i) for i in range(1, 6)]
+    assert [len(p.rows) for p in pages] == [6, 6, 6, 6, 3]
+    assert [p.more for p in pages] == [21, 15, 9, 3, 0]
+    rows = [r for p in pages for r in p.rows]
+    assert all(not r.code for r in rows[:7])
+    assert [r.code for r in rows[7:]] == [c.code for c in expected]
+    assert all(p.headline == pages[0].headline for p in pages)
+    assert pages[0].page_note.endswith("/radar 今日 第2页")
+    assert pages[-1].page_note == "第 5/5 页"
+    for page in (0, 6):
+        with pytest.raises(ValueError, match="共 5 页"):
+            briefing.today(data, NOW, "全部游戏", page=page)
+
+
+async def test_today_next_commands_keep_subscription_server_and_output_flags(runner):
+    plugin, _, run = runner
+    plugin.service.get_data.return_value = (_busy_day(), "cache")
+    await run("sub 绝区零国服")
+    first, = await run("今日 仅兑换码 text")
+    assert "第 1/3 页" in first and "DAYGL" not in first and "维护" not in first
+    second = "今日 仅兑换码 第2页 text"
+    assert "/radar " + second in first
+    middle, = await run(second)
+    last, = await run("今日 仅兑换码 第3页 text")
+    assert "第 2/3 页" in middle and "第 3/3 页" in last
+    assert "DAYGL" not in middle + last
+    assert all((first + middle + last).count(f"DAYCN{i:02}") == 1 for i in range(13))
+    assert "共 3 页" in (await run("今日 仅兑换码 第4页 text"))[0]
+    all_regions, = await run("today 全部 绝区零 国际服 text")
+    command = "今日 全部 绝区零 国际服 第2页 text"
+    assert "/radar " + command in all_regions
+    global_last, = await run(command)
+    assert "DAYCN" not in global_last and global_last.count("DAYGL") == 1
+    assert "第 2/2 页" in global_last
+    notices, = await run("今日 仅维护 text")
+    assert "/radar 今日 仅维护 第2页 text" in notices and "DAYCN" not in notices
+    tail, = await run("今日 仅维护 page 2 text")
+    assert "第 2/2 页" in tail and "DAYCN" not in tail and "即将维护" in tail
+    assert "一次请选择" in (await run("今日 仅维护 仅兑换码"))[0]
+    assert "页码从 1 开始" in (await run("今日 第0页"))[0]
+
+
+async def test_today_card_next_command_preserves_light_theme_and_topic(runner):
+    plugin, _, run = runner
+    plugin.service.get_data.return_value = (_busy_day(), "direct")
+    plugin.html_render = AsyncMock(return_value="https://example.invalid/today.jpg")
+    await run("今日 仅兑换码 全部 国际服 light")
+    first = plugin.html_render.await_args.args[0]
+    command = "今日 仅兑换码 全部 国际服 第2页 light"
+    assert "/radar " + command in first and first.count("DAYGL") == 6
+    await run(command)
+    second = plugin.html_render.await_args.args[0]
+    assert 'class="theme-light"' in second and "第 2/2 页" in second
+    assert second.count("DAYGL") == 1 and "DAYCN" not in second
+
+
+def test_daily_summary_keeps_its_topic_and_sends_only_the_first_page():
+    data = _busy_day()
+    for topic, options in (("仅维护", {"codes": False}), ("仅兑换码", {"maintenance": False})):
+        result = briefing.today(data, NOW, "当前订阅", **options)
+        text = result.text(NOW)
+        assert f"/radar 今日 {topic} 第2页" in text and len(result.rows) == 6
+        assert all(bool(r.code) == (topic == "仅兑换码") for r in result.rows)
+
+
+def test_today_cli_pages_are_read_only_and_reject_out_of_range_or_unrelated_exports(tmp_path):
+    path = tmp_path / "latest_v2.json"
+    initial = _busy_day().model_dump_json()
+    path.write_text(initial, encoding="utf-8")
+    dest = tmp_path / "card.html"
+    command = [
+        "--snapshot", str(path), "--export-today-html", str(dest), "--card-time", "snapshot",
+        "--game", "绝区零", "--server", "国际服",
+    ]
+    assert cli(command) == 0
+    first = dest.read_text(encoding="utf-8")
+    assert "/radar 今日 全部 绝区零 国际服 第2页" in first and first.count("DAYGL") == 6
+    assert cli([*command, "--today-page", "2"]) == 0
+    second = dest.read_text(encoding="utf-8")
+    assert "第 2/2 页" in second and second.count("DAYGL") == 1
+    assert "DAYCN" not in first + second
+    for page in ("0", "-1", "3"):
+        assert cli([*command, "--today-page", page]) == 2
+    assert cli(["--today-page", "1"]) == 2
+    assert cli(["--today-page", "1", "--export-help-html", str(dest)]) == 2
+    assert dest.read_text(encoding="utf-8") == second
+    assert path.read_text(encoding="utf-8") == initial

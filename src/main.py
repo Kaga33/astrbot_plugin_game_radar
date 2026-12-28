@@ -247,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
         "--export-today-html", help="从本地快照导出今日雷达卡片",
     )
     parser.add_argument(
+        "--today-page", type=int, help="指定今日雷达导出页码，默认导出第 1 页",
+    )
+    parser.add_argument(
         "--audit-upstream", action="store_true",
         help="仅核对项目公开的 GitHub 更新任务，不读取凭据、不刷新快照",
     )
@@ -303,6 +306,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     exports = [value for name, value in vars(args).items() if name.startswith("export_") and value]
+    if args.today_page is not None and not args.export_today_html:
+        logger.error("--today-page 仅用于 --export-today-html")
+        return 2
     if args.audit_upstream:
         if (
             exports or args.audit_genshin or args.only_game or args.snapshot
@@ -394,7 +400,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.export_today_html:
             view = scoped_data(history, gid, srv)
             scope = " · ".join(filter(None, (args.game, args.server))) or "全部游戏"
-            report = today(view, ref, scope)
+            query = " ".join(filter(None, ("全部", args.game, args.server)))
+            try:
+                report = today(
+                    view, ref, scope, page=args.today_page if args.today_page is not None else 1,
+                    query=query,
+                )
+            except ValueError as exc:
+                logger.error("%s", exc)
+                return 2
             html_doc = build_today_card_html(report, **card_options)
             return _export_card(args.export_today_html, html_doc, report.text(ref), "今日雷达")
         if args.export_codes_html:

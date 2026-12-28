@@ -1697,7 +1697,7 @@ def build_help_card_html(
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar 今日 [游戏] [区服]</code>
-            <span class="sw-cmd-desc">优先看订阅范围的新码、临期和维护。加“全部”看所有游戏</span>
+            <span class="sw-cmd-desc">看订阅内的新码、临期和维护。可加“全部”或“第2页”</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar 临期 7天</code>
@@ -2804,7 +2804,7 @@ def build_help_text(
     ver_label = _format_version_badge(version)
     lines: list[str] = [
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",
-        "• /radar 今日 [游戏] [区服] — 看新码、明确到期和维护。加 全部 可看订阅外的游戏",
+        "• /radar 今日 [游戏] [区服] — 看新码、临期和维护。可加 全部 或 第2页",
         "• /radar 临期 7天 [游戏] — 仅列明确截止的码，可选 1 至 30 天",
         "• /radar 临期 7天 未领 — 只看还没标记的临期码",
         "• /radar 查码 兑换码 — 核对来源、区服、平台和截止时间",
@@ -2863,8 +2863,8 @@ def build_today_card_html(
             f'<span class="sw-badge status-{status}">'
             f'<span class="badge-label">{esc(row.label)}</span></span></article>'
         )
-    if briefing.more:
-        body.append(f'<p class="more">另有 {int(briefing.more)} 项，按游戏查询可展开。</p>')
+    if briefing.page_note:
+        body.append(f'<p class="more">{esc(briefing.page_note)}</p>')
     css = """
       body { padding: 28px 32px; }
       header time { font: 700 16px var(--font-mono); color: var(--ink-2); }

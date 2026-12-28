@@ -45,6 +45,18 @@ def page_slice(size: int, page: int, capacity: int) -> tuple[slice, str]:
     return slice((page - 1) * capacity, page * capacity), f"第 {page}/{count} 页"
 
 
+def split_today_filter(raw: str) -> tuple[str, str]:
+    """Keep the topic on follow-up pages, including a topic-only daily digest."""
+    tokens = raw.split()
+    selected = [token for token in tokens if token in {"仅维护", "仅兑换码"}]
+    if not selected:
+        return raw, ""
+    if len(selected) != 1:
+        raise ValueError("今日雷达可选“仅维护”或“仅兑换码”，一次请选择一种。")
+    tokens.remove(selected[0])
+    return " ".join(tokens), selected[0]
+
+
 def split_days(raw: str) -> tuple[str, int]:
     tokens = raw.split()
     matches = [(index, _DAYS_RE.fullmatch(word)) for index, word in enumerate(tokens)]
@@ -366,6 +378,7 @@ class Briefing:
     more: int
     hint: str
     notice: str = ""
+    page_note: str = ""
 
     def text(self, now: datetime) -> str:
         lines = [f"今日雷达 · {now:%m-%d %H:%M} · {self.scope} · 北京时间", self.headline]
@@ -377,8 +390,8 @@ class Briefing:
                 lines.append(row.code)
             if row.detail:
                 lines.append(row.detail)
-        if self.more:
-            lines.append(f"另有 {self.more} 项，按游戏查询可展开。")
+        if self.page_note:
+            lines.append(self.page_note)
         if self.hint:
             lines.append(f"\n{self.hint}")
         return "\n".join(lines)
@@ -386,6 +399,7 @@ class Briefing:
 
 def today(
     data: RadarData, now: datetime, scope: str, *, codes: bool = True, maintenance: bool = True,
+    page: int = 1, query: str = "", reply_mode: str = "",
 ) -> Briefing:
     """Rank live windows, upcoming maintenance, known deadlines and newly collected codes."""
     rows: list[BriefRow] = []
@@ -475,6 +489,22 @@ def today(
             hint += f" · 另有 {len(due)} 条码将在 7 天内到期"
     if not summary:
         summary.append("当前范围暂无新动态")
-        hint = "已检查近 24 小时新码、未来 24 小时维护及 7 天内明确到期的码"
-    return Briefing(scope, "，".join(summary), tuple(rows[:6]), max(0, len(rows) - 6),
-                    hint, data._snapshot_notice)
+        if not codes:
+            hint = "已检查进行中的维护和未来 24 小时维护"
+        elif not maintenance:
+            hint = "已检查近 24 小时新码和 7 天内明确到期的码"
+        else:
+            hint = "已检查近 24 小时新码、未来 24 小时维护及 7 天内明确到期的码"
+
+    section, label = page_slice(len(rows), page, 6)
+    more = max(0, len(rows) - section.stop)
+    page_note = label if page > 1 else ""
+    if more:
+        topic = "仅维护" if not codes else ("仅兑换码" if not maintenance else "")
+        parts = ("/radar 今日", topic, query.strip(), f"第{page + 1}页", reply_mode)
+        command = " ".join(filter(None, parts))
+        page_note = f"{label} · 另有 {more} 项，发送 {command}"
+    return Briefing(
+        scope, "，".join(summary), tuple(rows[section]), more, hint,
+        data._snapshot_notice, page_note,
+    )

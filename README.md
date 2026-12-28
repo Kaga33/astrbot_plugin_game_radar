@@ -122,11 +122,11 @@ AstrBot 3.x 现在优先按机器人实例 ID 隔离个人进度，旧版只按�
 
 ### 2. 聊天指令与大模型工具
 
-**先试 `/radar 今日`。** 有订阅时只看当前会话关心的游戏和区服，没有订阅时看全部游戏。摘要优先列出维护中、未来 24 小时的维护、24 小时内到期的码，以及过去 24 小时收录的新码和已核实的官方重发。首屏最多 6 项，同一码同时属于新码和临期时只列一次。内容较少时预告未来 7 天明确到期的码。
+**先试 `/radar 今日`。** 有订阅时只看当前会话关心的游戏和区服，没有订阅时看全部游戏。摘要优先列出维护中、未来 24 小时的维护、24 小时内到期的码，以及过去 24 小时收录的新码和已核实的官方重发。每页最多 6 项，同一码同时属于新码和临期时只列一次。超过一页时，照着末尾的指令翻页即可保留查询范围。每次按当前数据重新排序。内容较少时预告未来 7 天明确到期的码。
 
 | 指令 | 权限 | 说明 |
 | --- | --- | --- |
-| `/radar 今日 [游戏] [区服]` | 所有人 | 支持 `today`、`text` 和卡片主题。例子有 `/radar 今日 国服`、`/radar 今日 全部 星铁 国际服 text` |
+| `/radar 今日 [游戏] [区服]` | 所有人 | 支持 `today`、`text` 和卡片主题。可以加 `仅维护` 或 `仅兑换码`。翻页示例为 `/radar 今日 全部 星铁 国际服 第2页 text` |
 | `/radar 临期 7天 [游戏] [区服]` | 所有人 | 也可用 `expiry`。默认 7 天，可选 1 至 30 天。按截止时间排序，同一时刻按奖励排序。只统计明确期限，14 天保留期不算兑换期限 |
 | `/radar 临期 7天 未领` | 本人 | 只看你尚未标记的临期码。也可用 `/radar 未领 临期 7天` 或 `/radar expiry 7d unclaimed`。支持游戏、区服、分页和 `text` |
 | `/radar 查码 ENDFIELD4PC` | 所有人 | 也可用 `lookup`。查看适用区服、平台、奖励、期限和来源。码后可加游戏和区服，未收录或已归档会分别说明 |
@@ -270,6 +270,7 @@ uv run python -m src.main --export-help-html help_preview.html
 uv run python -m src.main --export-subs-html subs_preview.html --card-theme light
 uv run python -m src.main --export-codes-html codes_preview.html --game 绝区零 --server global
 uv run python -m src.main --export-maint-html maint_preview.html
+# 多页时可追加 --today-page 2 指定导出页码
 uv run python -m src.main --export-today-html today.html --snapshot data/latest_v2.json --card-time now
 uv run python -m src.main --export-codes-html replay.html --snapshot data/latest_v2.json --card-time snapshot
 uv run python -m src.main --export-games-html games_preview.png --render-image
