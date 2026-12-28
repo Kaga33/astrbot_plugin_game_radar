@@ -2,14 +2,15 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
-## v0.4.2 候选版复测 · 2026-12-28 08:40（北京时间）
+## v0.4.2 候选版复测 · 2026-12-28 10:02（北京时间）
 
-[PR #2](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/2) 追加了[推送中断恢复](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/14098b5eea2488ec1ae27934800ea6ee81f39015)和[个人清单](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/5035e2ac53680a9d6ed94e3ec2215e7b1fb02e83)。本轮插件包取自 `5035e2a`，共 439,563 字节。首轮候选包与本轮版本号相同，可用 `/radar 已领列表` 确认新代码已加载。验收时 PR 未合并，未发布。
+[PR #2](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/2) 追加了[推送中断恢复](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/14098b5eea2488ec1ae27934800ea6ee81f39015)、[个人清单](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/5035e2ac53680a9d6ed94e3ec2215e7b1fb02e83)和[群摘要超时修复](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/793776faac76e26f6900bdd827d075d65989fdb5)。本轮插件包取自 `793776f`，共 439,724 字节。已装早期 0.4.2 候选包时，请覆盖更新。验收时 PR 未合并，未发布。
 
 - **恢复投递**　模拟 107 条码分成 50、50、7 条。第二批等待回执时正常停止插件或发送超时，恢复后该群只续发最后 7 条，尚未开始的另一群仍收到全部 107 条。重算时以最新订阅、日报时间和有效期为准。回执不明的批次跳过自动重发，强制终止进程或写盘失败可能丢失进度。
+- **摘要与纯码**　两个宿主都复现了旧包在群摘要超时后漏发纯码的问题。修复后下轮只发仍有效的合并消息，摘要不再重发。另用 1 至 251 条码的 16 种清单，模拟摘要超时、各批次超时、降级文字后回执不明或明确拒收。151 个独立用例均通过，第二批回执不明时仍能保留第三批。
 - **个人清单**　用 06:46 的固定样本，对 5 条临期码遍历 326 种标记顺序（含空列表和部分标记），复核 32 种未领组合。撤销后已领列表恢复原顺序，普通临期查询保持不变。已领列表只显示当前快照仍能匹配的发放期。群内明确查询个人清单时，群成员也能看到回复。
-- **测试与回放**　[GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52196166913) 的 Python 3.11 和 3.12 各通过 737 项测试，本地两版及最低运行依赖环境也各通过 737 项。依赖锁与 Ruff 通过。截至[数据提交 ed28d71](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/ed28d717767eda445176d6b4b0f3b4934e2ca852)，65 份兼容快照与 45 份完整快照按生成时刻和 24 小时后共回放 220 次，重复合并一致。v0.2.8 回读兼容版、v0.3.5 回读两版均通过。
-- **宿主升级**　AstrBot 3.5.20 和 4.30.5 共通过 18 个场景。每版各测新装、从 v0.3.5 和三份候选包（0.4.0、0.4.1、首轮 0.4.2）升级，以及同样四条路径开启推送后升级。8 个开启推送的实例完整重启后均保留订阅且只运行一个推送任务。3.5.20 覆盖上传后旧任务可能继续运行，请保留文件名 `astrbot_plugin_game_radar.zip` 并完整重启。aiocqhttp 1.4.4 使用本机模拟 OneBot 接口，未向真实 QQ 用户发送消息。
+- **测试与回放**　[GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52206418193) 的 Python 3.11 和 3.12 各通过 739 项测试，本地两版及最低运行依赖环境也各通过 739 项。依赖锁与 Ruff 通过。截至[数据提交 ed28d71](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/ed28d717767eda445176d6b4b0f3b4934e2ca852)，65 份兼容快照与 45 份完整快照按生成时刻和 24 小时后共回放 220 次，重复合并一致。v0.2.8 回读兼容版、v0.3.5 回读两版均通过。
+- **宿主升级**　AstrBot 3.5.20 和 4.30.5 共通过 22 个场景。每版各测新装、从 v0.3.5 和四份候选包（0.4.0、0.4.1、0.4.2 的 `be98fd9` 与 `5035e2a`）升级，以及同样五条路径开启推送后升级。10 个开启推送的实例完整重启后均保留订阅且只运行一个推送任务。3.5.20 覆盖上传后旧任务可能继续运行，请保留文件名 `astrbot_plugin_game_radar.zip` 并完整重启。aiocqhttp 1.4.4 使用本机模拟 OneBot 接口，未向真实 QQ 用户发送消息。
 - **联网联调**　08:35 在隔离目录关闭模型执行 `--dry-run`。10 款游戏合计 54 条可见码（分服计数），两份 JSON 和看板未改动。蔚蓝档案与战双的 Pocket Tactics 备源、妮姬国际服的部分新闻和维护来源读取失败。妮姬国际服 4 条期限仍待核实。未验证实际兑换。
 
 ## v0.4.2 候选版首轮验收 · 2026-12-28（北京时间）
