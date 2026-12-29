@@ -2,6 +2,23 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.4.2 今日雷达、分服提醒与投递诊断 · 2026-12-30（北京时间）
+
+[v0.4.2 正式版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.4.2) 于 04:46:05 发布，验收时为 GitHub 最新稳定版。[PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3) 已于 04:24 合并。发布前仅补充[后台刷新回归测试](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/6936b8fb05cc1623a2f876e8085b41570c2d09f0)并整理[更新记录](CHANGELOG.md)，运行文件与合并提交一致。[版本提交 612b08c](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/612b08c51727f31e593b02f0dba2194eadb2bbec) 通过 [CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52609977186) 后创建附注标签 `v0.4.2`。已核对远端标签对象 `76fe8b4` 指向该提交，提交正文、标签说明和 Release 正文与更新记录一致。发布后另行提交交接，不移动标签。
+
+### 线上数据
+
+- 04:31:52 在 `main` [525ebbd](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/525ebbd8a9e52a0065e5dd0a8f20e31f1f92e0a8) 手动触发一次[数据更新](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52607824967)，04:32:55 成功。`data` 从 `ca9caea` 更新至 [6c7fb04](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/6c7fb04cd4aa4104d3864aa66526f59543a34509)，仅含两份快照和独立看板。维护公告撤回记录已写入 Actions 缓存。
+- 两份快照均生成于 04:32:06，覆盖 10 款游戏。`latest_v2.json` 有 54 条分服可见码，`latest.json` 有 50 条，仅相差 4 条中文码。v0.2.8 模型可读兼容版，v0.3.6 可读两版。由完整快照重建的看板与线上文件逐字节一致。与上次相比，原神国际服 1 条无期限码因来源冲突暂缓。模拟订阅仅产生妮姬国服进入维护的提醒。
+- 星铁、绝区零的 Gachage 国服清单因核实日期问题跳过，星铁 5 条历史码未续期。绝区零国服游戏内公告接口超时，其他来源继续处理。妮姬国际服的期限分歧已按校时规则处理。
+- GitHub Raw 的分支地址和固定提交地址均与上述三个文件一致。插件实读 Raw 和 jsDelivr 完整版，模拟两个完整版地址超时后成功读取 Raw 兼容版。刷新镜像后，04:46 复查 jsDelivr 的兼容版原地址仍返回上一批数据。模拟仅此地址可用时，有新缓存的插件拒绝旧镜像，重启后仍保留 54 条。无本地缓存且其余地址同时不可用时，仍可能读到旧版。
+
+### 安装与验证
+
+- 项目目录里未追踪的旧快照会影响后台刷新失败后的冷却测试。改用临时样本，覆盖有、无回退文件两种情况，原文件未改。Windows 通过 1,133 项，因权限跳过 1 项符号链接测试。Linux CI 的 Python 3.11、3.12 各通过 1,134 项。Ruff、锁文件和版本一致性检查通过。
+- 从公开链接下载的[安装包](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/download/v0.4.2/astrbot_plugin_game_radar.zip) 为 942,855 字节，SHA-256 为 `cf24947802de62e055abbd7e8c64d8469068631a4d7d46e48fb392965f10079d`。与本地安装包逐字节相同，与 GitHub 标签源码包的 75 个文件逐项一致。在模拟宿主中用下载包回读远程数据，核对国服和国际服的中英文查询共 80 次，另查今日、临期、诊断和已领列表。
+- AstrBot 3.5.20 和 4.30.5 各通过全新安装、从 v0.3.6 升级、从原候选版升级和同版覆盖。使用本地 OneBot 模拟接口，未向真实 QQ 会话发送、未验证真机显示或实际兑换。升级前备份配置和插件数据，手动上传保留原文件名，AstrBot 3.x 覆盖安装后需完整重启宿主。
+
 ## PR #3 合并前复审 · 2026-12-30（北京时间）
 
 [PR #2](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/2) 已于 03:48 关闭，未合并，原分支保留。当前改动集中在 [PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3)。以 `fe8d68e` 为主分支基线，复现 `83df72e` 的七类问题后，在 [54e38c7](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/54e38c782c4c0654d7647c3168bc435717a6b3b0) 和 [575ae73](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/575ae73b44c74c2222468d62145662e49d87295d) 修复并补充回归。复审通过后按 PR 最新提交核对 [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3/checks)。合并状态和最终提交以 PR 页面为准。版本沿用候选版 0.4.2，本轮不打标签或发布 Release。
