@@ -434,12 +434,13 @@ async def test_direct_watch_uses_completed_shared_fetch_even_on_error(tmp_path):
             assert route.call_count == len(mock.calls) == 2
 
 
+@pytest.mark.parametrize("next_post", ["none", "stale_then_revised", "unchanged"])
 async def test_force_refresh_retracts_an_older_watch_preview_before_its_next_poll(
-    tmp_path, monkeypatch,
+    tmp_path, monkeypatch, next_post,
 ):
     from src.adapters.pgr import PGRAdapter
 
-    now = GLOBAL_START - timedelta(minutes=9)
+    now = GLOBAL_START - timedelta(minutes=9 if next_post == "none" else 35)
     monkeypatch.setattr("src.service.now_cn", lambda: now)
     monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "none.json")
     monkeypatch.setattr("src.service.discover_adapters", lambda: [ArknightsAdapter, PGRAdapter])
@@ -472,10 +473,32 @@ async def test_force_refresh_retracts_an_older_watch_preview_before_its_next_pol
         feed.respond(json=social(now, "Dear Doctor, maintenance is cancelled."))
         data, _ = await svc.get_data(force_refresh=True)
         assert not data.games["arknights"].maintenance
+        if next_post != "none":
+            # A delayed edit can precede the cancellation. Ignore that copy, but
+            # allow a genuine post-cancellation revision with the very same text.
+            assert not scheduler.plan(store, data, now)
+            short = mock.get(GLOBAL_FEED)
+            changed = next_post == "stale_then_revised"
+            body = GL_WINDOW.replace("22:10", "22:30") if changed else GL_WINDOW
+            for tick, observed in ((20, 32), (5, 5)):
+                now = GLOBAL_START - timedelta(minutes=tick)
+                short.respond(json=social(GLOBAL_START - timedelta(minutes=observed), body))
+                svc = restart()
+                assert svc.global_watch.due(now)
+                await svc.global_watch.check(now)
+                data, _ = await svc.local_data()
+                expected = changed and tick == 5
+                assert bool(data.games["arknights"].maintenance) is expected
+                assert bool(scheduler.plan(store, data, now)) is expected
+            assert short.call_count == 2
         now = GLOBAL_START
         local, _ = await restart().local_data()
-        assert not local.games["arknights"].maintenance
-        assert not scheduler.plan(SubscriptionStore(tmp_path), local, now)
+        if next_post == "stale_then_revised":
+            revised, = local.games["arknights"].maintenance
+            assert revised.end_time == GLOBAL_START + timedelta(minutes=30)
+        else:
+            assert not local.games["arknights"].maintenance
+            assert not scheduler.plan(SubscriptionStore(tmp_path), local, now)
         assert feed.call_count == 2
 
 

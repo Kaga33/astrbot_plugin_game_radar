@@ -169,6 +169,118 @@ async def test_project_full_mirror_cannot_erase_a_newer_legacy_retry(tmp_path, m
     assert not scheduler.plan(store, refreshed, later)
 
 
+@pytest.mark.parametrize("topic", ["codes", "expiry"])
+@pytest.mark.parametrize("fresh_mirror", [False, True])
+async def test_stale_legacy_cannot_erase_an_ascii_retry_from_full(
+    tmp_path, monkeypatch, topic, fresh_mirror,
+):
+    old = snapshot("", minutes=90)
+    current = snapshot("NEWCODE", minutes=5)
+    request = AsyncMock(side_effect=[
+        old if topic == "codes" else current, current,
+        TimeoutError(), TimeoutError(), old, current if fresh_mirror else old, current,
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("group", {"nikke": ["cn"]})
+    first = service(tmp_path)
+    assert not scheduler.plan(store, (await first.get_data())[0], NOW)
+    if topic == "expiry":
+        store.configure("group", "临期 1天", NOW)
+    full, _ = await first.get_data(force_refresh=True)
+    job, = scheduler.plan(store, full, NOW)
+    assert job.topic == topic
+    scheduler.finish(store, job, NOW, refused=True)
+
+    later = NOW + timedelta(minutes=2)
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    restarted = service(tmp_path)
+    store = SubscriptionStore(tmp_path, clock=lambda: later)
+    view, source = await restarted.get_data(force_refresh=True)
+    assert request.await_count == 6 and "cdn.jsdelivr.net" in request.await_args.args[2]
+    assert source == ("remote" if fresh_mirror else "stale")
+    assert restarted.snapshot.kind == ("legacy" if fresh_mirror else "full")
+    assert "NEWCODE" in format_codes_message(view)
+    assert "NEWCODE" not in restarted.meta_path.read_text(encoding="utf-8")
+    retry, = scheduler.plan(store, view, later)
+    assert retry.keys == job.keys and retry.attempt == 1
+    scheduler.finish(store, retry, later)
+    restored, _ = await service(tmp_path).get_data(force_refresh=True)
+    assert not scheduler.plan(SubscriptionStore(tmp_path), restored, later)
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+async def test_older_legacy_must_match_the_full_ascii_content(tmp_path, monkeypatch, upgrade):
+    raw = snapshot("KEEPME", minutes=120)
+    full = snapshot(minutes=10)
+    # A cache written by the old merger uses the publisher's canonical game name.
+    raw["games"]["nikke"]["name"] = full["games"]["nikke"]["name"] = "胜利女神：妮姬"
+    full["games"]["nikke"]["codes"].extend(raw["games"]["nikke"]["codes"])
+    stale = RadarData.model_validate(raw)
+    stale.games["nikke"].codes[0].expire_at = NOW - timedelta(minutes=1)
+    request = AsyncMock(side_effect=[
+        full, TimeoutError(), TimeoutError(), stale.model_dump(mode="json"), raw,
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path)
+    if not upgrade:
+        # The publisher, not a local reward override, defines the ASCII projection.
+        svc.manual_path.write_text(
+            '{"codes":[{"game_id":"nikke","code":"KEEPME","rewards":"本地补充"}]}',
+            encoding="utf-8",
+        )
+    await svc.get_data()
+    if upgrade:
+        # Simulate the last version's digest-bound, post-merge full cache.
+        svc.meta_path.write_text(
+            svc.snapshot.model_dump_json(exclude={"project_legacy_digest"}), encoding="utf-8",
+        )
+    restarted = service(tmp_path)
+    assert (await restarted.get_data())[1] == "cache"
+    data, source = await restarted.get_data(force_refresh=True)
+    assert source == "remote" and restarted.snapshot.kind == "legacy"
+    assert request.await_count == 5
+    assert data.content_time == NOW - timedelta(minutes=120)
+    row, = data.games["nikke"].codes
+    assert row.code == "KEEPME"
+    if not upgrade:
+        assert row.rewards == "本地补充"
+
+
+async def test_project_ascii_digest_does_not_limit_a_third_party_legacy(tmp_path, monkeypatch):
+    url = DEFAULT_DATA_URL + ",https://example.invalid/latest.json"
+    request = AsyncMock(side_effect=[
+        snapshot("NEWCODE", minutes=5), TimeoutError(), TimeoutError(),
+        snapshot("STALE1", minutes=60), snapshot("FORK1", minutes=90),
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path, url)
+    await svc.get_data()
+    data, source = await svc.get_data(force_refresh=True)
+    assert source == "remote" and not svc.snapshot.project and svc.snapshot.kind == "legacy"
+    assert "FORK1" in format_codes_message(data) and request.await_count == 5
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+async def test_project_projection_survives_direct_fallback_and_restart(
+    tmp_path, monkeypatch, upgrade,
+):
+    svc, request, scrape = await to_direct(tmp_path, monkeypatch, extra=False)
+    assert svc.snapshot.direct_changed_at is None
+    if upgrade:
+        svc.meta_path.write_text(
+            svc.snapshot.model_dump_json(exclude={"project_legacy_digest"}), encoding="utf-8",
+        )
+    request.side_effect = [
+        TimeoutError(), TimeoutError(), snapshot("", minutes=90), snapshot("OLD1"),
+    ]
+    restarted = RadarService(tmp_path)
+    view, source = await restarted.get_data(force_refresh=True)
+    assert source == "remote" and restarted.snapshot.kind == "legacy"
+    assert request.await_count == 4 and "OLD1" in format_codes_message(view)
+    scrape.assert_not_awaited()
+
+
 async def test_explicit_project_full_url_retains_the_legacy_clock(tmp_path, monkeypatch):
     legacy = snapshot("RECENT", minutes=5)
     request = AsyncMock(side_effect=[TimeoutError(), TimeoutError(), legacy])

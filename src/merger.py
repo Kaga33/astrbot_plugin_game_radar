@@ -79,6 +79,7 @@ class ScrapeResult:
     agreed_deadlines: frozenset[tuple[str, ServerRegion, datetime]] = frozenset()
     corroborated_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
     cancelled_maintenance: tuple[MaintenanceWithdrawal, ...] = ()
+    official_preview_deadline: datetime | None = None
 
     def code_diagnostics(self, game: GameData | None) -> tuple[str, ...]:
         """Report unresolved disputes separately from source dates corrected at merge."""
@@ -112,6 +113,7 @@ async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
         result.listed_codes = frozenset(adapter.listed_codes)
         result.agreed_deadlines = frozenset(adapter.agreed_deadlines)
         result.corroborated_keys = frozenset(adapter.corroborated_keys)
+        result.official_preview_deadline = adapter.official_preview_deadline
         returned = {(c.code, c.server) for c in result.codes}
         result.official_issues = tuple(
             (item, posted) for item, posted in adapter.official_issues
@@ -506,12 +508,13 @@ def merge(
                 if (
                     code_key in dated_active_keys and mc.status is None and mc.expire_at
                     and saved and saved.status == "expired"
-                    and saved.expire_at == prev.expire_at == mc.expire_at
+                    and saved.expire_at == mc.expire_at
                     and mc.source_url and saved.source_url == mc.source_url
-                    and scrape_res and (*code_key, mc.expire_at) not in scrape_res.agreed_deadlines
+                    and scrape_res
+                    and (*code_key, prev.expire_at) not in scrape_res.agreed_deadlines
                 ):
-                    # A corrected deadline survives an archive. Replaying one
-                    # listing with that same end cannot establish a new issue.
+                    # A stale card may still disagree with the corrected time.
+                    # Only compare independent confirmations with the raw card.
                     dated_active_keys.discard(code_key)
                     prev = saved
             else:
@@ -574,6 +577,14 @@ def merge(
         final_codes: list[RedeemCode] = []
         for code_key, item in code_map.items():
             code_str, server_val = code_key
+            # A cached fallback cannot fill an unrevealed slot. Check after
+            # merging so that a confirmed row keeps its original first-seen time.
+            if (
+                scrape_res and scrape_res.official_preview_deadline
+                and code_key not in manual_keys
+                and adapter_cls.is_community_preview(item, scrape_res.official_preview_deadline)
+            ):
+                continue
             scoped_key = f"{gid}:{server_val}:{code_str}".upper()
             prev_hist = hist_codes_map.get(code_key)
             was_hist_expired = prev_hist is not None and prev_hist.status == "expired"

@@ -567,8 +567,11 @@ def test_date_correction_cannot_undo_current_archive(tmp_path, archive):
         assert not plan(SubscriptionStore(tmp_path), again, later)
 
 
-async def test_same_dated_card_cannot_revive_an_archived_correction_after_reload(tmp_path):
-    early, late = "2026-12-19T15:59:00Z", "2026-12-20T15:59:00Z"
+@pytest.mark.parametrize("late", [
+    "2026-12-20T14:59:00Z", "2026-12-20T15:59:00Z", "2026-12-20T16:59:00Z",
+])
+async def test_same_dated_card_cannot_revive_an_archived_correction_after_reload(tmp_path, late):
+    early = "2026-12-19T15:59:00Z"
     day = "2026-12-19"
     held = _merge_nikke(None, await _dual_listing(
         early, late, benefit_day=day, card_day=day,
@@ -581,7 +584,7 @@ async def test_same_dated_card_cannot_revive_an_archived_correction_after_reload
 
     rule = ManualCode(
         game_id="nikke", server="global", code=prior.code, only_if_present=True,
-        source_url="https://example.org/notice", expire_at=late,
+        source_url="https://example.org/notice", expire_at="2026-12-20T15:59:00Z",
     )
     manual = ManualOverride(codes=[rule])
     archived = _merge_nikke(
@@ -605,6 +608,9 @@ async def test_same_dated_card_cannot_revive_an_archived_correction_after_reload
     # Two independent publishers can confirm availability. A different
     # dated issue also remains eligible once that old correction is absent.
     confirmed = _merge_nikke(archived, await _dual_listing(late, late), manual=manual, now=now)
+    assert next(
+        c for c in confirmed.games["nikke"].codes if c.server == "global"
+    ).expire_at == rule.expire_at
     other = _merge_nikke(archived, await _dual_listing(None, "2026-12-21T15:59:00Z"), now=now)
     for data in (confirmed, other):
         rows = {c.server: c for c in data.games["nikke"].codes if c.code == prior.code}

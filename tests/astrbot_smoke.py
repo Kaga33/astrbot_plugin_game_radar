@@ -426,6 +426,9 @@ async def run(root, archive, previous):
     finally:
         if hasattr(db_helper, "engine"):
             await db_helper.engine.dispose()
+        elif hasattr(db_helper, "conn"):
+            # AstrBot 3 holds a SQLite file handle until explicitly closed on Windows.
+            db_helper.conn.close()
 
 
 def main():

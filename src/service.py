@@ -757,6 +757,7 @@ class RadarService:
             maintenance_history=observations,
             direct_changed_at=changed_at,
             source=self._direct_source,
+            project_legacy_digest=self.snapshot.project_legacy_digest,
             versions=self.snapshot.versions, full_at=self.snapshot.full_at,
             full_source=self.snapshot.full_source, full_digest=self.snapshot.full_digest,
             project_games=self.snapshot.project_games,

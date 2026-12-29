@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import re
+from datetime import datetime
+
+from ..models import RedeemCode
 from . import _bwiki
 from .hoyoverse_base import BaseHoyoverseAdapter
 
@@ -34,3 +38,13 @@ class ZZZAdapter(BaseHoyoverseAdapter):
     authoritative_code_sources = (prydwen_codes_url, cn_codes_url)
     dated_fallback_sources = (_bwiki.URLS[game_id],)
     livestream_default_title = "绝区零前瞻特别节目"
+
+    @classmethod
+    def is_community_preview(cls, row: RedeemCode, deadline: datetime) -> bool:
+        if row.server != "cn" or row.expire_at != deadline:
+            return False
+        # BWIKI is only used for previews. Gachage also carries unrelated gifts.
+        return row.source_url in cls.dated_fallback_sources or (
+            row.source_url == cls.cn_codes_url
+            and bool(re.search(r"菲林\s*[×*xX]\s*300(?!\d)", row.rewards))
+        )

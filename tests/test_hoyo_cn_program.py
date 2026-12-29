@@ -16,7 +16,13 @@ from src.adapters.zzz import ZZZAdapter
 from src.code_ranking import is_valid_active_code
 from src.config import CN_TZ
 from src.merger import merge, run_adapter
-from src.models import GameData, ManualOverride, RadarData, filter_legacy_compatible_data
+from src.models import (
+    GameData,
+    ManualOverride,
+    RadarData,
+    RedeemCode,
+    filter_legacy_compatible_data,
+)
 from src.render_card import build_codes_card_html
 from src.service import SubscriptionStore, build_codes_forward_bundle, format_codes_message
 
@@ -313,9 +319,12 @@ async def test_full_list_recap_survives_only_a_repeated_truncated_excerpt(sample
     "前瞻兑换码：SAMPLEHS",
     "前瞻兑换码：SAMPLEHSR101\n兑换码将于12月14日 00:00:00失效。",
 ])
-async def test_repeated_excerpt_cannot_borrow_a_deadline_to_complete_a_code(sample, body):
+@pytest.mark.parametrize("structure", [
+    "[]", "[ ]", '[{"insert":{"image":"1"}}]', '[{"insert":"\\n"}]',
+])
+async def test_repeated_excerpt_cannot_borrow_a_deadline_for_a_code(sample, body, structure):
     post = sample["hsr"]
-    post["post"].update(content=body, structured_content="[]")
+    post["post"].update(content=body, structured_content=structure)
     dated = deepcopy(post)
     dated["post"].update(
         post_id="10011", subject="4.8版本前瞻特别节目回顾长图",
@@ -962,7 +971,8 @@ async def test_official_hold_or_disagreement_cannot_be_overridden_by_the_wiki(sa
 
 
 @pytest.mark.parametrize("state", [
-    "empty", "future", "conflict", "mismatch", "menu_conflict", "menu_empty", "released", "absent",
+    "empty", "future", "partial", "conflict", "mismatch", "menu_conflict", "menu_empty",
+    "released", "absent",
 ])
 async def test_zzz_unconfirmed_live_only_blocks_matching_community_rewards(sample, state):
     code = "SAMPLEZZZ001"
@@ -976,10 +986,16 @@ async def test_zzz_unconfirmed_live_only_blocks_matching_community_rewards(sampl
         button["app_path"] = button["web_path"].replace(KEY, KEY[:-1] + "2")
     if state in {"empty", "menu_empty"}:
         sample["refresh"]["data"]["code_list"] = []
-    if state == "future":
+    if state in {"future", "partial"}:
+        reveal_time = sample["refresh"]["data"]["code_list"][0]["to_get_time"]
         sample["refresh"]["data"]["code_list"][0]["to_get_time"] = str(
             int(ZZZ_NOW.timestamp()) + 1
         )
+        if state == "partial":
+            sample["refresh"]["data"]["code_list"].append({
+                "title": "丁尼×10000", "code": "OTHERZZZ002",
+                "to_get_time": reveal_time,
+            })
     if state == "mismatch":
         sample["index"]["data"]["game"] = "hkrpg"
     expiry = "2026-11-22T15:59:59Z"
@@ -1019,6 +1035,8 @@ async def test_zzz_unconfirmed_live_only_blocks_matching_community_rewards(sampl
     expected.update((name, "cn") for name, _, _ in controls)
     if state in {"released", "absent"}:
         expected.add((code, "cn"))
+    if state == "partial":
+        expected.add(("OTHERZZZ002", "cn"))
     if state == "absent":
         expected.add(("WIKICODE99", "cn"))
     visible = {(c.code, c.server) for c in data.games[gid].codes if is_valid_active_code(c)}
@@ -1026,6 +1044,26 @@ async def test_zzz_unconfirmed_live_only_blocks_matching_community_rewards(sampl
     if state == "released":
         row = next(c for c in result.codes if c.server == "cn" and c.code == code)
         assert row.source_url == _miyolive.WEB.format(act_id=KEY)
+
+    # A previous run may have legitimately used the community fallback before
+    # finding a live entry. Recheck that same event on a warm cache as well.
+    if state in {"empty", "partial", "conflict", "released"}:
+        prior = ZZZ_NOW - timedelta(minutes=10)
+        official = _miyolive.WEB.format(act_id=KEY)
+        for cached_source in (_bwiki.URLS["zzz"], ZZZAdapter.cn_codes_url, official):
+            cached = RedeemCode(
+                game_id=gid, code=code, server="cn", rewards="菲林×300", expire_at=ZZZ_END,
+                source_url=cached_source, first_seen_at=prior, updated_at=prior,
+            )
+            history = RadarData(
+                generated_at=prior, games={gid: GameData(name="绝区零", codes=[cached])},
+            )
+            warm = merge(history, {gid: result}, ManualOverride(), [ZZZAdapter], ZZZ_NOW)
+            active = {
+                (c.code, c.server) for c in warm.games[gid].codes if is_valid_active_code(c)
+            }
+            assert active == expected | ({(code, "cn")} if cached_source == official else set())
+            assert merge(warm, {}, ManualOverride(), [ZZZAdapter], ZZZ_NOW) == warm
 
 
 @pytest.mark.parametrize("status", [403, 429, 1034])

@@ -254,7 +254,7 @@ def _repeats_truncated_recap(original: dict, detail: dict) -> bool:
     excerpt = original.get("content")
     if (
         not isinstance(excerpt, str) or not excerpt or detail.get("content") != excerpt
-        or detail.get("structured_content") not in (None, "", "[]")
+        or _miyolive.structured_body(detail)
         or not _miyolive.is_recap(str(original.get("subject") or ""))
     ):
         return False
@@ -598,18 +598,13 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                             raise ValueError("前瞻详情与列表的版本不符")
                         self._publisher_posts.add(pid)
                     live_ids |= _miyolive.post_activities(full_post, self.game_id, legacy=True)
-                    if (
-                        self.game_id in _PROGRAM_APPS
-                        and _repeats_truncated_recap(p, full_post)
-                        and (
-                            not _miyolive.structured_body(p)
-                            or (
-                                str(p.get("uid")) == self.miyoushe_official_uid
-                                and str(p.get("game_id")) == self.miyoushe_gids
-                                and self._matching_publisher_copy(full_resp["data"]["post"], p)
-                            )
-                        )
-                    ):
+                    if self.game_id in _PROGRAM_APPS and _repeats_truncated_recap(p, full_post):
+                        if _miyolive.structured_body(p) and not (
+                            str(p.get("uid")) == self.miyoushe_official_uid
+                            and str(p.get("game_id")) == self.miyoushe_gids
+                            and self._matching_publisher_copy(full_resp["data"]["post"], p)
+                        ):
+                            return "", live_ids
                         return fallback, live_ids
                 return _extract_post_text(full_post) or fallback, live_ids
             except Exception as exc:
@@ -754,7 +749,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         self, articles: list[_CNArticle], codes: dict[str, RedeemCode],
         *, lists_available: bool,
     ) -> tuple[list[RedeemCode], datetime | None]:
-        """Return publisher rows and the exact deadline of any unconfirmed event."""
+        """Return publisher rows and the deadline reserved for official reveals."""
         recent = [a for a in articles if _miyolive.recent_program(a, self.now)]
         direct = any(
             a.live_ids and a.url.startswith("https://www.miyoushe.com/") for a in recent
@@ -850,15 +845,15 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             live = await self._live_codes(key, version, deadline=deadline, related=related)
             for row in live:
                 recovered[row.code] = row
-            return list(recovered.values()), None if live else deadline
+            return list(recovered.values()), deadline
         if recovered or not deadline or not self.now < deadline <= self.now + timedelta(days=4):
-            return list(recovered.values()), None
+            return list(recovered.values()), deadline if key else None
         if any(
             row.server == "cn" and row.expire_at and row.expire_at > self.now
             and _program_version(row.source_title) == version
             for row in codes.values()
         ):
-            return [], None
+            return [], deadline if key else None
         if not key and self.game_id == "hsr" and search_available and not self._program_blocked:
             try:
                 key = await _miyolive.hsr_discussion(self.client, version, self.now)
@@ -878,7 +873,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if key:
             # A community row cannot override a missing reveal or mismatched event.
             live = await self._live_codes(key, version, deadline=deadline)
-            return live, None if live else deadline
+            return live, deadline
         if self.game_id == "zzz":
             try:
                 rows = await _bwiki.zzz_preview(self.client, self.now, version, deadline)
@@ -900,7 +895,6 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         articles = await self._cn_cms()
         deadlines = _program_deadlines(articles or [])
         program_posts = list(articles or [])
-        unconfirmed_deadline = None
         posts: list[dict[str, Any]] = []
         article_links: dict[tuple[str, str], str] = {}
 
@@ -1049,10 +1043,15 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
 
         if self.game_id in _PROGRAM_APPS:
             try:
-                recovered, unconfirmed_deadline = await self._recover_program(
+                recovered, official_deadline = await self._recover_program(
                     program_posts, codes_by_key,
                     lists_available=articles is not None and bool(posts),
                 )
+                if (
+                    self.game_id == "zzz" and official_deadline
+                    and self.now < official_deadline <= self.now + timedelta(days=4)
+                ):
+                    self.official_preview_deadline = official_deadline
                 for item in recovered:
                     old = codes_by_key.get(item.code)
                     if old is None:
@@ -1191,13 +1190,11 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             try:
                 additional = await self._cn_community_codes()
                 for item in additional:
-                    # Gachage also cites BWIKI. A matching CN 300-Polychrome
-                    # preview cannot bypass an unresolved official event.
+                    # A partial reveal confirms only the individual codes already
+                    # in codes_by_key. Gachage also cites BWIKI for this event.
                     if (
-                        self.game_id == "zzz" and unconfirmed_deadline
-                        and self.now < unconfirmed_deadline <= self.now + timedelta(days=4)
-                        and item.expire_at == unconfirmed_deadline
-                        and re.search(r"菲林\s*[×*xX]\s*300(?!\d)", item.rewards)
+                        self.official_preview_deadline
+                        and self.is_community_preview(item, self.official_preview_deadline)
                     ):
                         continue
                     codes_by_key.setdefault(item.code, item)

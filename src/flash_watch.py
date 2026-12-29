@@ -239,11 +239,13 @@ class FlashWatch:
             raise ValueError("国服公告清单没有可核验的条目")
         return partial, limited
 
-    async def _read_global(self, adapter: ArknightsAdapter, now: datetime) -> None:
-        windows = await adapter.global_announcements(max_age=timedelta(minutes=30))
+    def _record_withdrawals(self, adapter: ArknightsAdapter, now: datetime) -> bool:
+        changed = False
         entries = self.state.entries
         for url, cancellation in adapter.cancelled_posts.items():
             if not now - timedelta(days=2) <= cancellation.published_at <= now:
+                continue
+            if cancellation.observed_at < now - timedelta(minutes=30):
                 continue
             cid = url.removeprefix(AK_GLOBAL_POST)
             old = entries.get(cid)
@@ -268,6 +270,13 @@ class FlashWatch:
                 withdrawn=True, withdrawn_at=cancellation.observed_at,
                 withdrawn_start=start, withdrawn_day=day,
             )
+            changed = True
+        return changed
+
+    async def _read_global(self, adapter: ArknightsAdapter, now: datetime) -> None:
+        windows = await adapter.global_announcements(max_age=timedelta(minutes=30))
+        self._record_withdrawals(adapter, now)
+        entries = self.state.entries
         for row, published in windows:
             if (
                 not row.end_time or row.end_time <= now or row.end_time_estimated
@@ -305,11 +314,18 @@ class FlashWatch:
     async def check(self, now: datetime, *, direct: ArknightsAdapter | None = None) -> None:
         # The full collection already paid for this response. A passive refresh must
         # never cause an extra request, even if the combined request failed.
-        if direct is not None and (
-            self.server != "global" or not direct.feed_batch or not direct.feed_batch.ready
-        ):
+        if direct is not None and self.server != "global":
             return
-        if not self.due(now):
+        if not self.due(now) or (
+            direct is not None and (not direct.feed_batch or not direct.feed_batch.ready)
+        ):
+            # A forced refresh between polls can invalidate the current preview.
+            # Record that fact before an older mirror gets a chance to replace it.
+            if (
+                direct is not None and (not self._subscribed or self._subscribed())
+                and self._record_withdrawals(direct, now)
+            ):
+                self._save()
             return
         state = self.state
         state.attempt_at = now
@@ -347,8 +363,11 @@ class FlashWatch:
             if direct is None:
                 log = logger.info if isinstance(exc, httpx.HTTPStatusError) else logger.warning
                 log("方舟 %s 短维护检查失败：%s", self.server, format_http_error(exc))
+        self._save()
+
+    def _save(self) -> None:
         try:
-            atomic_write_text(self.path, state.model_dump_json(indent=2) + "\n")
+            atomic_write_text(self.path, self.state.model_dump_json(indent=2) + "\n")
         except OSError as exc:
             logger.warning("方舟闪断缓存未写入：%s", type(exc).__name__)
 

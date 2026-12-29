@@ -136,6 +136,11 @@ class BaseGameAdapter(ABC):
         """Whether a weaker source must defer to a known, dated record for this code."""
         return False
 
+    @classmethod
+    def is_community_preview(cls, row: RedeemCode, deadline: datetime) -> bool:
+        """Identify a fallback for a specific official reveal, including a cached row."""
+        return False
+
     def __init__(
         self,
         client: httpx.AsyncClient,
@@ -155,6 +160,7 @@ class BaseGameAdapter(ABC):
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
         self.corroborated_keys: set[tuple[str, ServerRegion]] = set()
+        self.official_preview_deadline: datetime | None = None
         self.cancelled_posts: dict[str, MaintenanceWithdrawal] = {}
         self.source_issues: set[str] = set()
 
@@ -171,6 +177,7 @@ class BaseGameAdapter(ABC):
         self.expired_code_keys.clear()
         self.hold_undated_keys.clear()
         self.corroborated_keys.clear()
+        self.official_preview_deadline = None
 
     def cross_check_listing(
         self, source: str, server: ServerRegion, active: Iterable[str], expired: set[str],

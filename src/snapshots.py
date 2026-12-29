@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
@@ -15,7 +16,15 @@ from pydantic import BaseModel, Field
 from .code_ranking import is_valid_active_code
 from .config import atomic_write_text
 from .merger import MaintenanceHistory, ScrapeResult
-from .models import ALL_SERVERS, CNDateTime, OptionalCNDateTime, RadarData, RedeemCode, ServerRegion
+from .models import (
+    ALL_SERVERS,
+    CNDateTime,
+    OptionalCNDateTime,
+    RadarData,
+    RedeemCode,
+    ServerRegion,
+    filter_legacy_compatible_data,
+)
 from .regions import item_region
 
 SnapshotKind = Literal["full", "legacy", "custom", "direct", "unknown"]
@@ -105,6 +114,13 @@ def _issue_end(row: RedeemCode) -> datetime | None:
     return row.expire_at
 
 
+def _legacy_digest(data: RadarData) -> str:
+    """Compare the publisher's legacy projection independently of its publication time."""
+    projected = filter_legacy_compatible_data(data)
+    content = projected.model_dump(mode="json", exclude={"generated_at"})
+    return source_key(json.dumps(content, ensure_ascii=False, sort_keys=True))
+
+
 class SnapshotMeta(BaseModel):
     """The publication clock must survive local expiry transitions and restarts."""
 
@@ -118,6 +134,7 @@ class SnapshotMeta(BaseModel):
     digest: str = ""
     full_source: str = ""
     full_digest: str = ""
+    project_legacy_digest: str = ""
     versions: dict[str, CNDateTime] = Field(default_factory=dict)
     coverage: list[str] = Field(default_factory=list)
     project_games: list[str] = Field(default_factory=list)
@@ -173,7 +190,15 @@ class SnapshotMeta(BaseModel):
     def load(cls, path: Path, cache: Path) -> SnapshotMeta:
         try:
             meta = cls.model_validate_json(path.read_bytes())
-            if meta.digest == hashlib.sha256(cache.read_bytes()).hexdigest():
+            raw = cache.read_bytes()
+            if meta.digest == hashlib.sha256(raw).hexdigest():
+                if meta.project and meta.kind == "full" and not meta.project_legacy_digest:
+                    # Upgrade an integrity-checked cache. Exclude placeholders created
+                    # locally for games outside the original snapshot's coverage.
+                    saved = RadarData.model_validate_json(raw)
+                    if meta.coverage:
+                        saved.games = {k: v for k, v in saved.games.items() if k in meta.coverage}
+                    meta.project_legacy_digest = _legacy_digest(saved)
                 return meta
         except (OSError, ValueError):
             pass
@@ -240,12 +265,26 @@ class SnapshotMeta(BaseModel):
             previous = self.versions.get(key)
             if previous and data.generated_at < previous <= latest_allowed:
                 raise SnapshotRejected("旧版镜像")
+        projection = self.project_legacy_digest
+        if project and kind == "full":
+            # Local expiry transitions and overrides must not alter this comparison.
+            projection = _legacy_digest(data)
+        elif project and kind == "legacy":
+            # An older file is safe only with a matching projection. A pre-upgrade
+            # direct cache may have the publication clock but no original content.
+            full_time = self.versions.get(source_key("project/full"))
+            if (
+                full_time and data.generated_at < full_time <= latest_allowed
+                and _legacy_digest(data) != projection
+            ):
+                raise SnapshotRejected("旧版镜像")
         same_feed = self.full_source == full_source
         return SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind=kind, source=source,
             full_source=full_source,
             full_at=data.generated_at if kind == "full" else (self.full_at if same_feed else None),
             full_digest=self.full_digest if same_feed else "",
+            project_legacy_digest=projection,
             versions={**self.versions, source: data.generated_at}, project=project,
             coverage=coverage, project_games=coverage if project else self.project_games,
             maintenance_history=(
