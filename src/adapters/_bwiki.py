@@ -12,6 +12,7 @@ import httpx
 
 from ..config import CN_TZ
 from ..extractors import html_to_text
+from ._miyolive import is_revealed
 from ._web_utils import is_single_use_code_line, is_valid_promo_code, parse_iso_to_cn, request_text
 
 URLS = {
@@ -111,6 +112,6 @@ async def zzz_preview(
         return []
     return [
         (row.code, row.rewards, deadline) for row in listing.rows
-        if row.region == "国服" and row.source == f"{version}前瞻"
+        if row.region == "国服" and row.source == f"{version}前瞻" and is_revealed(row.code)
         and row.expiry == deadline and re.search(r"菲林\s*[×*]\s*[1-9]\d*", row.rewards)
     ]

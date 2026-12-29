@@ -346,6 +346,7 @@ def merge(
 
         # --- Codes ---
         auth_sources = tuple(getattr(adapter_cls, "authoritative_code_sources", ()))
+        dated_fallbacks = getattr(adapter_cls, "dated_fallback_sources", ())
         code_map: dict[tuple[str, ServerRegion], RedeemCode] = dict(hist_codes_map)
         scrape_res = scraped.get(gid)
         scraped_keys: set[tuple[str, ServerRegion]] | None = None
@@ -375,6 +376,14 @@ def merge(
                     continue
                 prev = code_map.get(code_key)
                 if is_valid_active_code(item):
+                    if (
+                        item.source_url in dated_fallbacks and prev and prev.source_url
+                        and prev.source_url not in dated_fallbacks
+                        and prev.expire_at == item.expire_at and _is_dated_issue(prev, now)
+                    ):
+                        # An event button can disappear before the exchange closes.
+                        # Keep the primary link and rewards for this exact issue.
+                        continue
                     if (
                         EXPIRY_CONFLICT in item.tags and prev and prev.expire_at
                         and (

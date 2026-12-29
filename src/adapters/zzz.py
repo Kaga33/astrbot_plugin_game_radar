@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from . import _bwiki
 from .hoyoverse_base import BaseHoyoverseAdapter
 
 
@@ -31,4 +32,5 @@ class ZZZAdapter(BaseHoyoverseAdapter):
     prydwen_codes_url = "https://www.prydwen.gg/zenless/codes"
     cn_codes_url = "https://gachage.win/zh/zzz/codes/"
     authoritative_code_sources = (prydwen_codes_url, cn_codes_url)
+    dated_fallback_sources = (_bwiki.URLS[game_id],)
     livestream_default_title = "绝区零前瞻特别节目"

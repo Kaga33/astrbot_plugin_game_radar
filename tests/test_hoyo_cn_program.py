@@ -186,6 +186,94 @@ async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sam
     _check_delivery(ZZZAdapter, result, ZZZ_NOW, ZZZ_END, {"SAMPLEZZZ001"}, tmp_path)
 
 
+async def test_mobile_menu_can_fill_a_missing_web_button(sample):
+    web = deepcopy(sample["tools"])
+    web["data"]["list"][0]["navigators"].pop()
+    mobile = sample["tools"]
+    row = mobile["data"]["list"][0]["navigators"][1]
+    row["app_path"] = row.pop("web_path")
+    with respx.mock() as router:
+        nav = router.post(_miyolive.TOOLS).mock(side_effect=[
+            httpx.Response(200, json=web), httpx.Response(200, json=mobile),
+        ])
+        async with httpx.AsyncClient() as client:
+            assert await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW) == KEY
+    assert [c.request.headers["x-rpc-client_type"] for c in nav.calls] == ["4", "2"]
+    assert all(json.loads(c.request.content) == {"game_id": 8, "types": [4]} for c in nav.calls)
+
+
+async def test_retired_activity_in_the_same_news_feed_does_not_mask_this_program(sample):
+    old = deepcopy(sample["zzz"])
+    old["post"].update(
+        subject="绝区零3.3版本前瞻特别节目", post_id="9991",
+        created_at=int((ZZZ_NOW - timedelta(days=18)).timestamp()),
+        structured_content="[]", content=_miyolive.WEB.format(act_id="ea202601010000000009"),
+    )
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, old, sample["zzz"])
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.post(_miyolive.TOOLS).respond(200, json=sample["tools"])
+        index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            (row,) = await ZZZAdapter(client, None, ZZZ_NOW).fetch_codes()
+    assert row.code == "SAMPLEZZZ001" and row.expire_at == ZZZ_END
+    assert [c.request.headers["x-rpc-act_id"] for c in index.calls] == [KEY]
+
+
+async def test_official_details_survive_a_disappearing_live_button(sample, tmp_path):
+    # The wiki only lists the pull currency. Do not drop other official rewards
+    # or change the snapshot timestamp as the live button comes and goes.
+    now = ZZZ_NOW
+    data = RadarData(generated_at=now, games={"zzz": GameData(name="绝区零")})
+    store = SubscriptionStore(tmp_path, clock=lambda: now)
+    store.subscribe_targets("room", {"zzz": ["cn"]})
+    assert not store.compute_push_notifications(data)
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router)
+        router.get(_miyolive.SEARCH).respond(200, json=_search(sample["zzz"]))
+        nav = router.post(_miyolive.TOOLS)
+        router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
+        wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            for step, menu in enumerate([EMPTY, sample["tools"], EMPTY, sample["tools"]]):
+                now += timedelta(minutes=10)
+                nav.respond(200, json=menu)
+                _, result = await run_adapter(ZZZAdapter(client, None, now))
+                previous = RadarData.model_validate_json(data.model_dump_json())
+                data = merge(previous, {"zzz": result}, ManualOverride(), [ZZZAdapter], now)
+                (row,) = data.games["zzz"].codes
+                assert row.expire_at == ZZZ_END
+                assert bool(store.compute_push_notifications(data)) == (step == 0)
+                if step == 0:
+                    assert row.source_url == _bwiki.URLS["zzz"]
+                else:
+                    assert row.source_url == _miyolive.WEB.format(act_id=KEY)
+                    assert "丁尼" in row.rewards
+                if step > 1:
+                    assert data == previous
+    assert wiki.call_count == 2
+
+
+@pytest.mark.parametrize("status", [403, 429, 503, 1034, "malformed"])
+async def test_toolbar_does_not_retry_a_restriction_or_failed_response(status):
+    with respx.mock() as router:
+        nav = router.post(_miyolive.TOOLS)
+        if status == "malformed":
+            nav.respond(200, json={"retcode": 0, "data": {"list": [None]}})
+        elif status == 1034:
+            nav.respond(200, json={"retcode": 1034})
+        else:
+            nav.respond(status)
+        async with httpx.AsyncClient() as client:
+            with pytest.raises((ValueError, httpx.HTTPStatusError)):
+                await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW)
+    assert nav.call_count == 1
+
+
 @pytest.mark.parametrize("change", [
     {"is_online": False}, {"online_ts": "1795363199"}, {"offline_ts": "1795159801"},
     {"name": "签到"}, {"web_path": "https://example.org/?act_id=" + KEY},
@@ -238,6 +326,25 @@ async def test_live_only_reveals_each_code_from_its_own_timestamp(sample, offset
         async with httpx.AsyncClient() as client:
             result = await _miyolive.read_live(client, "zzz", KEY, "3.4", now, discovered=True)
     assert [row[0] for row in result.codes] == ["SAMPLEZZZ001"] * count
+
+
+@pytest.mark.parametrize("token", [
+    "PENDING", "COMINGSOON", "XXXXXXXX", "TBD123", "UNRELEASED", "已过期", "已领完",
+    "待直播公布", "12月13日", "兑换码一", "未开放领取",
+])
+def test_program_status_strings_are_not_redemption_codes(token):
+    assert not _miyolive.is_revealed(token)
+    assert not _miyolive.recap_codes("本次前瞻兑换码：" + token)
+    assert _miyolive.is_revealed("星海相约再会")
+
+
+def test_a_raffle_or_private_prize_cannot_supply_a_public_expiry():
+    for label in ["抽奖兑换码", "中奖福利兑换码", "私信专属兑换码"]:
+        article = _miyolive.Article(
+            "4.8版本前瞻节目速览", f"{label}将于12月14日 00:00失效。",
+            "https://www.miyoushe.com/sr/article/11", HSR_NOW,
+        )
+        assert not hoyo._program_deadlines([article])
 
 
 @pytest.mark.parametrize("headline", ["4.8版本前瞻节目速览", "4.8版本「示例」前瞻特别节目回顾长图"])
@@ -294,7 +401,8 @@ async def test_missing_button_uses_only_a_timed_cn_wiki_match(sample, delta, vis
         router.route().respond(403)
         async with httpx.AsyncClient() as client:
             _, result = await run_adapter(ZZZAdapter(client, None, now))
-    assert nav.call_count == wiki.call_count == int(visible)
+    assert nav.call_count == 2 * int(visible)
+    assert wiki.call_count == int(visible)
     assert result.codes is not None and not result.authoritative_code_scopes
     assert not result.official_issues and not result.expired_code_keys
     assert [(r.code, r.expire_at, r.source_url) for r in result.codes] == (
@@ -308,7 +416,7 @@ async def test_missing_button_uses_only_a_timed_cn_wiki_match(sample, delta, vis
     ("2026/11/22 23:59:59", "永久有效"), ("国服</td>", "通用</td>"),
     ("国服</td>", "国际服</td>"), ("国服</td>", "</td>"),
     ("<td></td>", "<td>限量</td>"), ("2026-11-21", "2026-11-15"),
-    ("菲林", "星琼"),
+    ("菲林", "星琼"), ("SAMPLEZZZ001", "PENDING"),
 ])
 async def test_community_table_cannot_guess_server_reward_version_or_time(before, after):
     with respx.mock() as router:
@@ -371,7 +479,7 @@ async def test_taptap_only_supplies_matching_publisher_deadline(sample, mismatch
         async with httpx.AsyncClient() as client:
             result = await ZZZAdapter(client, None, ZZZ_NOW).fetch_codes()
     assert detail.call_count == 1
-    assert nav.call_count == int(not mismatch)
+    assert nav.call_count == 2 * int(not mismatch)
     assert [item.code for item in result] == ([] if mismatch else ["SAMPLEZZZ001"])
 
 

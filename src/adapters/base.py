@@ -90,6 +90,8 @@ class BaseGameAdapter(ABC):
     supported_servers: ClassVar[tuple[ServerRegion, ...]] = ("cn", "global")
     icon_filename: ClassVar[str] = ""
     authoritative_code_sources: ClassVar[tuple[str, ...]] = ()
+    # Exact fallback URLs that can fill gaps without replacing a dated primary record.
+    dated_fallback_sources: ClassVar[tuple[str, ...]] = ()
 
     def __init__(
         self,

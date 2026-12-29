@@ -87,7 +87,8 @@ def _cms_code_text(article: _CNArticle) -> str:
         return ""
     context = f"{article.title}\n{text}"
     if is_single_use_code_line(context) or re.search(
-        r"限量|数量有限|先到先得|签到互动|听歌|随机生成|个人专属|完成任务后领取", context
+        r"限量|数量有限|先到先得|签到互动|听歌|随机生成|个人专属|完成任务后领取|"
+        r"(?:抽奖|私信|中奖)(?:专属|福利|活动)?(?:兑换码|礼包码)", context
     ):
         return ""
     scoped = extract_ali213_cn_scoped_text(article.title, text, require_explicit_cn=False)
@@ -833,7 +834,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                         text, hit_act_id = "", None
                     if date:
                         program_posts.append(_CNArticle(subj, text, url, date))
-                if hit_act_id and (version := _program_version(subj)):
+                # The news index spans 30 days. A retired program still present
+                # there must not consume the live lookup for this week's release.
+                if (
+                    hit_act_id and (version := _program_version(subj))
+                    and (self.game_id not in _PROGRAM_APPS or (
+                        date is not None and self.now - date < timedelta(days=7)
+                    ))
+                ):
                     live_links[hit_act_id] = version
                 fetched_posts.append((pid, subj, text, url))
 

@@ -28,6 +28,11 @@ _LINK = re.compile(r'https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?
 _BIZ = {"hsr": "hkrpg", "zzz": "nap", "genshin": "hk4e"}
 _NAMES = {"hsr": r"星穹铁道|星铁|崩铁", "zzz": "绝区零", "genshin": "原神"}
 _LIMITED = re.compile(r"国际服|海外服|外服|限量|先到先得|抽奖|私信|专属码|邀请码|往期")
+_PLACEHOLDER = re.compile(
+    r"未公布|暂未|未开放|未开启|未开始|敬请|敬待|暂无|待(?:直播)?(?:公布|揭晓)|"
+    r"已(?:失效|过期|结束|领完)|^(?:待定中?|兑换码[一二三123]?|(?:\d{4}年)?\d{1,2}月\d{1,2}日|"
+    r"PENDING|COMING(?:SOON)?|WAITING|UNRELEASED|TBD\d*|X{5,})$"
+)
 _SHOWTIME = re.compile(
     r"前瞻特别节目\s*,?\s*将于\s*(?:北京时间\s*)?(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日"
     r"\s*(\d{1,2}):(\d{2})\s*(?:正式)?(?:开启|播出|开播)"
@@ -99,6 +104,14 @@ def announced_program(article: Article, now: datetime) -> str | None:
     return None
 
 
+def is_revealed(code: str) -> bool:
+    """Reject status text that happens to fit the public snapshot's code syntax."""
+    return (
+        is_valid_redeem_code(code) and (not code.isascii() or is_valid_promo_code(code))
+        and not _PLACEHOLDER.search(code)
+    )
+
+
 def recap_codes(body: str) -> list[tuple[str, str, None]]:
     """A headline's aggregate reward does not belong to each individual token."""
     text = unicodedata.normalize("NFKC", body)
@@ -111,7 +124,7 @@ def recap_codes(body: str) -> list[tuple[str, str, None]]:
     found: dict[str, None] = {}
     for line in text[label.end():].strip().splitlines()[:3]:
         code = line.strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{6,20}", code) or not is_valid_promo_code(code):
+        if not re.fullmatch(r"[A-Z0-9]{6,20}", code) or not is_revealed(code):
             break
         found[code] = None
     return [(code, "", None) for code in found]
@@ -189,17 +202,26 @@ def post_activity(post: dict, game: str) -> str | None:
 async def navigator(
     client: httpx.AsyncClient, game: str, gids: str, now: datetime,
 ) -> str | None:
-    """PC web tools are a rolling list. No live button is normal outside a stream."""
-    response = await request_json(
-        client, "POST", TOOLS, json={"game_id": int(gids), "types": [4]},
-        headers={**HEADERS, "x-rpc-client_type": "4"}, max_retries=0,
-    )
+    """The two public menus have different entries. Stop on any error or challenge."""
+    for client_type in ("4", "2"):  # Web, then Android only on a successful miss.
+        response = await request_json(
+            client, "POST", TOOLS, json={"game_id": int(gids), "types": [4]},
+            headers={**HEADERS, "x-rpc-client_type": client_type}, max_retries=0,
+        )
+        if key := _navigator_key(response, game, now):
+            return key
+    return None
+
+
+def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
     groups = _data(response).get("list")
     if not isinstance(groups, list):
         raise ValueError("米游社工具栏列表缺失")
     keys: set[str] = set()
     for group in groups:
-        if not isinstance(group, dict) or group.get("type") != "WEB_GTOOL_PC":
+        if not isinstance(group, dict) or not group.get("type"):
+            raise ValueError("米游社工具栏分组缺失")
+        if group["type"] != "WEB_GTOOL_PC":
             continue
         tools = group.get("navigators")
         if not isinstance(tools, list):
@@ -321,9 +343,7 @@ def _rewards(
             ):
                 continue
         code = entry["code"].strip().upper()
-        if not is_valid_redeem_code(code) or (code.isascii() and not is_valid_promo_code(code)):
-            continue
-        if re.search(r"未公布|暂未|待公布|未开启|敬请|已失效|待揭晓|敬待|暂无|^PENDING$", code):
+        if not is_revealed(code):
             continue
         title = entry.get("title")
         if not isinstance(title, str):
