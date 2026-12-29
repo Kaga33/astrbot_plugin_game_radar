@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T15:42:24+08:00",
+  "generated_at": "2026-12-29T23:58:17+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -267,6 +267,22 @@
     "endfield": {
       "name": "明日方舟：终末地",
       "codes": [
+        {
+          "code": "ENDFIELDV2",
+          "game_id": "endfield",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "Sticker: 1st Anniversary Transparent Card ×1, T-Credits ×107,000",
+          "source_title": "Prydwen Arknights: Endfield Codes",
+          "source_url": "https://www.prydwen.gg/arknights-endfield/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-29T23:58:17+08:00",
+          "updated_at": "2026-12-29T23:58:17+08:00"
+        },
         {
           "code": "AKEGACHAGAMING",
           "game_id": "endfield",

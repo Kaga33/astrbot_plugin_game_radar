@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-29 15:42:24 +0800`（东八区）
+> 最后更新：`2026-12-29 23:58:17 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -66,6 +66,7 @@
 | --- | --- | --- | --- | --- |
 | `ENDFIELDGIFT` | 国际服 (global) [在架] | Oroberyl ×150, T-Credits ×10,000, Intermediate Combat Record ×20, Arms INSP Kit ×20 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 | `AKEGACHAGAMING` | 国际服 (global) | Emergency Sanity Booster ×1, T-Credits ×5,000, Intermediate Combat Record ×10 | 2027-12-31 23:59 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
+| `ENDFIELDV2` | 国际服 (global) [在架] | Sticker: 1st Anniversary Transparent Card ×1, T-Credits ×107,000 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 | `ZAU2SYXHWX5L4ZH` | 国际服 (global) [在架] | T-Credits ×5,000, Arms INSP Kit ×10 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 | `ENDFIELD4PC` | 国际服 (global) · 仅限 PC（社区标注） [在架] | T-Credits ×13,000, Advanced Combat Record ×2, Arms INSP Kit ×2 | 未公布 | [Prydwen Arknights: Endfield Codes](https://www.prydwen.gg/arknights-endfield/codes) |
 
