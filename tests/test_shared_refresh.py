@@ -176,8 +176,18 @@ async def test_unload_or_reinstall_stops_pending_refresh_without_a_push_loop(slo
     assert not plugin.service._lock.locked() and not plugin.service.cache_path.exists()
 
 
-async def test_background_failure_is_consumed_and_does_not_poison_the_next_request(slow):
+@pytest.mark.parametrize("bundled", [False, True])
+async def test_background_failure_is_consumed_and_does_not_poison_the_next_request(
+    slow, tmp_path, monkeypatch, bundled,
+):
     module, plugin, _, finish, latest = slow
+    service = sys.modules[module.RadarService.__module__]
+    # A CLI snapshot in the developer's checkout is absent from a release ZIP.
+    # Exercise both scenarios using only files owned by this test.
+    fallback = tmp_path / "bundled.json"
+    plugin.service.bundled_latest_path = fallback
+    if bundled:
+        fallback.write_text(_data(2).model_dump_json(), encoding="utf-8")
 
     async def failed(*args):
         await finish.wait()
@@ -189,8 +199,16 @@ async def test_background_failure_is_consumed_and_does_not_poison_the_next_reque
     await asyncio.wait({plugin._sync_task}, timeout=1)
     assert plugin._sync_task is None
     plugin.service._fetch_remote = AsyncMock(return_value=latest)
+    if bundled:
+        cached = await _run(module, plugin, "兑换码 绝区零 text")
+        assert "CODE0001" in cached[0] and "CODE0002" not in cached[0] and "secret" not in cached[0]
+        plugin.service._fetch_remote.assert_not_awaited()
+        later = NOW + service.FALLBACK_FAIL_COOLDOWN
+        monkeypatch.setattr(module, "now_cn", lambda: later)
+        monkeypatch.setattr(service, "now_cn", lambda: later)
     result = await _run(module, plugin, "兑换码 绝区零 text")
     assert "CODE0002" in result[0] and "secret" not in result[0]
+    plugin.service._fetch_remote.assert_awaited_once()
 
 
 async def test_slow_refresh_retains_legacy_notice_and_onebot_pure_code_nodes(slow):
