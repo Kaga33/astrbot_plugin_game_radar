@@ -948,6 +948,7 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
     from astrbot.api.star import Context
 
     from src.models import MaintenanceInfo
+    from src.render_card import load_logo_data_uri
 
     rendered_calls: list[tuple[str, dict[str, Any] | None]] = []
 
@@ -1041,6 +1042,7 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
         assert "HISTCODE" not in "\n".join(text for _, _, text in fwd_nodes)
         assert "TOPCODE9" in rendered_calls[0][0]
         assert "HISTCODE" not in rendered_calls[0][0]
+        assert load_logo_data_uri() in rendered_calls[0][0]
 
         # 3. Private chat (QQ FriendMessage) & Telegram -> 1 overview image + 1 pure-code list text
         qq_private = AstrMessageEvent(
@@ -1061,9 +1063,12 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
         maint_res = await _collect(plugin.cmd_maintenance(qq_group, "绝区零"))
         assert len(maint_res) == 1 and maint_res[0].startswith("[IMAGE:https://cdn.local/card_")
         assert "v3.5" in rendered_calls[-1][0]
+        assert load_logo_data_uri(pose="soon") in rendered_calls[-1][0]
+        assert 'class="sw-sub"' not in rendered_calls[-1][0]
 
         games_res = await _collect(plugin.radar_games(qq_group))
         assert len(games_res) == 1 and games_res[0].startswith("[IMAGE:https://cdn.local/card_")
+        assert load_logo_data_uri(pose="play") in rendered_calls[-1][0]
         games_text_res = await _collect(plugin.radar_games(qq_group, "text"))
         assert len(games_text_res) == 1 and "当前支持的游戏" in games_text_res[0]
 
@@ -1088,6 +1093,7 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
     ).model_dump(mode="json")
 
     sent_messages.clear()
+    rendered_calls.clear()
     with respx.mock() as mock:
         mock.get(DEFAULT_DATA_URL).mock(
             side_effect=[
@@ -1097,6 +1103,15 @@ async def test_astrbot_plugin_card_rendering_and_private_fallbacks(
         )
         assert await plugin._push_once() == 0
         assert await plugin._push_once() == 2
+
+    maint_cards = [doc for doc, _ in rendered_calls if "游戏雷达维护更新播报" in doc]
+    code_cards = [doc for doc, _ in rendered_calls if "新增有效兑换码速报" in doc]
+    assert maint_cards and code_cards
+    for doc in maint_cards:
+        assert load_logo_data_uri(pose="soon") in doc
+        assert 'class="sw-sub"' not in doc
+    for doc in code_cards:
+        assert load_logo_data_uri() in doc
 
     group_chains = [chain for umo, chain in sent_messages if umo == "qq:group:55555"]
     assert len(group_chains) == 3

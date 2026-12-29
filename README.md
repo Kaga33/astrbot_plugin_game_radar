@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="96" alt="Game Pulse Radar Logo" />
+  <img src="assets/logo.svg" width="96" alt="游戏动态雷达 · 捧星的值班兔" />
 </p>
 
 # game-pulse-radar (`astrbot_plugin_game_radar`)
@@ -128,6 +128,8 @@ AstrBot 会根据根目录的 [requirements.txt](requirements.txt)、[metadata.y
 | `/radar help [dark\|light\|text]` | 所有人 | 渲染深色/浅色帮助卡片，高亮本会话已订阅游戏并显示实时状态（带 `text` 输出纯文本） |
 
 试试 `/radar 兑换码 绝区零 国际服 text`、`/radar 维护 鸣潮 国服 light` 或 `/radar 崩坏：星穹铁道/global`。开启 AstrBot 工具调用后，也可以问“妮姬国际服最近有什么兑换码？”。内置的 `query_game_radar` 接受 `game`、`topic` 和 `server` 参数。在 OneBot 群聊中，超过 5 条有效码时会先尝试合并转发，再返回摘要。
+
+卡片左上角的值班兔会随内容换动作。看维护卡时，闹钟表示即将维护，安全帽表示正在维护，放大镜表示维护延期、开服时间还没确认。时间统一按北京时间显示。多个区服同屏时，请以各服的状态和时间为准。
 
 奖励排序按已识别的道具和数量估算。无法估价的奖励仍会显示。手工填写奖励时，建议用顿号隔开道具，例如 `高级招募券×10、珠宝×600`。数字中的英文逗号会按千位分隔符处理。
 

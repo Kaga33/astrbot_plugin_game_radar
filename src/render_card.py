@@ -19,6 +19,8 @@ from .config import CN_TZ, ROOT_DIR, now_cn
 
 ASSETS_DIR = ROOT_DIR / "assets"
 
+_BUNNY_POSES = frozenset({"guide", "play", "listen", "nap", "soon", "maint", "check"})
+
 _YAML_VERSION_RE = re.compile(r"(?m)^version:\s*['\"]?([^'\"\r\n#]+)['\"]?")
 _TOML_VERSION_RE = re.compile(r'(?m)^version\s*=\s*["\']([^"\']+)["\']')
 
@@ -67,22 +69,6 @@ _PASTEL_PALETTES: tuple[tuple[str, str, str], ...] = (
     ("#E0E7FF", "#C7D2FE", "#4F46E5"),
     ("#CCFBF1", "#99F6E4", "#0D9488"),
     ("#FFEDD5", "#FED7AA", "#EA580C"),
-)
-
-_FALLBACK_LOGO_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
-    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
-    '<stop offset="0%" stop-color="#EFF6FF"/>'
-    '<stop offset="100%" stop-color="#F3E8FF"/>'
-    "</linearGradient></defs>"
-    '<rect x="3" y="3" width="58" height="58" rx="14" fill="url(#g)" '
-    'stroke="#93C5FD" stroke-width="2"/>'
-    '<circle cx="32" cy="32" r="19" fill="none" stroke="#3B82F6" stroke-opacity="0.35" '
-    'stroke-width="1.5"/>'
-    '<circle cx="32" cy="32" r="12" fill="none" stroke="#06B6D4" stroke-opacity="0.55" '
-    'stroke-width="1.5"/>'
-    '<circle cx="32" cy="32" r="4.5" fill="#3B82F6"/>'
-    "</svg>"
 )
 
 _CHECK_ICON_SVG = (
@@ -200,17 +186,33 @@ def _guess_image_mime(path: Path) -> str:
     return "image/png"
 
 
-def load_logo_data_uri(assets_dir: Path | None = None) -> str:
-    """Load project logo as a self-contained base64 data URI."""
+def load_logo_data_uri(assets_dir: Path | None = None, *, pose: str = "star") -> str:
+    """Embed a single pose, falling back to the star logo and then an initial badge."""
     base_dir = assets_dir or ASSETS_DIR
-    for filename, mime in (("logo.svg", "image/svg+xml"), ("logo.png", "image/png")):
-        candidate = base_dir / filename
-        if candidate.is_file():
-            try:
-                return _encode_data_uri(candidate.read_bytes(), mime)
-            except OSError:
+    candidates = [base_dir / "logo.svg", base_dir / "logo.png"]
+    if pose in _BUNNY_POSES:
+        candidates.insert(0, base_dir / "bunny" / f"{pose}.png")
+    for candidate in candidates:
+        try:
+            path = candidate.resolve()
+            if not path.is_relative_to(base_dir.resolve()) or not path.is_file():
                 continue
-    return _encode_data_uri(_FALLBACK_LOGO_SVG.encode("utf-8"), "image/svg+xml")
+            raw = path.read_bytes()
+        except (OSError, RuntimeError):
+            continue
+        if not raw or (candidate.suffix == ".png" and not raw.startswith(b"\x89PNG\r\n\x1a\n")):
+            continue
+        return _encode_data_uri(raw, _guess_image_mime(candidate))
+    badge = _build_initial_badge_svg("game-pulse-radar", "Game Pulse Radar")
+    return _encode_data_uri(badge.encode("utf-8"), "image/svg+xml")
+
+
+def _render_logo_html(assets_dir: Path | None, *, pose: str) -> str:
+    uri = load_logo_data_uri(assets_dir, pose=pose)
+    return (
+        f'<img class="sw-logo" src="{uri}" alt="游戏动态雷达 · 值班兔" '
+        'width="54" height="54">'
+    )
 
 
 def _build_initial_badge_svg(game_id: str, display_name: str) -> str:
@@ -1579,7 +1581,6 @@ def build_help_card_html(
     adapter_list = _game_metadata(adapters, radar_data)
     resolved_theme = resolve_card_theme(theme, now=now)
     version_badge = html.escape(_format_version_badge(version), quote=True)
-    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
     game_count_label = html.escape(f"{len(adapter_list)} 款游戏支持", quote=True)
 
     sub_map = subscriptions or {}
@@ -1649,7 +1650,7 @@ def build_help_card_html(
 <body>
   <header class="sw-header">
     <div class="sw-brand">
-      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      {_render_logo_html(assets_dir, pose="guide")}
       <div>
         <div class="sw-title">游戏前瞻雷达 · Game Pulse Radar</div>
         <div class="sw-sub">
@@ -1782,7 +1783,6 @@ def build_subs_card_html(
     adapter_map = {a.game_id: a for a in adapter_list}
     resolved_theme = resolve_card_theme(theme, now=now)
     version_badge = html.escape(_format_version_badge(version), quote=True)
-    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
 
     ordered_gids: list[str] = [a.game_id for a in adapter_list if subscriptions.get(a.game_id)]
     for gid, srvs in subscriptions.items():
@@ -1790,6 +1790,9 @@ def build_subs_card_html(
             ordered_gids.append(gid)
 
     sub_count = len(ordered_gids)
+    pose = "nap"
+    if sub_count:
+        pose = "listen" if enable_push else "guide"
     push_badge_cls = "pill pill-sub" if enable_push else "pill pill-off"
     push_badge_text = "定时推送已开启" if enable_push else "定时推送未开启"
     push_sub_line = (
@@ -1909,7 +1912,7 @@ def build_subs_card_html(
 <body>
   <header class="sw-header">
     <div class="sw-brand">
-      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      {_render_logo_html(assets_dir, pose=pose)}
       <div>
         <div class="sw-title">当前会话订阅看板 · Radar Subscriptions</div>
         <div class="sw-sub">{html.escape(push_sub_line, quote=True)}</div>
@@ -2068,7 +2071,6 @@ def build_codes_card_html(
         ref_now = ref_now.astimezone(CN_TZ)
 
     version_badge = html.escape(_format_version_badge(version), quote=True)
-    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
     grouped = _resolve_codes_by_game(
         radar_data=radar_data,
         codes_by_game=codes_by_game,
@@ -2197,7 +2199,7 @@ def build_codes_card_html(
 <body>
   <header class="sw-header">
     <div class="sw-brand">
-      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      {_render_logo_html(assets_dir, pose="star")}
       <div>
         <div class="sw-title">{html.escape(title_text, quote=True)}</div>
         <div class="sw-sub">{html.escape(subtitle_text, quote=True)}</div>
@@ -2314,7 +2316,6 @@ def build_maintenance_card_html(
         ref_now = ref_now.astimezone(CN_TZ)
 
     version_badge = html.escape(_format_version_badge(version), quote=True)
-    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
     grouped = _resolve_maint_by_game(
         radar_data=radar_data,
         maint_by_game=maint_by_game,
@@ -2323,17 +2324,19 @@ def build_maintenance_card_html(
         adapter_map=adapter_map,
     )
 
-    ongoing_cnt = 0
-    upcoming_cnt = 0
-    delayed_cnt = 0
-    for _, _, items in grouped:
-        for _, m in items:
-            if m.status == "ongoing":
-                ongoing_cnt += 1
-            elif m.status == "upcoming":
-                upcoming_cnt += 1
-            elif m.unresolved_delay:
-                delayed_cnt += 1
+    # Choose from the windows actually shown, including filtered subscription pushes.
+    windows = [m for _, _, items in grouped for _, m in items]
+    ongoing_cnt = sum(m.status == "ongoing" for m in windows)
+    upcoming_cnt = sum(m.status == "upcoming" for m in windows)
+    delayed_cnt = sum(m.unresolved_delay for m in windows)
+    if any(m.status == "ongoing" and not m.unresolved_delay for m in windows):
+        pose = "maint"
+    elif delayed_cnt:
+        pose = "check"
+    elif upcoming_cnt:
+        pose = "soon"
+    else:
+        pose = "guide"
 
     srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
     title_text = title_override or (
@@ -2341,9 +2344,8 @@ def build_maintenance_card_html(
         if game_id is not None and len(grouped) == 1
         else "游戏版本停服维护情报 · Maintenance"
     )
-    subtitle_text = subtitle_override or (
-        f"突出维护状态色块、起止时间、区服与实时倒计时（东八区 +08:00）· 范围：{srv_label}"
-    )
+    subtitle = (subtitle_override or "").strip()
+    subtitle_html = f'<div class="sw-sub">{html.escape(subtitle)}</div>' if subtitle else ""
 
     if ongoing_cnt > 0:
         summary_pill = (
@@ -2487,10 +2489,10 @@ def build_maintenance_card_html(
 <body>
   <header class="sw-header">
     <div class="sw-brand">
-      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      {_render_logo_html(assets_dir, pose=pose)}
       <div>
         <div class="sw-title">{html.escape(title_text, quote=True)}</div>
-        <div class="sw-sub">{html.escape(subtitle_text, quote=True)}</div>
+        {subtitle_html}
       </div>
     </div>
     <div class="sw-header-right">
@@ -2508,7 +2510,7 @@ def build_maintenance_card_html(
 
   <section>
     <div class="sw-sec-head">
-      <div class="sw-sec-title">维护窗口与倒计时明细</div>
+      <div class="sw-sec-title">维护时段与倒计时（北京时间）</div>
       <div class="sw-legend">
         <span class="sw-lg-item"><span class="sw-dot status-ongoing"></span>维护中</span>
         <span class="sw-lg-item"><span class="sw-dot status-upcoming"></span>即将维护</span>
@@ -2548,7 +2550,6 @@ def build_games_card_html(
     adapter_list = _game_metadata(adapters, radar_data)
     resolved_theme = resolve_card_theme(theme, now=now)
     version_badge = html.escape(_format_version_badge(version), quote=True)
-    logo_uri = load_logo_data_uri(assets_dir=assets_dir)
     sub_map = subscriptions or {}
 
     if adapter_list:
@@ -2659,7 +2660,7 @@ def build_games_card_html(
 <body>
   <header class="sw-header">
     <div class="sw-brand">
-      <img class="sw-logo" src="{logo_uri}" alt="Game Pulse Radar Logo" width="54" height="54">
+      {_render_logo_html(assets_dir, pose="play")}
       <div>
         <div class="sw-title">支持游戏与区服清单 · Supported Games</div>
         <div class="sw-sub">

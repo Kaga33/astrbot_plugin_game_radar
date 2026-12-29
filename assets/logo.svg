@@ -1,75 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Game Pulse Radar Logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">游戏动态雷达 · 值班兔</title>
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F0F7FF" />
-      <stop offset="52%" stop-color="#E0F2FE" />
-      <stop offset="100%" stop-color="#F3E8FF" />
-    </linearGradient>
-    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.9" />
-      <stop offset="50%" stop-color="#67E8F9" stop-opacity="0.85" />
-      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.9" />
-    </linearGradient>
-    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3B82F6" />
-      <stop offset="55%" stop-color="#06B6D4" />
-      <stop offset="100%" stop-color="#A855F7" />
-    </linearGradient>
-    <linearGradient id="sweepGrad" x1="64" y1="64" x2="106" y2="28" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.45" />
-      <stop offset="65%" stop-color="#3B82F6" stop-opacity="0.22" />
-      <stop offset="100%" stop-color="#A855F7" stop-opacity="0.05" />
-    </linearGradient>
-    <radialGradient id="beaconGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.7" />
-      <stop offset="60%" stop-color="#3B82F6" stop-opacity="0.2" />
-      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0" />
-    </radialGradient>
-    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38BDF8" />
-      <stop offset="50%" stop-color="#3B82F6" />
-      <stop offset="100%" stop-color="#8B5CF6" />
+    <linearGradient id="visor" x2="0" y2="1">
+      <stop stop-color="#411713"/>
+      <stop offset="1" stop-color="#3a1011"/>
     </linearGradient>
   </defs>
+  <g transform="translate(6.33 4.43) scale(.09478)" fill="#4d190b" stroke-linejoin="round">
+    <!-- Antennae -->
+    <path d="M294 498C252 394 193 275 193 197C193 90 264 8 363 6C497 1 533 126 544 228L559 414ZM666 419C733 292 836 173 948 173C1035 173 1106 240 1106 324C1106 425 1037 440 973 462Q931 477 893 511Z"/>
+    <path fill="#fdcf25" d="M320 453C258 298 203 189 256 111C290 56 359 41 410 59C478 83 497 160 505 236L520 399ZM712 417C781 288 859 215 946 215C1001 214 1064 255 1062 323C1058 410 967 404 882 475Z"/>
+    <path fill="#fd7008" d="M285 367Q387 297 511 302L516 361Q404 362 308 422ZM770 319Q874 345 946 435L897 464Q825 393 737 371Z"/>
+    <rect x="315" y="113" width="82" height="138" rx="41" transform="rotate(-12 356 182)" fill="#f01a1c"/>
 
-  <!-- Rounded-square soft-gradient badge -->
-  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="2.5" />
-  <rect x="10" y="10" width="108" height="108" rx="24" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1.5" />
+    <!-- Case and headphones -->
+    <path d="M114 799C143 509 338 384 589 384C844 384 1058 500 1075 794C1088 1041 920 1137 795 1137H430C255 1137 108 997 114 799Z"/>
+    <path fill="#fd7008" d="M159 808C180 543 353 419 588 419C841 419 1012 526 1034 796C1042 1006 930 1091 772 1091H449C263 1091 147 999 159 808Z"/>
+    <path fill="#fdcf25" d="M159 808C180 543 353 419 588 419C841 419 1012 526 1034 796L1012 937C954 1023 817 1038 599 1038C392 1038 229 985 169 913Z"/>
+    <path d="M241 658C253 573 127 578 80 688C31 804 101 905 182 891C220 884 211 850 221 775Q227 720 241 658ZM963 694C970 598 1118 617 1148 752C1175 886 1094 970 986 944Q948 936 951 888Z"/>
+    <path fill="#fd7008" d="M212 644Q185 754 181 850C181 877 113 850 103 785C93 698 141 627 201 632Q216 632 212 644ZM995 696C999 640 1084 674 1102 739C1136 864 1057 932 994 912Q982 908 983 891Z"/>
+    <path fill="#fdcf25" d="M1043 741Q1046 696 1093 716C1113 750 1116 827 1094 864Q1034 891 1037 827Z"/>
+    <path fill="#fdefd5" d="M292 536C317 503 381 469 418 465C450 462 454 493 425 503C371 520 345 544 320 562C294 579 274 557 292 536Z"/>
+    <ellipse cx="490" cy="467" rx="22" ry="18" transform="rotate(-17 490 467)" fill="#fdefd5"/>
 
-  <!-- Subtle radar crosshairs -->
-  <line x1="64" y1="20" x2="64" y2="108" stroke="#93C5FD" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="3 3" />
-  <line x1="20" y1="64" x2="108" y2="64" stroke="#93C5FD" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="3 3" />
+    <!-- Face -->
+    <path fill="url(#visor)" d="M247 744C258 562 428 538 592 542C775 544 949 575 940 755C927 941 846 946 591 937C357 930 234 930 247 744Z"/>
+    <g stroke="#fdefd5" stroke-linecap="round" fill="none">
+      <path stroke-width="86" d="M451 651L439 776M374 706L514 716"/>
+      <path stroke-width="55" d="M683 766C711 669 830 676 837 778"/>
+    </g>
+    <g fill="#fc815f">
+      <ellipse cx="343" cy="842" rx="57" ry="36" transform="rotate(8 343 842)"/>
+      <ellipse cx="822" cy="867" rx="58" ry="35" transform="rotate(-6 822 867)"/>
+    </g>
 
-  <!-- Concentric radar pulse rings -->
-  <circle cx="64" cy="64" r="42" fill="none" stroke="url(#ringGrad)" stroke-opacity="0.32" stroke-width="1.8" />
-  <circle cx="64" cy="64" r="30" fill="none" stroke="#06B6D4" stroke-opacity="0.45" stroke-width="1.8" stroke-dasharray="14 5 4 5" />
-  <circle cx="64" cy="64" r="18" fill="none" stroke="#3B82F6" stroke-opacity="0.55" stroke-width="1.8" />
-
-  <!-- Translucent scanning wedge (from -75 deg to -15 deg) -->
-  <path d="M 64 64 L 74.9 23.4 A 42 42 0 0 1 104.6 53.1 Z" fill="url(#sweepGrad)" />
-  <line x1="64" y1="64" x2="102.5" y2="53.7" stroke="url(#ringGrad)" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85" />
-
-  <!-- Glowing center beacon -->
-  <circle cx="64" cy="64" r="16" fill="url(#beaconGlow)" />
-  <circle cx="64" cy="64" r="8.5" fill="#FFFFFF" fill-opacity="0.92" />
-  <circle cx="64" cy="64" r="5.5" fill="url(#coreGrad)" />
-  <circle cx="62.3" cy="62.3" r="1.6" fill="#FFFFFF" fill-opacity="0.9" />
-
-  <!-- Signal blip on scan arc -->
-  <circle cx="88" cy="41" r="6" fill="#F472B6" fill-opacity="0.22" />
-  <circle cx="88" cy="41" r="3" fill="#F472B6" stroke="#FFFFFF" stroke-width="1.2" />
-
-  <!-- 4-point anime starlight sparkles -->
-  <!-- Top-right main sparkle -->
-  <path d="M 96 22 L 98.2 28.8 L 105 31 L 98.2 33.2 L 96 40 L 93.8 33.2 L 87 31 L 93.8 28.8 Z" fill="#A855F7" fill-opacity="0.9" />
-  <path d="M 96 25.2 L 97.3 29.7 L 101.8 31 L 97.3 32.3 L 96 36.8 L 94.7 32.3 L 90.2 31 L 94.7 29.7 Z" fill="#FFFFFF" fill-opacity="0.85" />
-
-  <!-- Bottom-left sparkle -->
-  <path d="M 30 84 L 31.8 89.2 L 37 91 L 31.8 92.8 L 30 98 L 28.2 92.8 L 23 91 L 28.2 89.2 Z" fill="#06B6D4" fill-opacity="0.9" />
-
-  <!-- Top-left small sparkle -->
-  <path d="M 33 27 L 34.1 30.9 L 38 32 L 34.1 33.1 L 33 37 L 31.9 33.1 L 28 32 L 31.9 30.9 Z" fill="#3B82F6" fill-opacity="0.75" />
-
-  <!-- Bottom-right tiny sparkle -->
-  <path d="M 98 89 L 99 92 L 102 93 L 99 94 L 98 97 L 97 94 L 94 93 L 97 92 Z" fill="#F472B6" fill-opacity="0.85" />
+    <!-- Reward star and mittens -->
+    <path d="M585 844C642 844 651 928 677 958C707 991 780 987 782 1049C782 1120 687 1114 660 1154C637 1186 634 1251 570 1251C504 1251 507 1179 475 1152C441 1123 362 1105 365 1049C368 986 458 978 487 948C517 914 525 844 585 844Z"/>
+    <path fill="#fcba09" d="M585 874C622 874 622 945 645 973C670 1004 748 1005 753 1049C753 1084 673 1086 632 1120C604 1143 605 1221 570 1221C538 1221 536 1150 510 1125C477 1097 392 1092 395 1049C395 1006 479 1004 509 973C536 945 547 874 585 874Z"/>
+    <path fill="#fdefd5" d="M544 955C556 917 595 931 583 969C567 1022 529 1045 496 1046C468 1048 466 1015 495 1005Q533 992 544 955Z"/>
+    <path d="M422 1062C475 1100 432 1197 342 1188C253 1180 212 1102 253 1032C304 938 463 958 422 1062ZM718 1082C707 1042 760 982 822 991C915 1002 942 1126 850 1188C770 1241 648 1160 718 1082Z"/>
+    <path fill="#fce9c6" d="M403 1054C377 1049 357 1076 374 1073C426 1065 445 1159 356 1161C288 1164 242 1109 282 1036C320 970 417 993 403 1054ZM739 1073C774 1067 789 1096 770 1092C723 1081 706 1181 791 1178C856 1175 901 1105 870 1054C837 999 743 1005 739 1073Z"/>
+  </g>
 </svg>

@@ -56,6 +56,13 @@ def _read_png_dimensions(path: Path) -> tuple[int, int]:
     return width, height
 
 
+def _assert_bunny(doc: str, pose: str) -> None:
+    path = ASSETS_DIR / "logo.svg" if pose == "star" else ASSETS_DIR / "bunny" / f"{pose}.png"
+    mime = "svg+xml" if pose == "star" else "png"
+    sources = re.findall(r'<img class="sw-logo" src="([^"]+)"', doc)
+    assert sources == [f"data:image/{mime};base64," + base64.b64encode(path.read_bytes()).decode()]
+
+
 class _DummyAdapterA(BaseGameAdapter):
     game_id = "wuthering_waves"
     display_name = "鸣潮"
@@ -96,6 +103,15 @@ def test_visual_assets_exist_and_within_budget() -> None:
         assert path.is_file()
         assert _read_png_dimensions(path) == (256, 256)
         assert path.read_bytes()[25] == 6  # PNG IHDR color type 6 supports RGBA.
+    assert logo_png.read_bytes() == (ROOT_DIR / "logo.png").read_bytes()
+    poses = {logo_png.read_bytes()}
+    for name in ("guide", "play", "listen", "nap", "soon", "maint", "check"):
+        path = ASSETS_DIR / "bunny" / f"{name}.png"
+        assert _read_png_dimensions(path) == (256, 256)
+        raw = path.read_bytes()
+        assert raw[25] == 6
+        poses.add(raw)
+    assert len(poses) == 8
 
     total_bytes = 0
     for gid in EXPECTED_GAME_IDS:
@@ -165,6 +181,7 @@ def test_build_help_card_html_and_escaping(tmp_path: Path) -> None:
         enable_push=True,
         theme="dark",
     )
+    _assert_bunny(html_doc, "guide")
     assert html_doc.lstrip().startswith("<!DOCTYPE html>")
     assert '<html lang="zh-CN" class="theme-dark">' in html_doc
     assert "游戏前瞻雷达 · Game Pulse Radar" in html_doc
@@ -299,6 +316,8 @@ def test_build_subs_card_html_active_and_empty() -> None:
         assert ";base64," in src
 
     empty_html = build_subs_card_html({}, enable_push=False, theme="light")
+    _assert_bunny(subs_html, "listen")
+    _assert_bunny(empty_html, "nap")
     assert '<html lang="zh-CN" class="theme-light">' in empty_html
     assert "当前会话暂未订阅任何游戏" in empty_html
     assert "定时推送未开启" in empty_html
@@ -313,6 +332,8 @@ def test_subscriptions_only_count_visible_codes_on_subscribed_servers() -> None:
     ]
     data = {"games": {game: {"codes": codes}}}
     cn = build_subs_card_html({game: ["cn"]}, radar_data=data, adapters=[_DummyAdapterA])
+    _assert_bunny(cn, "guide")  # Saved subscriptions, but scheduled delivery is disabled.
+    _assert_bunny(build_subs_card_html({game: []}, enable_push=True), "nap")
     assert cn.count("暂无有效码") == 2  # Game header and the only subscribed server row.
     assert "1 个有效码" not in cn
     both = build_subs_card_html(
@@ -337,6 +358,7 @@ def test_maintenance_unconfirmed_delay_has_neutral_status(theme: str) -> None:
         theme=theme,
         now=datetime(2026, 12, 19, 8, tzinfo=CN_TZ),
     )
+    _assert_bunny(doc, "check")
     assert "延期，开服时间未确认" in doc
     assert "维护已完成" not in doc
     for cls in ("maint-game-block", "maint-item-row", "maint-countdown"):
@@ -347,6 +369,57 @@ def test_maintenance_unconfirmed_delay_has_neutral_status(theme: str) -> None:
             assert "var(--status-unknown-text)" in style
         else:
             assert "var(--status-unknown-dot)" in style
+
+
+def test_bunny_is_selected_from_displayed_maintenance_windows() -> None:
+    now = datetime(2026, 12, 1, 9, tzinfo=CN_TZ)
+    schedule = {"server": "cn", "status": "upcoming", "start_time": now + timedelta(hours=1)}
+    repair = {"server": "global", "status": "ongoing", "start_time": now - timedelta(hours=1)}
+    delay = {**repair, "title": "停服维护延期", "end_time_estimated": True, "end_time": None}
+    data = {"games": {"nte": {"name": "异环", "maintenance": [schedule, repair]}}}
+    _assert_bunny(build_maintenance_card_html(radar_data=data, now=now), "maint")
+    _assert_bunny(build_maintenance_card_html(radar_data=data, server="cn", now=now), "soon")
+
+    # The push payload can cover fewer games and servers than the source snapshot.
+    def push(*records):
+        return build_maintenance_card_html(
+            radar_data=data,
+            maint_by_game=[("nte", "异环", records)],
+            title_override="游戏雷达维护更新播报",
+            now=now,
+        )
+
+    _assert_bunny(push(delay), "check")
+    _assert_bunny(push({**delay, "end_time": now + timedelta(hours=1)}), "maint")
+    _assert_bunny(push(schedule, delay), "check")
+    _assert_bunny(push(delay, {**repair, "server": "cn"}), "maint")
+    _assert_bunny(push({**repair, "status": "completed", "end_time": now}), "guide")
+    _assert_bunny(push(), "guide")
+
+
+def test_maintenance_header_omits_empty_subtitles_and_escapes_custom_text() -> None:
+    for value in (None, "", "  "):
+        doc = build_maintenance_card_html(subtitle_override=value, server="cn", adapters=[])
+        header = doc.split("</header>", 1)[0]
+        assert 'class="sw-sub"' not in header
+        assert "突出维护状态色块" not in doc and "范围：" not in header
+        assert "国服 · 0 款游戏" in header
+        assert "北京时间" in doc.split("</header>", 1)[1]
+    custom = build_maintenance_card_html(subtitle_override=" <公告> & 提醒 ", adapters=[])
+    assert '<div class="sw-sub">&lt;公告&gt; &amp; 提醒</div>' in custom
+
+
+def test_bunny_fallback_stays_within_injected_assets(tmp_path: Path) -> None:
+    (tmp_path / "bunny").mkdir()
+    (tmp_path / "bunny" / "guide.png").write_bytes(b"not a PNG")
+    (tmp_path / "logo.png").write_bytes((ASSETS_DIR / "logo.png").read_bytes())
+    star = load_logo_data_uri(tmp_path)
+    assert star.startswith("data:image/png;base64,")
+    assert load_logo_data_uri(tmp_path, pose="guide") == star
+    assert load_logo_data_uri(tmp_path, pose="play") == star
+    (tmp_path / "logo.svg").write_bytes((ASSETS_DIR / "logo.svg").read_bytes())
+    _assert_bunny(build_help_card_html(assets_dir=tmp_path, adapters=[]), "star")
+    assert load_logo_data_uri(tmp_path, pose="../logo") == load_logo_data_uri(tmp_path)
 
 
 def test_load_game_icon_fallback_badge(tmp_path: Path) -> None:
@@ -563,6 +636,7 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
 
     # 1. Codes card: excludes historical/expired, sorts top first, omits '未公布'
     codes_html = build_codes_card_html(radar_data=data, game_id="zzz", theme="dark", now=now)
+    _assert_bunny(codes_html, "star")
     assert "<!DOCTYPE html>" in codes_html
     assert "ZZZTOP" in codes_html
     assert "ZZZSMALL" in codes_html
@@ -574,6 +648,9 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
 
     # 2. Maintenance card: shows status badge, countdown, time range & compensation
     maint_html = build_maintenance_card_html(radar_data=data, game_id="zzz", theme="light", now=now)
+    _assert_bunny(maint_html, "soon")
+    assert 'class="sw-sub"' not in maint_html
+    assert "北京时间" in maint_html
     assert '<html lang="zh-CN" class="theme-light">' in maint_html
     assert "即将维护" in maint_html
     assert "距开始 3小时" in maint_html
@@ -587,6 +664,7 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
         subscriptions={"wuthering_waves": ["cn"]},
     )
     assert "支持游戏与区服清单" in games_html
+    _assert_bunny(games_html, "play")
     assert "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;" in games_html
     help_html = build_help_card_html(adapters=[_DummyAdapterA], radar_data=data)
     assert "游戏前瞻雷达" in help_html
@@ -604,6 +682,7 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
     assert codes_out.is_file() and maint_out.is_file() and games_out.is_file()
     assert "ZZZTOP" in codes_out.read_text(encoding="utf-8")
     assert "3.5版本停服维护" in maint_out.read_text(encoding="utf-8")
+    _assert_bunny(maint_out.read_text(encoding="utf-8"), "soon")
     assert "绝区零" in games_out.read_text(encoding="utf-8")
 
 
