@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T08:41:11+08:00",
+  "generated_at": "2026-12-29T15:42:24+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -1134,9 +1134,9 @@
           "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-29T15:42:24+08:00"
         },
         {
           "code": "SLNSZB11",
@@ -1150,9 +1150,9 @@
           "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-29T15:42:24+08:00"
         },
         {
           "code": "SLNSZB2",
@@ -1166,9 +1166,9 @@
           "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-29T15:42:24+08:00"
         },
         {
           "code": "SLNSZB22",
@@ -1182,9 +1182,9 @@
           "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-29T15:42:24+08:00"
         },
         {
           "code": "SLNSZB33",
@@ -1198,41 +1198,9 @@
           "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
           "source_url": "https://nikke.hayasa.link/#/announcement",
           "expire_at": null,
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "SLNSZB55",
-          "game_id": "nikke",
-          "server": "cn",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "模组高级增强器×15",
-          "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
-        },
-        {
-          "code": "SLNSZB66",
-          "game_id": "nikke",
-          "server": "cn",
-          "channel": "前瞻直播",
-          "tags": [
-            "往期"
-          ],
-          "rewards": "指挥官自由使用卷×1",
-          "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
-          "source_url": "https://nikke.hayasa.link/#/announcement",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-15T10:25:25+08:00"
+          "updated_at": "2026-12-29T15:42:24+08:00"
         },
         {
           "code": "SLNSZB44",
@@ -1250,6 +1218,38 @@
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
           "updated_at": "2026-12-22T17:21:05+08:00"
+        },
+        {
+          "code": "SLNSZB55",
+          "game_id": "nikke",
+          "server": "cn",
+          "channel": "前瞻直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "模组高级增强器×15",
+          "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-15T10:25:25+08:00",
+          "updated_at": "2026-12-29T15:42:24+08:00"
+        },
+        {
+          "code": "SLNSZB66",
+          "game_id": "nikke",
+          "server": "cn",
+          "channel": "前瞻直播",
+          "tags": [
+            "往期"
+          ],
+          "rewards": "指挥官自由使用卷×1",
+          "source_title": "NIKKE CDK Tools · [国服]直播 CDK 组合",
+          "source_url": "https://nikke.hayasa.link/#/announcement",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-15T10:25:25+08:00",
+          "updated_at": "2026-12-29T15:42:24+08:00"
         },
         {
           "code": "ANISIDOLNIGHT",
