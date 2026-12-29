@@ -123,9 +123,8 @@ def event_key(row: RedeemCode | MaintenanceInfo, topic: Topic) -> str:
         elif row.confirmed_revision and row.end_time:
             revision = f":{int(row.end_time.timestamp())}"
         return f"{base}{int(row.start_time.timestamp())}:{row.status}{revision}"
-    issue = row.reissue_published_at or row.first_seen_at
     suffix = f":{int(row.expire_at.timestamp())}" if topic == "expiry" and row.expire_at else ""
-    return f"{base}{row.code}:{int(issue.timestamp())}{suffix}"
+    return f"{base}{row.code}:{int(row.issue_started_at.timestamp())}{suffix}"
 
 
 class Pending(BaseModel):

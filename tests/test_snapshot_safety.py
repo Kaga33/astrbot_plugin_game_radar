@@ -5,8 +5,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src import scheduler
 from src.adapters import discover_adapters
 from src.briefing import code_page, lookup, page_data, scoped_data, today
+from src.claims import ClaimStore
+from src.code_ranking import is_valid_active_code
 from src.config import CN_TZ
 from src.merger import ScrapeResult
 from src.models import GameData, RadarData, RedeemCode
@@ -19,6 +22,7 @@ from src.render_card import (
 from src.service import (
     DEFAULT_DATA_URL,
     RadarService,
+    SubscriptionStore,
     build_codes_forward_bundle,
     format_codes_message,
     format_llm_radar_result,
@@ -131,6 +135,104 @@ async def test_legacy_warning_survives_reload_without_reinserting_codes(tmp_path
     assert "当前暂无有效兑换码" not in build_codes_card_html(radar_data=restored)
 
 
+async def test_project_full_mirror_cannot_erase_a_newer_legacy_retry(tmp_path, monkeypatch):
+    old = snapshot("", minutes=90)
+    current = snapshot("NEWCODE", minutes=5)
+    request = AsyncMock(side_effect=[
+        old, TimeoutError(), TimeoutError(), current,  # New delta first seen on legacy.
+        old, current, current,  # Stale Raw, up-to-date full mirror, then current Raw.
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("group", {"nikke": ["cn"]})
+    first = RadarService(tmp_path)
+    assert not scheduler.plan(store, (await first.get_data())[0], NOW)
+    legacy, _ = await first.get_data(force_refresh=True)
+    assert first.snapshot.kind == "legacy"
+    job, = scheduler.plan(store, legacy, NOW)
+    scheduler.finish(store, job, NOW, refused=True)
+
+    # Both the publication clock and the refused job must survive a restart.
+    later = NOW + timedelta(minutes=1)
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    recovered = RadarService(tmp_path)
+    store = SubscriptionStore(tmp_path, clock=lambda: later)
+    full, source = await recovered.get_data(force_refresh=True)
+    assert source == "remote" and recovered.snapshot.kind == "full"
+    assert full.content_time == legacy.content_time and not full._snapshot_notice
+    assert request.await_count == 6 and "cdn.jsdelivr.net" in request.await_args.args[2]
+    assert any(c.code == "NEWCODE" and is_valid_active_code(c) for c in full.games["nikke"].codes)
+    retry, = scheduler.plan(store, full, later)
+    assert retry.keys == job.keys and retry.attempt == 1
+    scheduler.finish(store, retry, later)
+    refreshed, _ = await recovered.get_data(force_refresh=True)
+    assert not scheduler.plan(store, refreshed, later)
+
+
+async def test_explicit_project_full_url_retains_the_legacy_clock(tmp_path, monkeypatch):
+    legacy = snapshot("RECENT", minutes=5)
+    request = AsyncMock(side_effect=[TimeoutError(), TimeoutError(), legacy])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path)
+    await svc.get_data()
+    assert svc.snapshot.kind == "legacy"
+    request.side_effect = None
+    request.return_value = snapshot("STALE1", minutes=15)
+    full = service(tmp_path, DEFAULT_DATA_URL.replace("latest.json", "latest_v2.json"))
+    view, source = await full.get_data(force_refresh=True)
+    assert source == "stale" and view._snapshot_notice
+    assert "RECENT" in format_codes_message(view)
+    request.return_value = legacy
+    _, source = await full.get_data(force_refresh=True)
+    assert source == "remote" and full.snapshot.kind == "full"
+
+
+async def test_legacy_clock_survives_direct_grace_but_does_not_block_equal_full(
+    tmp_path, monkeypatch,
+):
+    start = NOW - timedelta(hours=6)
+    monkeypatch.setattr("src.service.now_cn", lambda: start)
+    current = snapshot("LEGACY1", minutes=370)
+    old = snapshot("", minutes=400)
+    request = AsyncMock(side_effect=[TimeoutError(), TimeoutError(), current])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = RadarService(tmp_path)
+    assert (await svc.get_data())[1] == "remote" and svc.snapshot.kind == "legacy"
+
+    rows = RadarData.model_validate(snapshot("DIRECT1", minutes=360)).games["nikke"].codes
+
+    async def partial(adapter):
+        return adapter.game_id, ScrapeResult(codes=rows if adapter.game_id == "nikke" else [])
+
+    monkeypatch.setattr("src.service.run_adapter", partial)
+    request.side_effect = TimeoutError()
+    assert (await svc.get_data(force_refresh=True))[1] == "direct"
+    assert svc.snapshot.direct_changed_at == start
+    request.side_effect = [old, current, current, current, old, current]
+    protected, source = await svc.get_data(force_refresh=True)
+    assert source == "stale" and "DIRECT1" in format_codes_message(protected)
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW)
+    restarted = RadarService(tmp_path)
+    full, source = await restarted.get_data(force_refresh=True)
+    assert source == "remote" and restarted.snapshot.kind == "full"
+    assert full.content_time == NOW - timedelta(minutes=370)
+    assert "LEGACY1" in format_codes_message(full) and "DIRECT1" not in format_codes_message(full)
+
+
+async def test_project_legacy_clock_is_independent_of_other_publishers(tmp_path, monkeypatch):
+    url = DEFAULT_DATA_URL + ",https://example.invalid/latest.json"
+    request = AsyncMock(side_effect=[
+        TimeoutError(), TimeoutError(), snapshot("LEGACY1", minutes=10),
+        snapshot("STALE1", minutes=60), snapshot("FORK1", minutes=90),
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = service(tmp_path, url)
+    assert (await svc.get_data())[1] == "remote" and svc.snapshot.kind == "legacy"
+    full, source = await svc.get_data(force_refresh=True)
+    assert source == "remote" and not svc.snapshot.project
+    assert "FORK1" in format_codes_message(full) and request.await_count == 5
+
+
 async def test_try_next_mirror_and_allow_empty_per_game(tmp_path, monkeypatch):
     malformed = {**snapshot(), "games": {}}
     request = AsyncMock(side_effect=[snapshot(), malformed, snapshot("", minutes=20)])
@@ -222,6 +324,165 @@ async def to_direct(tmp_path, monkeypatch, *, extra=True, url=DEFAULT_DATA_URL):
     request.reset_mock(side_effect=True)
     scrape.reset_mock()
     return svc, request, scrape
+
+
+@pytest.mark.parametrize("delivery", ["quiet", "refused", "accepted", "expiry_retry"])
+@pytest.mark.parametrize("skew", [-4, 4])
+async def test_one_issue_across_direct_and_remote(tmp_path, monkeypatch, delivery, skew):
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("group", {"nikke": ["cn"]})
+    baseline = "NEW2" if delivery == "expiry_retry" else "OLD1"
+    assert not scheduler.plan(store, RadarData.model_validate(snapshot(baseline)), NOW)
+    if delivery == "quiet":
+        store.configure("group", "免打扰 11:58-12:05", NOW)
+    if delivery in {"accepted", "expiry_retry"}:
+        store.configure("group", "临期 1天", NOW)
+    svc, request, _ = await to_direct(tmp_path, monkeypatch)
+    local = svc.cached_view()
+    local.games["nikke"].codes = [c for c in local.games["nikke"].codes if c.code == "NEW2"]
+    (original,) = local.games["nikke"].codes
+    ClaimStore(tmp_path).set("owner", original, NOW, undo=False)
+    jobs = scheduler.plan(store, local, NOW)
+    expected = "expiry" if delivery == "expiry_retry" else "codes"
+    assert [j.topic for j in jobs] == ([] if delivery == "quiet" else [expected])
+    for job in jobs:
+        scheduler.finish(store, job, NOW, refused=delivery != "accepted")
+
+    now = NOW + timedelta(minutes=5)
+    monkeypatch.setattr("src.service.now_cn", lambda: now)
+    remote = RadarData.model_validate(snapshot("NEW2", minutes=skew))
+    remote.generated_at = now
+    remote.games["nikke"].codes[0].rewards = "珠宝×100"
+    request.return_value = remote.model_dump(mode="json")
+    for source in ("remote", "cache", "remote"):
+        svc = RadarService(tmp_path)
+        data, actual = await svc.get_data(force_refresh=source == "remote")
+        assert source == actual
+        (row,) = data.games["nikke"].codes
+        assert row.model_dump() == remote.games["nikke"].codes[0].model_dump()
+        assert ClaimStore(tmp_path).matching("owner", [row]) == [row]
+        assert scheduler.event_key(original, expected) == scheduler.event_key(row, expected)
+    saved = RadarData.model_validate_json(svc.cache_path.read_bytes())
+    assert saved.games["nikke"].codes[0].first_seen_at == NOW - timedelta(minutes=skew)
+    store = SubscriptionStore(tmp_path, clock=lambda: now)
+    retries = scheduler.plan(store, svc.cached_view(), now)
+    assert [j.topic for j in retries] == ([] if delivery == "accepted" else [expected])
+    for job in retries:
+        assert job.attempt == int(delivery != "quiet")
+        scheduler.finish(store, job, now, refused=False)
+    assert not scheduler.plan(SubscriptionStore(tmp_path), data, now + timedelta(minutes=1))
+    ClaimStore(tmp_path).set("owner", row, now, undo=True)
+    assert not ClaimStore(tmp_path).has("owner", original)
+
+
+@pytest.mark.parametrize("new_period", [False, True])
+async def test_repost_of_a_verified_reissue_respects_the_original_window(
+    tmp_path, monkeypatch, new_period,
+):
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("group", {"nikke": ["cn"]})
+    assert not scheduler.plan(store, RadarData.model_validate(snapshot("")), NOW)
+
+    def announcement(at, posted, url):
+        raw = snapshot("SAMECODE", minutes=0)
+        raw["generated_at"] = at.isoformat()
+        raw["games"]["nikke"]["codes"][0].update(
+            tags=[f"官方重发 {posted:%Y-%m-%d %H:%M:%S}"], source_url=url,
+            first_seen_at=at.isoformat(), updated_at=at.isoformat(),
+            expire_at=(at + timedelta(minutes=10)).isoformat(),
+        )
+        return raw
+
+    first = announcement(NOW, NOW - timedelta(minutes=3), "https://example.org/1")
+    request = AsyncMock(return_value=first)
+    monkeypatch.setattr("src.service.request_json", request)
+    data, _ = await service(tmp_path).get_data()
+    (row,) = data.games["nikke"].codes
+    ClaimStore(tmp_path).set("owner", row, NOW, undo=False)
+    (job,) = scheduler.plan(store, data, NOW)
+    scheduler.finish(store, job, NOW, refused=True)
+
+    later = NOW + timedelta(minutes=12 if new_period else 4)
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    posted = later - timedelta(minutes=1)
+    request.return_value = announcement(later, posted, "https://example.org/2")
+    updated, _ = await service(tmp_path).get_data(force_refresh=True)
+    (reposted,) = updated.games["nikke"].codes
+    assert reposted.reissue_published_at == posted
+    assert ClaimStore(tmp_path).has("owner", reposted) != new_period
+    (next_job,) = scheduler.plan(SubscriptionStore(tmp_path), updated, later)
+    assert (next_job.topic, next_job.attempt) == ("codes", 0 if new_period else 1)
+
+
+async def test_undated_archive_closes_the_local_issue_even_when_first_seen_changed(
+    tmp_path, monkeypatch,
+):
+    raw = snapshot("SAMECODE", minutes=20)
+    raw["games"]["nikke"]["codes"][0]["expire_at"] = None
+    request = AsyncMock(return_value=raw)
+    monkeypatch.setattr("src.service.request_json", request)
+    data, _ = await service(tmp_path).get_data()
+    ClaimStore(tmp_path).set("owner", data.games["nikke"].codes[0], NOW, undo=False)
+    archived = snapshot("SAMECODE", minutes=5)
+    archived["games"]["nikke"]["codes"][0].update(
+        expire_at=None, tags=["已归档"], status="expired", updated_at=NOW.isoformat(),
+    )
+    request.return_value = archived
+    data, _ = await service(tmp_path).get_data(force_refresh=True)
+    assert ClaimStore(tmp_path).has("owner", data.games["nikke"].codes[0])
+    later = NOW + timedelta(days=35)
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    new = snapshot("SAMECODE", minutes=0)
+    new["generated_at"] = later.isoformat()
+    new["games"]["nikke"]["codes"][0].update(
+        first_seen_at=later.isoformat(), updated_at=later.isoformat(),
+        expire_at=(later + timedelta(days=1)).isoformat(),
+    )
+    request.return_value = new
+    data, _ = await service(tmp_path).get_data(force_refresh=True)
+    assert not ClaimStore(tmp_path).has("owner", data.games["nikke"].codes[0])
+
+
+@pytest.mark.parametrize("topic", ["codes", "expiry"])
+async def test_legacy_then_failed_direct_preserves_only_the_pending_issue(
+    tmp_path, monkeypatch, topic,
+):
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("group", {"nikke": ["cn"]})
+    baseline = snapshot("" if topic == "codes" else "新的中文码")
+    assert not scheduler.plan(store, RadarData.model_validate(baseline), NOW)
+    if topic == "expiry":
+        store.configure("group", "临期 1天", NOW)
+    request = AsyncMock(side_effect=[
+        snapshot(), TimeoutError(), TimeoutError(), snapshot("", minutes=10),
+    ])
+    monkeypatch.setattr("src.service.request_json", request)
+    svc = RadarService(tmp_path)
+    data, _ = await svc.get_data()
+    ClaimStore(tmp_path).set("owner", data.games["nikke"].codes[0], NOW, undo=False)
+    (job,) = scheduler.plan(store, data, NOW)
+    assert job.topic == topic
+    scheduler.finish(store, job, NOW, refused=True)
+    later = NOW + timedelta(minutes=2)
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    legacy, _ = await svc.get_data(force_refresh=True)
+    assert legacy._snapshot_notice and not scheduler.plan(store, legacy, later)
+
+    async def partial(adapter):
+        return adapter.game_id, ScrapeResult(codes=None if adapter.game_id == "nikke" else [])
+
+    monkeypatch.setattr("src.service.run_adapter", partial)
+    request.side_effect = TimeoutError()
+    missing, source = await svc.get_data(force_refresh=True)
+    assert source == "direct" and not missing.games["nikke"].codes
+    assert not scheduler.plan(store, missing, later)
+    request.side_effect = None
+    request.return_value = snapshot(minutes=1)
+    recovered, _ = await RadarService(tmp_path).get_data(force_refresh=True)
+    (row,) = recovered.games["nikke"].codes
+    assert ClaimStore(tmp_path).has("owner", row)
+    (retry,) = scheduler.plan(SubscriptionStore(tmp_path), recovered, later)
+    assert retry.keys == job.keys and retry.attempt == 1
 
 
 async def test_auto_does_not_lose_direct_results_on_old_mirrors(tmp_path, monkeypatch):

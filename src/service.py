@@ -512,7 +512,10 @@ class RadarService:
         if self.snapshot.kind == "direct":
             matches = fetch_mode != "remote" and self.snapshot.source == self._direct_source
         else:
-            matches = not self.snapshot.source or self.snapshot.source in sources
+            matches = (
+                not self.snapshot.source or self.snapshot.source in sources
+                or (self.snapshot.project and self.snapshot.full_source in sources)
+            )
         self._use_disk = matches and (bool(self.snapshot.digest) or not self.meta_path.exists())
         if not self._use_disk:
             self.snapshot = SnapshotMeta()
@@ -701,6 +704,7 @@ class RadarService:
             manual=self._load_manual_safe(remote_data, now=now),
             adapters=adapters,
             now=now,
+            maintenance_history=meta.maintenance_history,
         )
         self.snapshot = meta
         return data
@@ -727,12 +731,14 @@ class RadarService:
 
         self._use_shipped_rules = True
         manual = self._load_manual_safe(now=now)
+        observations = self.snapshot.maintenance_history.model_copy(deep=True)
         data = merge(
             history=history,
             scraped=scraped,
             manual=manual,
             adapters=adapters,
             now=now,
+            maintenance_history=observations,
         )
         changed_at = self.snapshot.direct_changed_at
         if (
@@ -748,6 +754,7 @@ class RadarService:
             checked_at=now, published_at=data.generated_at, kind="direct",
             issues=direct_issues(scraped, data),
             code_gaps=direct_code_gaps(scraped),
+            maintenance_history=observations,
             direct_changed_at=changed_at,
             source=self._direct_source,
             versions=self.snapshot.versions, full_at=self.snapshot.full_at,
@@ -796,6 +803,8 @@ class RadarService:
 
     def _present(self, data: RadarData, source: str) -> RadarData:
         meta = self.snapshot
+        if source != "bundled":
+            data = meta.with_issue_keys(data)
         if source != "bundled" and meta.kind == "direct" and meta.code_gaps:
             data = data.model_copy()
             data._code_gaps = {
@@ -816,7 +825,9 @@ class RadarService:
         if self.fetch_mode != "remote":
             for watch in (self.watch, self.global_watch):
                 if watch:
-                    data = watch.overlay(data, now_cn())
+                    data = watch.overlay(
+                        data, now_cn(), withdrawals=meta.maintenance_history.withdrawn,
+                    )
         return data
 
     async def upstream_report(self) -> str:
@@ -866,6 +877,7 @@ class RadarService:
         now = now_cn()
         adapters = discover_adapters()
         existing = self._cached_data()
+        previous = self.snapshot
 
         def refresh(snapshot: RadarData) -> RadarData:
             return merge(
@@ -905,6 +917,7 @@ class RadarService:
         if self.fetch_mode in {"remote", "auto"} and not skip_remote:
             try:
                 data = await self._fetch_remote(now)
+                self.snapshot.link_issues(previous, existing, data)
                 self._fallback_served_at = None
                 self._save_cache(data, now)
                 return data, "remote"
@@ -923,6 +936,7 @@ class RadarService:
         if self.fetch_mode in {"direct", "auto"}:
             try:
                 data = await self._fetch_direct(existing, now)
+                self.snapshot.link_issues(previous, existing, data)
                 self._fallback_served_at = None
                 self._save_cache(data, now)
                 return data, "direct"

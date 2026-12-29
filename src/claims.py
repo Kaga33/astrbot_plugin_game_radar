@@ -24,8 +24,7 @@ def _key(*parts: str) -> str:
 
 def issue_id(row: RedeemCode) -> str:
     """A verified reissue starts a new period. Reward and expiry edits do not."""
-    issued = row.reissue_published_at or row.first_seen_at
-    return _key(row.game_id, item_region(row), row.code, issued.isoformat())
+    return _key(row.game_id, item_region(row), row.code, row.issue_started_at.isoformat())
 
 
 class ClaimStore:

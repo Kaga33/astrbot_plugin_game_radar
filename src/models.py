@@ -86,6 +86,13 @@ class RedeemCode(StrictModel):
     status: Literal["active", "expired"] = "active"
     first_seen_at: CNDateTime
     updated_at: CNDateTime
+    # Only the plugin can attach a prior local identity. The public first-seen
+    # timestamp remains authoritative for freshness, retention and display.
+    _local_issue_at: datetime | None = PrivateAttr(default=None)
+
+    @property
+    def issue_started_at(self) -> datetime:
+        return self._local_issue_at or self.reissue_published_at or self.first_seen_at
 
     @field_validator("code")
     @classmethod

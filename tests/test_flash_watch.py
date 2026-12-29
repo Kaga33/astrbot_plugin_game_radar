@@ -6,10 +6,13 @@ import pytest
 import respx
 from test_astrbot_plugin import _collect, _install_astrbot_stubs, _load_plugin_as_package
 
-from src.adapters.arknights import AK_CN_DETAIL_URL, AK_CN_NEWS_URL
+from src import main as cli
+from src import scheduler
+from src.adapters.arknights import AK_CN_DETAIL_URL, AK_CN_NEWS_URL, ArknightsAdapter
 from src.config import CN_TZ
 from src.flash_watch import FlashWatch
-from src.models import GameData, RadarData
+from src.merger import MaintenanceHistory, ScrapeResult, merge, run_adapter
+from src.models import GameData, ManualOverride, RadarData
 from src.service import RadarService, SubscriptionStore
 
 START = datetime(2026, 12, 23, 20, 30, tzinfo=CN_TZ)
@@ -408,7 +411,6 @@ async def test_global_push_gate_does_not_change_cn_configuration(
 
 async def test_direct_watch_uses_completed_shared_fetch_even_on_error(tmp_path):
     from src.adapters import prepare_collection
-    from src.adapters.arknights import ArknightsAdapter
     from src.adapters.pgr import PGRAdapter
 
     with respx.mock() as mock:
@@ -432,6 +434,51 @@ async def test_direct_watch_uses_completed_shared_fetch_even_on_error(tmp_path):
             assert route.call_count == len(mock.calls) == 2
 
 
+async def test_force_refresh_retracts_an_older_watch_preview_before_its_next_poll(
+    tmp_path, monkeypatch,
+):
+    from src.adapters.pgr import PGRAdapter
+
+    now = GLOBAL_START - timedelta(minutes=9)
+    monkeypatch.setattr("src.service.now_cn", lambda: now)
+    monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "none.json")
+    monkeypatch.setattr("src.service.discover_adapters", lambda: [ArknightsAdapter, PGRAdapter])
+
+    async def collect(adapter):
+        if adapter.game_id != "arknights":
+            return adapter.game_id, ScrapeResult(codes=[], maintenance=[])
+        for method in (
+            "fetch_codes", "_fetch_cn_maintenance", "_fetch_meta_maintenance",
+            "_fetch_global_maintenance", "_fetch_global_reposts",
+        ):
+            setattr(adapter, method, AsyncMock(return_value=[]))
+        return await run_adapter(adapter)
+
+    def restart():
+        svc = RadarService(tmp_path, fetch_mode="direct")
+        svc.global_watch = FlashWatch(tmp_path / "global.json", server="global")
+        return svc
+
+    monkeypatch.setattr("src.service.run_adapter", collect)
+    store = SubscriptionStore(tmp_path, clock=lambda: now)
+    store.subscribe_targets("group", {"arknights": ["global"]})
+    with respx.mock() as mock:
+        feed = mock.get(GLOBAL_FEED + ",pgr").respond(json=social(now))
+        svc = restart()
+        data, _ = await svc.get_data()
+        assert data.games["arknights"].maintenance and not scheduler.plan(store, data, now)
+        now += timedelta(minutes=5)
+        assert not svc.global_watch.due(now)
+        feed.respond(json=social(now, "Dear Doctor, maintenance is cancelled."))
+        data, _ = await svc.get_data(force_refresh=True)
+        assert not data.games["arknights"].maintenance
+        now = GLOBAL_START
+        local, _ = await restart().local_data()
+        assert not local.games["arknights"].maintenance
+        assert not scheduler.plan(SubscriptionStore(tmp_path), local, now)
+        assert feed.call_count == 2
+
+
 async def test_cancelled_preview_cannot_remove_another_server_or_newer_public_evidence(tmp_path):
     watch = FlashWatch(tmp_path / "global.json", server="global")
     later = GL_NOW + timedelta(minutes=15)
@@ -451,3 +498,341 @@ async def test_cancelled_preview_cannot_remove_another_server_or_newer_public_ev
     restored = FlashWatch(watch.path, server="global")
     assert restored.overlay(published, later + timedelta(minutes=5)) is published
     assert not FlashWatch(watch.path).overlay(snapshot(), GL_NOW).games["arknights"].maintenance
+
+
+@pytest.fixture
+async def global_announcement():
+    """Use the normal collection path with only the international social source available."""
+    async with httpx.AsyncClient() as client:
+        adapter = ArknightsAdapter(client, None, GL_NOW)
+        for name in (
+            "fetch_codes", "_fetch_cn_maintenance", "_fetch_meta_maintenance",
+            "_fetch_global_maintenance", "_fetch_global_reposts",
+        ):
+            setattr(adapter, name, AsyncMock(return_value=[]))
+
+        with respx.mock() as mock:
+            route = mock.get(GLOBAL_FEED).respond(json=social())
+            gid, result = await run_adapter(adapter)
+            history = merge(None, {gid: result}, ManualOverride(), [ArknightsAdapter], GL_NOW)
+            yield adapter, route, history
+
+
+async def test_same_post_cancellation_retracts_only_its_live_window_from_public_data(
+    global_announcement,
+):
+    adapter, route, history = global_announcement
+    gid = adapter.game_id
+    later = GL_NOW + timedelta(minutes=15)
+    cancelled = "Dear Doctor, maintenance has been cancelled."
+    row, = history.games[gid].maintenance
+    cn = row.model_copy(update={"server": "cn"})
+    other = row.model_copy(update={
+        "source_url": "https://www.arknights.global/news/123",
+        "start_time": row.start_time - timedelta(hours=1),
+    })
+    history.games[gid].maintenance.extend([cn, other])
+    adapter.now = later
+    route.respond(json=social(later, cancelled))
+    _, result = await run_adapter(adapter)
+    assert GLOBAL_URL in adapter.cancelled_posts
+    withdrawn = merge(
+        history, {gid: result}, ManualOverride(), [ArknightsAdapter], later,
+    )
+    assert withdrawn.games[gid].maintenance == [cn, other]
+    visible = merge(withdrawn, {}, ManualOverride(), [ArknightsAdapter], GLOBAL_START)
+    assert all(
+        m.source_url != GLOBAL_URL or m.server != "global"
+        for m in visible.games[gid].maintenance
+    )
+
+    # The same post can have multiple windows in the historical snapshot.
+    # Only a cancellation naming a specific one can resolve that ambiguity.
+    multiple = history.model_copy(deep=True)
+    second = row.model_copy(update={
+        "start_time": row.start_time + timedelta(hours=1),
+        "end_time": row.end_time + timedelta(hours=1),
+    })
+    multiple.games[gid].maintenance.append(second)
+    same = merge(multiple, {gid: result}, ManualOverride(), [ArknightsAdapter], later)
+    assert row in same.games[gid].maintenance and second in same.games[gid].maintenance
+    route.respond(json=social(later, GL_WINDOW + " Maintenance is canceled."))
+    _, specific = await run_adapter(adapter)
+    one = merge(multiple, {gid: specific}, ManualOverride(), [ArknightsAdapter], later)
+    assert one.games[gid].maintenance == [second, cn, other]
+
+
+@pytest.mark.parametrize("withdrawn", [True, False])
+async def test_older_social_feed_cannot_restore_a_cancelled_or_revised_window(
+    global_announcement, withdrawn,
+):
+    adapter, route, history = global_announcement
+    gid = adapter.game_id
+
+    async def update(data, when, feed):
+        adapter.now = when
+        route.respond(json=feed)
+        _, result = await run_adapter(adapter)
+        merged = merge(data, {gid: result}, ManualOverride(), [ArknightsAdapter], when)
+        return RadarData.model_validate_json(merged.model_dump_json())
+
+    later = GL_NOW + timedelta(minutes=15)
+    revised = GL_WINDOW.replace("22:10", "22:20")
+    body = "Dear Doctor, maintenance has been cancelled." if withdrawn else revised
+    changed = await update(history, later, social(later, body))
+    assert [m.end_time for m in changed.games[gid].maintenance] == (
+        [] if withdrawn else [GLOBAL_START + timedelta(minutes=20)]
+    )
+    assert await update(changed, later + timedelta(minutes=15), social()) == changed
+    # A fresh observation after the withdrawal can supply a new announcement.
+    now = later + timedelta(minutes=30)
+    current = await update(changed, now, social(now, GL_WINDOW.replace("22:10", "22:30")))
+    (row,) = current.games[gid].maintenance
+    assert row.end_time == GLOBAL_START + timedelta(minutes=30)
+
+
+@pytest.mark.parametrize("mode", ["plugin", "cli"])
+async def test_repeated_cancellation_advances_only_the_post_clock_across_restarts(
+    global_announcement, monkeypatch, tmp_path, mode,
+):
+    adapter, route, _ = global_announcement
+    gid = adapter.game_id
+    for module in ("src.main", "src.service"):
+        monkeypatch.setattr(module + ".MANUAL_PATH", tmp_path / "none.json")
+        monkeypatch.setattr(module + ".now_cn", lambda: adapter.now)
+        monkeypatch.setattr(module + ".discover_adapters", lambda: [ArknightsAdapter])
+    monkeypatch.setattr(cli, "load_dotenv", lambda: None)
+    monkeypatch.setattr(cli.LLMParser, "from_env", lambda: None)
+    legacy, full = tmp_path / "latest.json", tmp_path / "latest_v2.json"
+
+    async def update(check, stamp, body, *, dry=False):
+        adapter.now = GL_NOW + timedelta(minutes=check)
+        route.respond(json=social(GL_NOW + timedelta(minutes=stamp), body))
+        result = await run_adapter(adapter)
+        for module in ("src.main", "src.service"):
+            monkeypatch.setattr(module + ".run_adapter", AsyncMock(return_value=result))
+        if mode == "plugin":
+            radar = RadarService(tmp_path, fetch_mode="direct")
+            data, source = await radar.get_data(force_refresh=True)
+            assert source == "direct"
+            return data
+        assert await cli.run_radar(
+            output_path=legacy, full_out=full, no_readme=True, dry_run=dry,
+        ) == 0
+        assert legacy.read_bytes() == full.read_bytes()
+        return RadarData.model_validate_json(full.read_bytes())
+
+    cancel = "Dear Doctor, maintenance has been cancelled."
+    revision = GL_WINDOW.replace("22:10", "22:20")
+    assert (await update(0, 0, GL_WINDOW)).games[gid].maintenance
+    withdrawn = await update(15, 15, cancel)
+    assert not withdrawn.games[gid].maintenance
+    assert await update(30, 30, cancel) == withdrawn
+    if mode == "cli":
+        before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+        assert await update(31, 31, revision, dry=True) == withdrawn
+        assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
+    assert await update(45, 20, revision) == withdrawn
+    newer = await update(60, 60, revision)
+    (restored,) = newer.games[gid].maintenance
+    assert restored.end_time == GLOBAL_START + timedelta(minutes=20)
+    assert await update(65, 50, cancel) == newer
+
+
+async def test_independent_snapshot_change_does_not_block_first_observation(global_announcement):
+    adapter, route, _ = global_announcement
+    history = RadarData(
+        generated_at=GL_NOW + timedelta(minutes=1),
+        games={"arknights": GameData(name=adapter.display_name)},
+    )
+    adapter.now = GL_NOW + timedelta(minutes=5)
+    route.respond(json=social())
+    gid, fresh = await run_adapter(adapter)
+    observations = MaintenanceHistory()
+    data = merge(
+        history, {gid: fresh}, ManualOverride(), [ArknightsAdapter], adapter.now,
+        maintenance_history=observations,
+    )
+    assert [row.start_time for row in data.games[gid].maintenance] == [GLOBAL_START]
+    assert observations.seen == {GLOBAL_URL: GL_NOW}
+    observations.prune(GL_NOW + timedelta(days=31))
+    assert not observations.seen
+
+
+async def test_cancellation_compares_feed_times_instead_of_local_request_times(global_announcement):
+    adapter, route, history = global_announcement
+    gid = adapter.game_id
+    row, = history.games[gid].maintenance
+    later = GL_NOW + timedelta(minutes=15)
+    cancelled = "Dear Doctor, maintenance has been cancelled."
+    # A stale copy of the cancellation cannot displace a newer published edit.
+    revision = row.model_copy(update={
+        "end_time": row.end_time + timedelta(minutes=5),
+        "updated_at": later + timedelta(minutes=1),
+    })
+    newer = history.model_copy(deep=True)
+    newer.games[gid].maintenance = [revision]
+    now = later + timedelta(minutes=2)
+    adapter.now = now
+    route.respond(json=social(later, cancelled))
+    _, stale = await run_adapter(adapter)
+    kept = merge(newer, {gid: stale}, ManualOverride(), [ArknightsAdapter], now)
+    assert kept.games[gid].maintenance == [revision]
+    live = merge(kept, {}, ManualOverride(), [ArknightsAdapter], GLOBAL_START)
+    assert live.generated_at == GLOBAL_START
+    assert live.games[gid].maintenance[0].status == "ongoing"
+    assert live.games[gid].maintenance[0].updated_at == revision.updated_at
+
+    # The feed was collected before the cancellation, even though this
+    # machine did not read either of them until after that edit.
+    route.respond(json=social())
+    _, late = await run_adapter(adapter)
+    initial = merge(None, {gid: late}, ManualOverride(), [ArknightsAdapter], now)
+    assert initial.games[gid].maintenance[0].updated_at == GL_NOW
+    final = merge(initial, {gid: stale}, ManualOverride(), [ArknightsAdapter], now)
+    assert not final.games[gid].maintenance
+
+
+async def test_partial_or_ambiguous_post_cannot_repeat_a_withdrawal(global_announcement):
+    adapter, route, history = global_announcement
+    gid = adapter.game_id
+    row, = history.games[gid].maintenance
+    now = GL_NOW + timedelta(minutes=15)
+    adapter.now = now
+    cancelled = "Dear Doctor, maintenance has been cancelled."
+    route.respond(json=social(now, cancelled))
+    _, result = await run_adapter(adapter)
+    assert result.cancelled_maintenance
+    # Reusing an adapter cannot carry a withdrawal into an inconclusive round.
+    for response in (
+        httpx.Response(503),
+        httpx.Response(200, json=social(now, "Dear Doctor, the event is over.")),
+        httpx.Response(200, json=social(now, "Dear Doctor, maintenance is not cancelled.")),
+        httpx.Response(200, json=social(now, "Dear Doctor, if maintenance is cancelled.")),
+        httpx.Response(200, json=social(
+            now, "Dear Doctor, maintenance ends. Event cancelled.",
+        )),
+        httpx.Response(200, json=social(
+            now, cancelled, id=GLOBAL_ID[:-1] + "2", url=GLOBAL_URL[:-1] + "2",
+        )),
+    ):
+        route.mock(return_value=response)
+        _, partial = await run_adapter(adapter)
+        kept = merge(history, {gid: partial}, ManualOverride(), [ArknightsAdapter], now)
+        assert row in kept.games[gid].maintenance
+
+
+@pytest.mark.parametrize(("edit", "withdrawn"), [
+    ("the server maintenance scheduled for December 23, 2026 has been cancelled.", True),
+    ("we have cancelled the scheduled server maintenance.", True),
+    ("the December 23 maintenance is canceled.", True),
+    ("the December 24 maintenance is cancelled.", False),
+    ("the 12/25 maintenance is cancelled.", False),
+    ("the server maintenance has NOT been cancelled.", False),
+    ("server maintenance is cancelled if the update fails.", False),
+    ("we have cancelled the planned maintenance unless the update works.", False),
+    ("is server maintenance cancelled?", False),
+])
+async def test_same_post_requires_explicit_cancellation_on_the_server_day(
+    global_announcement, tmp_path, edit, withdrawn,
+):
+    adapter, route, history = global_announcement
+    now = GL_NOW + timedelta(minutes=15)
+    adapter.now = now
+    route.respond(json=social(now, "Dear Doctor, " + edit))
+    gid, result = await run_adapter(adapter)
+    current = merge(history, {gid: result}, ManualOverride(), [ArknightsAdapter], now)
+    # December 23 at UTC-7 is already December 24 in Beijing.
+    assert bool(current.games[gid].maintenance) is not withdrawn
+    watch = FlashWatch(tmp_path / "cold.json", server="global")
+    await watch.check(now)
+    restored = FlashWatch(watch.path, server="global")
+    assert restored.overlay(history, now).games[gid].maintenance == current.games[gid].maintenance
+
+
+@pytest.mark.parametrize("withdrawn", [True, False])
+async def test_global_watch_rejects_intermediate_draft_after_a_repeated_edit(tmp_path, withdrawn):
+    watch = FlashWatch(tmp_path / "en.json", server="global")
+    original = "Dear Doctor, maintenance is cancelled." if withdrawn else GL_WINDOW
+    with respx.mock() as mock:
+        route = mock.get(GLOBAL_FEED)
+        for minutes, feed_at, body in (
+            (0, 0, GL_WINDOW),
+            (15, 15, original),
+            (30, 30, original),
+            (45, 20, GL_WINDOW.replace("22:10", "22:20")),
+        ):
+            route.respond(json=social(GL_NOW + timedelta(minutes=feed_at), body))
+            await watch.check(GL_NOW + timedelta(minutes=minutes))
+            watch = FlashWatch(watch.path, server="global")
+    entry = watch.state.entries[GLOBAL_ID]
+    assert entry.withdrawn is withdrawn
+    if withdrawn:
+        assert entry.withdrawn_at == GL_NOW + timedelta(minutes=30)
+    else:
+        assert entry.detected_at == GL_NOW
+        assert entry.window.updated_at == GL_NOW
+        assert entry.window.end_time == GLOBAL_START + timedelta(minutes=10)
+
+
+@pytest.mark.parametrize(("warm", "age"), [(True, 2), (False, 2), (True, 49), (False, 49)])
+async def test_cancelled_global_watch_cannot_reappear_on_local_status_tick(
+    tmp_path, monkeypatch, warm, age,
+):
+    now = GL_NOW
+    monkeypatch.setattr("src.service.now_cn", lambda: now)
+    monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "no_shipped.json")
+    watch = FlashWatch(tmp_path / "en.json", server="global")
+    with respx.mock() as mock:
+        published_at = (GLOBAL_START - timedelta(hours=age)).isoformat()
+        route = mock.get(GLOBAL_FEED).respond(json=social(publishedAt=published_at))
+        await watch.check(now)
+        published = watch.overlay(snapshot(), now)
+        published.generated_at = now
+        request = AsyncMock(return_value=published.model_dump(mode="json"))
+        monkeypatch.setattr("src.service.request_json", request)
+        radar = RadarService(tmp_path)
+        subs = SubscriptionStore(tmp_path, clock=lambda: now)
+        subs.subscribe_targets("group", {"arknights": ["global"]})
+        data, _ = await radar.get_data()
+        assert not scheduler.plan(subs, data, now)
+        if not warm:
+            # A remote announcement can predate the first local watch check.
+            watch = FlashWatch(tmp_path / "cold.json", server="global")
+        now += timedelta(minutes=15)
+        route.respond(json=social(
+            now, "Dear Doctor, maintenance is cancelled.", publishedAt=published_at,
+        ))
+        await watch.check(now)
+        radar.global_watch = FlashWatch(watch.path, server="global")
+        # The mirror can still replay a different, older draft of that post.
+        now += timedelta(minutes=15)
+        route.respond(json=social(
+            GL_NOW, GL_WINDOW.replace("22:10", "22:20"), publishedAt=published_at,
+        ))
+        await radar.global_watch.check(now)
+        assert radar.global_watch.state.entries[GLOBAL_ID].withdrawn
+        for now in (GLOBAL_START - timedelta(minutes=1), GLOBAL_START):
+            data, _ = await radar.local_data()
+            assert not data.games["arknights"].maintenance
+            assert not scheduler.plan(subs, data, now)
+        assert request.await_count == 1 and route.call_count == 3
+
+        if age == 49:
+            # The accepted cancellation must also survive cache cleanup after
+            # the original post leaves the two-day intake window.
+            route.respond(json=social(now, "Dear Doctor, event details.", publishedAt=published_at))
+            await radar.global_watch.check(now)
+            restored = FlashWatch(watch.path, server="global")
+            assert not restored.overlay(published, now).games["arknights"].maintenance
+            return
+
+        # A fresh explicit revision is permitted, unlike a change of local status.
+        route.respond(json=social(now, GL_WINDOW.replace("22:10", "22:30")))
+        await radar.global_watch.check(now)
+        data, _ = await radar.local_data()
+        revised, = data.games["arknights"].maintenance
+        assert revised.end_time == GLOBAL_START + timedelta(minutes=30)
+        job, = scheduler.plan(subs, data, now)
+        assert job.topic == "maintenance" and "13:30" in job.payload.maintenance_text
+        assert not scheduler.plan(subs, data, now)

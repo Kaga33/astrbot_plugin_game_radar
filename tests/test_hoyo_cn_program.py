@@ -13,6 +13,7 @@ from src.adapters import _bwiki, _miyolive
 from src.adapters import hoyoverse_base as hoyo
 from src.adapters.hsr import HSRAdapter
 from src.adapters.zzz import ZZZAdapter
+from src.code_ranking import is_valid_active_code
 from src.config import CN_TZ
 from src.merger import merge, run_adapter
 from src.models import GameData, ManualOverride, RadarData, filter_legacy_compatible_data
@@ -48,6 +49,14 @@ def _main_sources(router, *posts):
     router.get(hoyo.HOYOLAB_NEWS_URL).respond(200, json=EMPTY)
     router.get(CMS).respond(200, json=EMPTY)
     router.get(SR_CMS).respond(200, json=EMPTY)
+
+
+def _add_live_link(row, key=KEY, biz="nap"):
+    post = row["post"]
+    ops = json.loads(post["structured_content"])
+    link = _miyolive.WEB.format(act_id=key) + "&game_biz=" + biz
+    ops.append({"insert": "直播入口", "attributes": {"link": link}})
+    post["structured_content"] = json.dumps(ops)
 
 
 def _check_delivery(cls, result, now, deadline, expected, tmp_path):
@@ -108,6 +117,224 @@ async def test_search_recovers_full_official_recap_when_detail_restricted(sample
         HSRAdapter, result, HSR_NOW, HSR_END,
         {"SAMPLEHSR101", "SAMPLEHSR102", "SAMPLEHSR103"}, tmp_path,
     )
+
+
+@pytest.mark.parametrize("source", ["publisher", "search"])
+async def test_recap_cutoff_beats_later_community_date_on_cold_and_warm_reads(sample, source):
+    code = "SAMPLEHSR101"
+    panel = (FIXTURES / "gachage_regions.html").read_text(encoding="utf-8")
+    panel = panel.replace("2026-12-19", "2026-12-11").replace("CNUNTIL", code)
+    panel = panel.replace("2026-12-20T05:00:00Z", "2026-12-14T15:59:59Z")
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, *([sample["hsr"]] if source == "publisher" else []))
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(_miyolive.SEARCH).respond(200, json=_search(sample["hsr"]))
+        router.get(HSRAdapter.cn_codes_url).respond(200, text=panel)
+        router.get(HSRAdapter.prydwen_codes_url).respond(
+            200,
+            text=f'<article class="code-card" data-code="{code}" data-state="active"></article>',
+        )
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            history = None
+            for offset in (-1, 0, 1):
+                now = HSR_END + timedelta(seconds=offset)
+                gid, result = await run_adapter(HSRAdapter(client, None, now))
+                assert (code, "cn", HSRAdapter.cn_codes_url) in result.listed_codes
+                for previous in (None, history):
+                    data = merge(previous, {gid: result}, ManualOverride(), [HSRAdapter], now)
+                    rows = {c.server: c for c in data.games[gid].codes if c.code == code}
+                    assert rows["cn"].expire_at == HSR_END
+                    assert rows["cn"].source_url.endswith("/sr/article/10010")
+                    assert is_valid_active_code(rows["cn"]) == (offset < 0)
+                    assert is_valid_active_code(rows["global"])
+                    assert rows["global"].expire_at is None
+                    assert (code in format_codes_message(data, gid, server="cn")) == (offset < 0)
+                    for snapshot in (data, filter_legacy_compatible_data(data)):
+                        reread = RadarData.model_validate_json(snapshot.model_dump_json())
+                        assert merge(reread, {}, ManualOverride(), [HSRAdapter], now) == snapshot
+                history = data
+
+
+@pytest.mark.parametrize("when", [-1, 0, 1])
+async def test_a_missing_recap_cannot_extend_a_known_official_cutoff(sample, when):
+    code = "SAMPLEHSR101"
+    panel = (FIXTURES / "gachage_regions.html").read_text(encoding="utf-8")
+    panel = panel.replace("2026-12-19", "2026-12-11").replace("CNUNTIL", code)
+    panel = panel.replace("2026-12-20T05:00:00Z", "2026-12-14T15:59:59Z")
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, sample["hsr"])
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(HSRAdapter.cn_codes_url).respond(200, text=panel)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            gid, first = await run_adapter(HSRAdapter(client, None, HSR_NOW))
+            history = merge(None, {gid: first}, ManualOverride(), [HSRAdapter], HSR_NOW)
+            saved = RadarData.model_validate_json(history.model_dump_json())
+            primary = next(c for c in saved.games[gid].codes if c.code == code)
+            assert primary.expire_at == HSR_END and primary.source_url.endswith("/sr/article/10010")
+            router.get(hoyo.MIYOUSHE_USER_POST_URL).respond(200, json=EMPTY)
+            now = HSR_END + timedelta(seconds=when)
+            _, later = await run_adapter(HSRAdapter(client, None, now))
+    assert any(c.code == code and c.expire_at > now for c in later.codes)
+    data = merge(saved, {gid: later}, ManualOverride(), [HSRAdapter], now)
+    row = next(c for c in data.games[gid].codes if c.code == code)
+    assert row.expire_at == HSR_END and row.source_url.endswith("/sr/article/10010")
+    assert is_valid_active_code(row) == (when < 0)
+    assert merge(data, {gid: later}, ManualOverride(), [HSRAdapter], now) == data
+
+
+async def test_late_first_recap_expires_undated_live_history(sample):
+    stream = deepcopy(sample["hsr"])
+    stream["post"].update(
+        post_id="10009", subject="星铁4.8版本前瞻特别节目", content="", structured_content="[]",
+    )
+    _add_live_link(stream, biz="hkrpg")
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, stream)
+        main = router.get(hoyo.MIYOUSHE_USER_POST_URL)
+        main.mock(side_effect=[
+            httpx.Response(200, json={"retcode": 0, "data": {"list": [row]}})
+            for row in (stream, sample["hsr"])
+        ])
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(_miyolive.SEARCH).respond(200, json=_search())
+        router.get(_miyolive.INDEX).respond(200, json={"retcode": 0, "data": {
+            "game": "hkrpg", "live": {
+                "title": "星铁4.8前瞻", "code_ver": "v48", "start": "2026-12-11 19:00:00",
+            },
+        }})
+        router.get(_miyolive.REFRESH).respond(200, json={"retcode": 0, "data": {
+            "code_list": [{"code": f"SAMPLEHSR10{i}", "title": "星琼×100"} for i in range(1, 4)],
+        }})
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            gid, early = await run_adapter(HSRAdapter(client, None, HSR_NOW))
+            assert len(early.codes) == 3 and all(not row.expire_at for row in early.codes)
+            data = merge(None, {gid: early}, ManualOverride(), [HSRAdapter], HSR_NOW)
+            assert build_codes_forward_bundle(data, gid, server="cn")
+            _, late = await run_adapter(HSRAdapter(client, None, HSR_END))
+            updated = merge(data, {gid: late}, ManualOverride(), [HSRAdapter], HSR_END)
+    assert len(updated.games[gid].codes) == 3
+    assert all(
+        c.status == "expired" and c.expire_at == HSR_END and c.first_seen_at == HSR_NOW
+        for c in updated.games[gid].codes
+    )
+    assert not build_codes_forward_bundle(updated, gid, server="cn")
+
+
+@pytest.mark.parametrize("source", ["website", "live", "short_recap", "website_and_live"])
+async def test_complete_publisher_recap_fills_other_partial_official_results(sample, source):
+    primary = deepcopy(sample["hsr"])
+    with respx.mock(assert_all_called=False) as router:
+        if "live" in source:
+            _add_live_link(primary, biz="hkrpg")
+            router.get(_miyolive.INDEX).respond(200, json={"retcode": 0, "data": {
+                "game": "hkrpg", "live": {
+                    "title": "星铁4.8前瞻", "code_ver": "v48", "start": "2026-12-11 19:00:00",
+                },
+            }})
+            router.get(_miyolive.REFRESH).respond(200, json={"retcode": 0, "data": {
+                "code_list": [{"title": "星琼×100", "code": "SAMPLEHSR101"}],
+            }})
+        if source == "short_recap":
+            primary["post"].update(
+                post_id="10011", structured_content=json.dumps([{
+                    "insert": "前瞻兑换码：SAMPLEHSR101\n兑换码将于12月14日 00:00:00失效。",
+                }]),
+            )
+            _main_sources(router, primary, sample["hsr"])
+        else:
+            _main_sources(router, primary)
+        if "website" in source:
+            router.get(SR_CMS).respond(200, json={"retcode": 0, "data": {"list": [{
+                "iInfoId": 12345, "sChanId": ["256"], "sTitle": "星铁4.8版本前瞻特别节目",
+                "sContent": "<p>兑换码：SAMPLEHSR101</p><p>兑换码将于12月14日 00:00:00失效。</p>",
+                "dtStartTime": "2026-12-11 21:00:00",
+            }]}})
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            codes = await HSRAdapter(client, None, HSR_NOW).fetch_codes()
+    assert len(codes) == 3
+    assert {r.code for r in codes} == {"SAMPLEHSR101", "SAMPLEHSR102", "SAMPLEHSR103"}
+    assert all(r.server == "cn" and r.expire_at == HSR_END for r in codes)
+    if "live" in source:
+        one = next(r for r in codes if r.code == "SAMPLEHSR101")
+        assert one.rewards == "星琼×100" and one.source_url == _miyolive.WEB.format(act_id=KEY)
+    assert all(not r.rewards for r in codes if r.code != "SAMPLEHSR101")
+
+
+@pytest.mark.parametrize("detail", [
+    "no_body", "empty_body", "text_update", "structured_update", "different_excerpt",
+    "whole_token", "different_time", "anonymous",
+])
+async def test_full_list_recap_survives_only_a_repeated_truncated_excerpt(sample, detail):
+    publisher = sample["hsr"]
+    if detail == "whole_token":
+        post = publisher["post"]
+        post["content"] = post["content"].removesuffix(" SAMPLEHS")
+    copy = deepcopy(publisher)
+    post = copy["post"]
+    post.pop("structured_content")
+    revision = "前瞻兑换码：REVISED999\n兑换码将于12月14日 00:00:00失效。"
+    if detail == "empty_body":
+        post["structured_content"] = "[]"
+    elif detail == "text_update":
+        post["content"] = revision
+    elif detail == "structured_update":
+        post["structured_content"] = json.dumps([{"insert": revision}])
+    elif detail == "different_excerpt":
+        post["content"] = post["content"][:-1]
+    elif detail == "different_time":
+        post["created_at"] += 1
+    elif detail == "anonymous":
+        post["uid"] = "0"
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, publisher)
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"data": {"post": copy}})
+        search = router.get(_miyolive.SEARCH).respond(200, json=_search())
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            codes = await HSRAdapter(client, None, HSR_NOW).fetch_codes()
+    if detail in {"no_body", "empty_body"}:
+        assert not search.calls
+        assert {row.code for row in codes} == {"SAMPLEHSR101", "SAMPLEHSR102", "SAMPLEHSR103"}
+    elif detail in {"text_update", "structured_update"}:
+        assert [row.code for row in codes] == ["REVISED999"]
+    else:
+        assert not codes
+    assert all(row.expire_at == HSR_END for row in codes)
+
+
+@pytest.mark.parametrize("body", [
+    "前瞻兑换码：\nSAMPLEHSR101\nSAMPLEHS",
+    "<p>前瞻兑换码：</p><p>SAMPLEHSR101</p><p>SAMPLEHS</p>",
+    "前瞻兑换码：SAMPLEHS",
+    "前瞻兑换码：SAMPLEHSR101\n兑换码将于12月14日 00:00:00失效。",
+])
+async def test_repeated_excerpt_cannot_borrow_a_deadline_to_complete_a_code(sample, body):
+    post = sample["hsr"]
+    post["post"].update(content=body, structured_content="[]")
+    dated = deepcopy(post)
+    dated["post"].update(
+        post_id="10011", subject="4.8版本前瞻特别节目回顾长图",
+        content="本次特别节目中的兑换码将于2026年12月14日 00:00失效。",
+    )
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, post, dated)
+
+        def fetch_detail(request):
+            item = post if request.url.params["post_id"] == "10010" else dated
+            return httpx.Response(200, json={"data": {"post": item}})
+
+        detail = router.get(hoyo.MIYOUSHE_POST_FULL_URL).mock(side_effect=fetch_detail)
+        router.get(_miyolive.SEARCH).respond(200, json=_search())
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            codes = await HSRAdapter(client, None, HSR_NOW).fetch_codes()
+    assert detail.call_count == 2
+    assert [row.code for row in codes] == (["SAMPLEHSR101"] if "失效" in body else [])
 
 
 @pytest.mark.parametrize("source", ["list", "search", "neither", "older", "conflict"])
@@ -186,6 +413,182 @@ async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sam
     _check_delivery(ZZZAdapter, result, ZZZ_NOW, ZZZ_END, {"SAMPLEZZZ001"}, tmp_path)
 
 
+@pytest.mark.parametrize("state", ["empty", "released", "mismatch", "same_id", "separate_link"])
+async def test_zzz_search_preserves_the_official_link_and_reveal_state(sample, state):
+    post = sample["zzz"]
+    posts = [post]
+    if state == "separate_link":
+        posts.append(deepcopy(post))
+        post["post"].update(post_id="10021", structured_content="[]")
+    _add_live_link(post)
+    if state == "same_id":
+        _add_live_link(post)
+    if state == "empty":
+        sample["refresh"]["data"]["code_list"] = []
+    if state == "mismatch":
+        sample["index"]["data"]["game"] = "hkrpg"
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router)
+        router.get(_miyolive.SEARCH).respond(200, json=_search(*posts))
+        tools = router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        refresh = router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
+        wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            codes = await ZZZAdapter(client, None, ZZZ_NOW).fetch_codes()
+    assert not tools.calls and not wiki.calls
+    assert [c.request.headers["x-rpc-act_id"] for c in index.calls] == [KEY]
+    assert refresh.call_count == int(state != "mismatch")
+    if state in {"empty", "mismatch"}:
+        assert not codes
+    else:
+        (item,) = codes
+        assert item.code == "SAMPLEZZZ001" and item.expire_at == ZZZ_END
+        assert item.source_url == _miyolive.WEB.format(act_id=KEY) and "丁尼" in item.rewards
+
+
+@pytest.mark.parametrize("source", [
+    "image", "excerpt", "website", "website_search", "news",
+])
+@pytest.mark.parametrize("state", ["empty", "released", "conflict"])
+async def test_zzz_link_evidence_survives_missing_text_and_duplicate_posts(sample, source, state):
+    deadline = sample["zzz"]
+    linked = deepcopy(deadline)
+    link = _miyolive.WEB.format(act_id=KEY) + "&game_biz=nap"
+    second = link.replace(KEY, KEY[:-1] + "2")
+    linked["post"].update(
+        structured_content=json.dumps([{"insert": {"image": "1"}, "attributes": {"link": link}}]),
+        content="兑换码：EXCERPT001",
+    )
+    if source == "excerpt":
+        linked["post"].update(structured_content="[]", content="兑换码：EXCERPT001\n" + link)
+    if source != "news":
+        linked["post"]["post_id"] = "10021"
+    if state == "conflict":
+        _add_live_link(deadline, KEY[:-1] + "2")
+    if state == "empty":
+        sample["refresh"]["data"]["code_list"] = []
+    with respx.mock(assert_all_called=False) as router:
+        posts = [deadline] if source in {"news", "website"} else []
+        _main_sources(router, *posts)
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        search = []
+        if source == "news":
+            router.get(hoyo.MIYOUSHE_NEWS_URL).respond(200, json={"data": {"list": [linked]}})
+        elif source.startswith("website"):
+            text = "<p>本次特别节目中的兑换码将于11月22日 23:59:59失效。</p>"
+            if source == "website":
+                text += (
+                    f"<a href='{link}'><img src='x'></a><script>{second}</script>"
+                    f"<noscript><a href='{second}'>旧按钮</a></noscript><!-- {second} -->"
+                )
+            else:
+                search = [deadline, linked]
+            router.get(CMS).respond(200, json={"retcode": 0, "data": {"list": [{
+                "iInfoId": 12345, "sChanId": ["278"], "sTitle": deadline["post"]["subject"],
+                "sContent": text, "dtStartTime": "2026-11-20 20:00:00",
+            }]}})
+        else:
+            search = [deadline, linked]
+        router.get(_miyolive.SEARCH).respond(200, json=_search(*search))
+        nav = router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        refresh = router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
+        wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(ZZZAdapter(client, None, ZZZ_NOW))
+    assert not nav.calls and not wiki.calls
+    assert index.call_count == refresh.call_count == int(state != "conflict")
+    if index.calls:
+        assert index.calls[0].request.headers["x-rpc-act_id"] == KEY
+    assert ("cn/前瞻入口不一" in result.code_issues) == (state == "conflict")
+    if state == "released":
+        (row,) = result.codes
+        assert row.code == "SAMPLEZZZ001" and row.expire_at == ZZZ_END
+        assert row.source_url == _miyolive.WEB.format(act_id=KEY)
+    else:
+        assert result.codes == []
+
+
+@pytest.mark.parametrize("change", [
+    {"uid": "0", "game_id": 0}, {"uid": "999"}, {"game_id": 6}, {"is_deleted": 1},
+    {"post_status": {"is_official": False, "post_status": 0}},
+    {"created_at": 1795175281}, {"subject": "情报总览丨《绝区零》3.3 版本「示例」"},
+])
+async def test_unverified_news_copy_cannot_replace_a_publisher_link(sample, change):
+    publisher = sample["zzz"]
+    duplicate = deepcopy(publisher)
+    _add_live_link(publisher)
+    _add_live_link(duplicate, KEY[:-1] + "2")
+    duplicate["post"].update(change)
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, publisher)
+        router.get(hoyo.MIYOUSHE_NEWS_URL).respond(200, json={"data": {"list": [duplicate]}})
+        detail = router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            (row,) = await ZZZAdapter(client, None, ZZZ_NOW).fetch_codes()
+    assert detail.call_count == index.call_count == 1
+    assert index.calls[0].request.headers["x-rpc-act_id"] == KEY
+    assert row.code == "SAMPLEZZZ001" and row.expire_at == ZZZ_END
+
+
+@pytest.mark.parametrize("source", [
+    "same_post", "different_posts", "same_search", "different_results", "detail", "teaser",
+    "legacy_and_link", "feed_and_search",
+])
+async def test_conflicting_publisher_links_never_fall_through_to_wiki(sample, source):
+    first = sample["zzz"]
+    other = deepcopy(first)
+    other["post"]["post_id"] = "10021"
+    _add_live_link(first)
+    _add_live_link(other, KEY[:-1] + "3")
+    posts = [first]
+    search = []
+    if source in {"same_post", "same_search"}:
+        _add_live_link(first, KEY[:-1] + "3")
+    if source == "different_posts":
+        posts.append(other)
+    if source in {"same_search", "different_results"}:
+        search = [first] if source == "same_search" else [first, other]
+        posts = []
+    if source == "detail":
+        other["post"]["post_id"] = first["post"]["post_id"]
+    if source == "legacy_and_link":
+        first["post"]["content"] = "act_id=" + KEY[:-1] + "3"
+    if source == "feed_and_search":
+        first["post"]["structured_content"] = "[]"
+        _add_live_link(first)
+        search = [other]
+    if source == "teaser":
+        first["post"].update(
+            subject="《绝区零》3.4版本前瞻特别节目预告",
+            created_at=int((ZZZ_NOW - timedelta(days=2)).timestamp()),
+            structured_content=json.dumps([{
+                "insert": "前瞻特别节目将于11月20日 18:00正式播出",
+            }]),
+        )
+        _add_live_link(first)
+        search = [other]
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, *posts)
+        detail = {"data": {"post": other}} if source == "detail" else {"retcode": 1034}
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json=detail)
+        router.get(_miyolive.SEARCH).respond(200, json=_search(*search))
+        nav = router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(ZZZAdapter(client, None, ZZZ_NOW))
+    assert not nav.calls and not index.calls and not wiki.calls
+    assert not result.codes and "cn/前瞻入口不一" in result.code_issues
+
+
 async def test_mobile_menu_can_fill_a_missing_web_button(sample):
     web = deepcopy(sample["tools"])
     web["data"]["list"][0]["navigators"].pop()
@@ -212,6 +615,7 @@ async def test_retired_activity_in_the_same_news_feed_does_not_mask_this_program
     with respx.mock(assert_all_called=False) as router:
         _main_sources(router, old, sample["zzz"])
         router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(_miyolive.SEARCH).respond(200, json=_search())
         router.post(_miyolive.TOOLS).respond(200, json=sample["tools"])
         index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
         router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
@@ -555,6 +959,73 @@ async def test_official_hold_or_disagreement_cannot_be_overridden_by_the_wiki(sa
     assert not wiki.calls and result.codes == []
     assert index.call_count == int(state not in ("conflict", "multiple_links"))
     assert ("cn/前瞻期限不一" in result.code_issues) == (state == "conflict")
+
+
+@pytest.mark.parametrize("state", [
+    "empty", "future", "conflict", "mismatch", "menu_conflict", "menu_empty", "released", "absent",
+])
+async def test_zzz_unconfirmed_live_only_blocks_matching_community_rewards(sample, state):
+    code = "SAMPLEZZZ001"
+    post = sample["zzz"]
+    if state not in {"menu_conflict", "menu_empty", "absent"}:
+        _add_live_link(post)
+    if state == "conflict":
+        _add_live_link(post, KEY[:-1] + "2")
+    if state == "menu_conflict":
+        button = sample["tools"]["data"]["list"][0]["navigators"][1]
+        button["app_path"] = button["web_path"].replace(KEY, KEY[:-1] + "2")
+    if state in {"empty", "menu_empty"}:
+        sample["refresh"]["data"]["code_list"] = []
+    if state == "future":
+        sample["refresh"]["data"]["code_list"][0]["to_get_time"] = str(
+            int(ZZZ_NOW.timestamp()) + 1
+        )
+    if state == "mismatch":
+        sample["index"]["data"]["game"] = "hkrpg"
+    expiry = "2026-11-22T15:59:59Z"
+    panel = (FIXTURES / "gachage_regions.html").read_text(encoding="utf-8")
+    panel = panel.replace("2026-12-19", "2026-11-20").replace("CNUNTIL", code)
+    panel = panel.replace("2026-12-20T05:00:00Z", expiry).replace("星琼×50", "菲林×300")
+    controls = [
+        ("DIFFERENTTIME", "菲林×300", "2026-11-22T15:59:58Z"),
+        ("SMALLGIFT", "菲林×50", expiry), ("OTHERGIFT", "丁尼×300", expiry),
+        ("LARGEGIFT", "菲林×3000", expiry),
+    ]
+    extra = "".join(
+        f'<div class="card code-row" data-code-row="{name}" data-expires="{end}">'
+        f'<div class="rewards">{reward}</div></div>' for name, reward, end in controls
+    )
+    panel = panel.replace("</section>", extra + "</section>", 1)
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, post)
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(_miyolive.SEARCH).respond(200, json=_search())
+        menu = sample["tools"] if state.startswith("menu_") else EMPTY
+        router.post(_miyolive.TOOLS).respond(200, json=menu)
+        router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        router.get(_miyolive.REFRESH).respond(200, json=sample["refresh"])
+        wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE.replace(code, "WIKICODE99"))
+        router.get(ZZZAdapter.cn_codes_url).respond(200, text=panel)
+        router.get(ZZZAdapter.prydwen_codes_url).respond(
+            200,
+            text=f'<article class="code-card" data-code="{code}" data-state="active"></article>',
+        )
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            gid, result = await run_adapter(ZZZAdapter(client, None, ZZZ_NOW))
+    assert bool(wiki.calls) == (state == "absent")
+    data = merge(None, {gid: result}, ManualOverride(), [ZZZAdapter], ZZZ_NOW)
+    expected = {("CN2026", "cn"), (code, "global")}
+    expected.update((name, "cn") for name, _, _ in controls)
+    if state in {"released", "absent"}:
+        expected.add((code, "cn"))
+    if state == "absent":
+        expected.add(("WIKICODE99", "cn"))
+    visible = {(c.code, c.server) for c in data.games[gid].codes if is_valid_active_code(c)}
+    assert visible == expected
+    if state == "released":
+        row = next(c for c in result.codes if c.server == "cn" and c.code == code)
+        assert row.source_url == _miyolive.WEB.format(act_id=KEY)
 
 
 @pytest.mark.parametrize("status", [403, 429, 1034])

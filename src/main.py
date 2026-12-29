@@ -11,12 +11,20 @@ from .adapters import discover_adapters, prepare_collection
 from .briefing import scoped_data, today
 from .card_renderer import export_card_artifact
 from .code_ranking import is_valid_active_code
-from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
+from .config import LATEST_PATH, MANUAL_PATH, README_PATH, atomic_write_text, now_cn
 from .hoyo_audit import audit_hoyo_cn
 from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
-from .merger import ScrapeResult, dump_json, load_history, load_manual, merge, run_adapter
+from .merger import (
+    MaintenanceHistory,
+    ScrapeResult,
+    dump_json,
+    load_history,
+    load_manual,
+    merge,
+    run_adapter,
+)
 from .models import ManualOverride, RadarData, filter_legacy_compatible_data
 from .render_card import (
     build_codes_card_html,
@@ -89,11 +97,12 @@ async def run_radar(
 
     latest_path = output_path if output_path is not None else LATEST_PATH
     full_path = _resolve_full_snapshot_path(latest_path, full_out)
+    state_path = full_path.with_name(f".{full_path.name}.maintenance.json")
     if not dry_run:
-        snapshots = {latest_path.resolve(), full_path.resolve()}
+        snapshots = {latest_path.resolve(), full_path.resolve(), state_path.resolve()}
         reserved = {README_PATH.resolve(), MANUAL_PATH.resolve()}
-        if len(snapshots) != 2 or snapshots & reserved:
-            logger.error("请为兼容快照、完整快照、主 README 和人工规则指定不同路径")
+        if len(snapshots) != 3 or snapshots & reserved:
+            logger.error("请为两份快照、维护记录缓存、主 README 和人工规则指定不同路径")
             return 2
         if not no_readme and readme_out is not None:
             target = readme_out.resolve()
@@ -103,6 +112,15 @@ async def run_radar(
                 logger.error("看板路径与已有数据或无占位符的主 README 冲突")
                 return 2
     history = _load_best_history(latest_path, full_path)
+    try:
+        observations = MaintenanceHistory.model_validate_json(state_path.read_bytes())
+    except FileNotFoundError:
+        observations = MaintenanceHistory()
+    except (OSError, ValueError):
+        # A damaged mirror clock must not block updates to unaffected sources.
+        logger.warning("维护记录缓存无法读取，保留原件并按快照核对：%s", state_path)
+        observations = None
+    previous = observations.model_copy(deep=True) if observations is not None else None
     llm = LLMParser.from_env()
 
     scraped: dict[str, ScrapeResult] = {}
@@ -123,6 +141,7 @@ async def run_radar(
         manual=manual,
         adapters=all_adapters,
         now=now,
+        maintenance_history=observations,
     )
 
     if dry_run:
@@ -138,6 +157,8 @@ async def run_radar(
                 update={"generated_at": prev_legacy.generated_at}
             )
         json_changed = dump_json(legacy_merged, latest_path)
+        if observations is not None and observations != previous:
+            atomic_write_text(state_path, observations.model_dump_json(indent=2) + "\n")
         if no_readme:
             readme_status = "已跳过（--no-readme）"
         elif readme_out is not None:

@@ -10,7 +10,7 @@ from functools import lru_cache
 from .briefing import Briefing, active, code_page, expiring, scoped_data, today
 from .delivery import DeliveryReceipt, DeliveryState, Preferences, Topic, event_key, next_daily
 from .models import MaintenanceInfo, RadarData, RedeemCode
-from .regions import Scope
+from .regions import Scope, item_region
 from .service import PushPayload, SubscriptionStore, _build_push_payload
 
 
@@ -62,6 +62,21 @@ def _events(
     return rows
 
 
+def _missing_inventory(view: RadarData, key: str) -> bool:
+    """An incomplete feed can delay a retry, but an explicit withdrawal cancels it."""
+    if view._snapshot_notice and not key.isascii():
+        return True
+    parts = key.split(":", 4)
+    if not view._code_gaps or len(parts) != 5:
+        return False
+    _, gid, region, code, _ = parts
+    server = "cn" if region == "cn" else "global"
+    game = view.games.get(gid)
+    return bool(game and (gid, server) in view._code_gaps and not any(
+        row.code == code and item_region(row) == region for row in game.codes
+    ))
+
+
 def _retry_jobs(
     umo: str, state: DeliveryState, view: RadarData, targets: dict[str, list[Scope]], now: datetime,
 ) -> list[Job]:
@@ -73,10 +88,9 @@ def _retry_jobs(
         if pending.topic in {"daily", "expiry"} or pending.due > now:
             continue
         row = events.get(key)
-        # A temporary fallback to the ASCII feed gives no evidence about Chinese codes.
         if (
-            row is None and view._snapshot_notice and pending.topic == "codes"
-            and not key.isascii() and now - pending.due < timedelta(days=1)
+            row is None and pending.topic == "codes" and _missing_inventory(view, key)
+            and now - pending.due < timedelta(days=1)
         ):
             continue
         del state.pending[key]
@@ -173,8 +187,7 @@ def _scheduled_jobs(
     for key, entry in list(state.pending.items()):
         if entry.topic != "expiry" or key in keys:
             continue
-        missing_chinese = view._snapshot_notice and not key.isascii()
-        if not missing_chinese or now - entry.due >= timedelta(days=1):
+        if not _missing_inventory(view, key) or now - entry.due >= timedelta(days=1):
             del state.pending[key]
     for attempt, rows in grouped.items():
         for start in range(0, len(rows), 10):

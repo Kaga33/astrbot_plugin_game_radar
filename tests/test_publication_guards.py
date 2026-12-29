@@ -92,6 +92,19 @@ def test_cli_dashboard_stays_separate_and_prefers_full_snapshot(local):
     assert "VALID01" in out.read_text(encoding="utf-8")
 
 
+def test_maintenance_cache_is_private_and_never_collides_with_public_outputs(local):
+    state = local / ".latest_v2.json.maintenance.json"
+    state.write_bytes(b'{"unrecognized":"keep"}')
+    assert cli.main(["--out", str(state)]) == 2
+    assert cli.main(["--readme-out", str(state)]) == 2
+    assert cli.main(["--only", "guard"]) == 0
+    assert state.read_bytes() == b'{"unrecognized":"keep"}'
+    for name in ("latest.json", "latest_v2.json"):
+        data = load_history(local / name)
+        assert data and data.games["guard"].codes
+        assert b"unrecognized" not in (local / name).read_bytes()
+
+
 @pytest.mark.parametrize("url", ["file:///tmp/x", "data:test", "https://a:b@host/t", "http://["])
 def test_unusable_links_keep_only_escaped_label(url):
     assert dashboard._link("[公告]", url) == r"\[公告\]"

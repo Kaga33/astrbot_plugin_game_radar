@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -22,11 +22,12 @@ from .adapters.arknights import (
     AK_CN_DETAIL_URL,
     AK_CN_NEWS_URL,
     AK_GLOBAL_POST,
+    AK_GLOBAL_WINDOW_AHEAD,
     ArknightsAdapter,
     _is_ak_cn_maint_title,
     _published_at,
 )
-from .adapters.base import compute_maintenance_status
+from .adapters.base import MaintenanceWithdrawal, compute_maintenance_status
 from .config import atomic_write_text
 from .http_client import build_client, format_http_error, request_json
 from .logger import logger
@@ -50,9 +51,12 @@ class FlashEntry(BaseModel):
     signature: str
     published: CNDateTime
     detected_at: OptionalCNDateTime = None
+    last_feed_at: OptionalCNDateTime = None
     window: MaintenanceInfo | None = None
     withdrawn: bool = False
     withdrawn_at: OptionalCNDateTime = None
+    withdrawn_start: OptionalCNDateTime = None
+    withdrawn_day: OptionalCNDateTime = None
     missing_detail: bool = False
     detail_attempts: int = Field(default=0, ge=0)
     retry_at: OptionalCNDateTime = None
@@ -64,6 +68,16 @@ class FlashEntry(BaseModel):
             return False
         # Older caches had only missing_detail, with no retry clock.
         return not self.detail_attempts or bool(self.retry_at and now >= self.retry_at)
+
+    def retained(self, now: datetime, server: ServerRegion) -> bool:
+        if self.published > now:
+            return False
+        if server == "global" and self.withdrawn and self.withdrawn_at:
+            # The two-day limit is for accepting a post. A cached snapshot
+            # can still contain its window after that limit and across reloads.
+            latest_start = self.withdrawn_start or self.published + AK_GLOBAL_WINDOW_AHEAD
+            return self.withdrawn_at <= now < latest_start + timedelta(days=1)
+        return self.published >= now - timedelta(days=2)
 
 
 class WatchState(BaseModel):
@@ -228,11 +242,32 @@ class FlashWatch:
     async def _read_global(self, adapter: ArknightsAdapter, now: datetime) -> None:
         windows = await adapter.global_announcements(max_age=timedelta(minutes=30))
         entries = self.state.entries
-        for url in adapter.cancelled_posts:
+        for url, cancellation in adapter.cancelled_posts.items():
+            if not now - timedelta(days=2) <= cancellation.published_at <= now:
+                continue
             cid = url.removeprefix(AK_GLOBAL_POST)
-            if cid in entries and not entries[cid].withdrawn:
-                entries[cid].withdrawn = True
-                entries[cid].withdrawn_at = now
+            old = entries.get(cid)
+            start, day = cancellation.start_time, cancellation.day_start
+            if old:
+                if old.withdrawn_at and cancellation.observed_at <= old.withdrawn_at:
+                    continue
+                if old.last_feed_at and cancellation.observed_at < old.last_feed_at:
+                    continue
+                if old.window and not cancellation.target([old.window]):
+                    continue
+                known = old.window.start_time if old.window else old.withdrawn_start
+                if known and not cancellation.matches_start(known):
+                    continue
+                if day and old.withdrawn_day and day != old.withdrawn_day:
+                    continue
+                start, day = known or start, day or old.withdrawn_day
+            # A public snapshot can contain the post even before this watch
+            # first runs. Keep the cancellation across reloads in either case.
+            entries[cid] = FlashEntry(
+                signature=old.signature if old else "", published=cancellation.published_at,
+                withdrawn=True, withdrawn_at=cancellation.observed_at,
+                withdrawn_start=start, withdrawn_day=day,
+            )
         for row, published in windows:
             if (
                 not row.end_time or row.end_time <= now or row.end_time_estimated
@@ -243,14 +278,24 @@ class FlashWatch:
                 continue
             cid = row.source_url.removeprefix(AK_GLOBAL_POST)
             old = entries.get(cid)
-            if old and old.withdrawn:
-                continue
             end = row.end_time
             signature = f"{row.start_time.isoformat()}/{end.isoformat()}"
-            if old and old.signature == signature:
-                continue
+            if old and old.withdrawn:
+                if (
+                    (old.withdrawn_at and row.updated_at <= old.withdrawn_at)
+                    or (old.signature == signature and published <= old.published)
+                ):
+                    continue
+            elif old and old.window:
+                if (old.last_feed_at or old.window.updated_at) >= row.updated_at:
+                    continue
+                if old.signature == signature:
+                    # Advance the replay guard without changing the first
+                    # detection or the window's content timestamp.
+                    old.last_feed_at = row.updated_at
+                    continue
             same = old and old.window and old.window.start_time == row.start_time
-            if same and old.window.end_time != end:
+            if (old and old.withdrawn) or (same and old.window.end_time != end):
                 row = row.model_copy(update={"title": f"[开服时间更新] {row.title}"})
             entries[cid] = FlashEntry(
                 signature=signature, published=published, window=row,
@@ -271,7 +316,7 @@ class FlashWatch:
         state.next_at = now + _INTERVAL
         state.entries = {
             k: v for k, v in state.entries.items()
-            if now - timedelta(days=2) <= v.published <= now
+            if v.retained(now, self.server)
         }
         try:
             if direct is not None:
@@ -328,14 +373,17 @@ class FlashWatch:
             f" · 开始 {start:%m-%d %H:%M}（{lead}识别）"
         )
 
-    def overlay(self, data: RadarData, now: datetime) -> RadarData:
+    def overlay(
+        self, data: RadarData, now: datetime, *,
+        withdrawals: Mapping[str, MaintenanceWithdrawal] | None = None,
+    ) -> RadarData:
         """Local previews never modify the shared feed. Prefer published corrections."""
         if not self.state.entries or (self._subscribed and not self._subscribed()):
             return data
         game = data.games.get(_GAME, GameData(name="明日方舟"))
         rows = list(game.maintenance)
         for cid, entry in self.state.entries.items():
-            if not now - timedelta(days=2) <= entry.published <= now:
+            if not entry.retained(now, self.server):
                 continue
             if self.server == "cn":
                 if not re.fullmatch(r"[0-9]{1,14}", cid):
@@ -346,11 +394,13 @@ class FlashWatch:
                     continue
                 url = AK_GLOBAL_POST + cid
             if entry.withdrawn:
-                rows = [
-                    m for m in rows if m.server != self.server or m.source_url != url
-                    or m.status == "completed" or m.unresolved_delay
-                    or (entry.withdrawn_at and m.updated_at > entry.withdrawn_at)
-                ]
+                cancellation = MaintenanceWithdrawal(
+                    self.server, url, entry.published, entry.withdrawn_at or now,
+                    entry.withdrawn_start or (entry.window.start_time if entry.window else None),
+                    entry.withdrawn_day,
+                )
+                if target := cancellation.target(rows):
+                    rows.remove(target)
                 continue
             row = entry.window
             if (
@@ -359,6 +409,11 @@ class FlashWatch:
                 or not timedelta(0) < row.end_time - row.start_time <= timedelta(hours=1)
             ):
                 continue
+            # A forced direct refresh can see a cancellation between watch polls.
+            # The preview must respect it even if this watch has not run again yet.
+            if withdrawals and (cancellation := withdrawals.get(url)):
+                if cancellation.target([row]):
+                    continue
             status = compute_maintenance_status(now, row.start_time, row.end_time)
             if status == "completed":
                 continue

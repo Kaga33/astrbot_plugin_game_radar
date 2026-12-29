@@ -523,6 +523,95 @@ async def test_gachafeed_is_a_supplement_not_a_retirement_list():
             assert feed.call_count == 2
 
 
+@pytest.mark.parametrize("archive", ["key", "row", "other_server", "none"])
+def test_date_correction_cannot_undo_current_archive(tmp_path, archive):
+    from src.models import RedeemCode
+
+    code = "TESTCORRECTION"
+    key = (code, "global")
+    row = RedeemCode(
+        game_id="nikke", server="global", code=code, tags=[EXPIRY_CONFLICT],
+        first_seen_at=NOW, updated_at=NOW,
+    )
+    held = ScrapeResult(codes=[row], hold_undated_keys=frozenset({key}))
+    history = _merge_nikke(None, {"nikke": held})
+    assert "来源冲突暂缓" in history.games["nikke"].codes[0].tags
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("group", {"nikke": ["global"]})
+    assert not plan(store, history, NOW)
+
+    deadline = NOW + timedelta(days=1)
+    rules = ManualOverride(codes=[ManualCode(
+        game_id="nikke", server="global", code=code, only_if_present=True,
+        source_url="https://example.org/notice", expire_at=deadline,
+    )])
+    evidence = ScrapeResult(codes=[])
+    if archive == "row":
+        evidence.codes = [row.model_copy(update={"status": "expired", "tags": []})]
+    elif archive != "none":
+        evidence.expired_code_keys = frozenset({key if archive == "key" else (code, "cn")})
+    batch = {"nikke": evidence}
+    now = NOW + timedelta(minutes=1)
+    corrected = _merge_nikke(history, batch, now=now, manual=rules)
+    (result,) = corrected.games["nikke"].codes
+    active = archive in {"other_server", "none"}
+    assert result.expire_at == deadline and EXPIRY_CONFLICT not in result.tags
+    assert result.status == ("active" if active else "expired")
+    assert bool(expiring(corrected, now, 1)) == active
+    assert bool(plan(store, corrected, now)) == active
+    for replay in ({}, batch):
+        saved = RadarData.model_validate_json(corrected.model_dump_json())
+        later = now + timedelta(minutes=5)
+        again = _merge_nikke(saved, replay, now=later, manual=rules)
+        assert again == corrected
+        assert not plan(SubscriptionStore(tmp_path), again, later)
+
+
+async def test_same_dated_card_cannot_revive_an_archived_correction_after_reload(tmp_path):
+    early, late = "2026-12-19T15:59:00Z", "2026-12-20T15:59:00Z"
+    day = "2026-12-19"
+    held = _merge_nikke(None, await _dual_listing(
+        early, late, benefit_day=day, card_day=day,
+    ))
+    prior = next(c for c in held.games["nikke"].codes if c.server == "global")
+    assert "来源冲突暂缓" in prior.tags
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("room", {"nikke": ["global"]})
+    assert not plan(store, held, NOW)
+
+    rule = ManualCode(
+        game_id="nikke", server="global", code=prior.code, only_if_present=True,
+        source_url="https://example.org/notice", expire_at=late,
+    )
+    manual = ManualOverride(codes=[rule])
+    archived = _merge_nikke(
+        held, await _dual_listing(early, None, benefit_day=day), manual=manual,
+    )
+    current = next(c for c in archived.games["nikke"].codes if c.server == "global")
+    assert current.status == "expired" and current.expire_at == rule.expire_at
+    assert not plan(store, archived, NOW)
+
+    # The other publisher is unavailable. This is the same Prydwen card as
+    # before the correction, including its original publication day and end.
+    stale = await _dual_listing(None, late, card_day=day)
+    now = NOW + timedelta(minutes=1)
+    for _ in range(2):
+        saved = RadarData.model_validate_json(archived.model_dump_json())
+        replayed = _merge_nikke(saved, stale, manual=manual, now=now)
+        assert replayed == archived
+        assert not plan(SubscriptionStore(tmp_path), replayed, now)
+        now += timedelta(minutes=1)
+
+    # Two independent publishers can confirm availability. A different
+    # dated issue also remains eligible once that old correction is absent.
+    confirmed = _merge_nikke(archived, await _dual_listing(late, late), manual=manual, now=now)
+    other = _merge_nikke(archived, await _dual_listing(None, "2026-12-21T15:59:00Z"), now=now)
+    for data in (confirmed, other):
+        rows = {c.server: c for c in data.games["nikke"].codes if c.code == prior.code}
+        assert rows["global"].status == "active" and rows["global"].expire_at > now
+        assert rows["cn"].status == "active"
+
+
 def test_new_year_deadlines_only_repair_listed_global_issues(tmp_path):
     from src.models import GameData, RedeemCode
     from src.service import RadarService

@@ -4,6 +4,7 @@ import re
 import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import ClassVar, Literal
 
@@ -81,6 +82,41 @@ def compute_maintenance_status(
     return "completed"
 
 
+@dataclass(frozen=True)
+class MaintenanceWithdrawal:
+    """A verified edit of one announcement. A missing post is never a withdrawal."""
+
+    server: ServerRegion
+    source_url: str
+    published_at: datetime
+    observed_at: datetime
+    start_time: datetime | None = None
+    day_start: datetime | None = None
+
+    def matches_start(self, start: datetime) -> bool:
+        if self.start_time is not None and start != self.start_time:
+            return False
+        if self.day_start is None:
+            return True
+        return self.day_start <= start < self.day_start + timedelta(days=1)
+
+    def target(self, rows: Iterable[MaintenanceInfo]) -> MaintenanceInfo | None:
+        # An undated cancellation cannot disambiguate multiple live windows.
+        candidates = [
+            row for row in rows
+            if row.server == self.server and row.source_url == self.source_url
+            and self.matches_start(row.start_time)
+            and row.status != "completed"
+            and (row.end_time is None or row.end_time > self.observed_at)
+        ]
+        if len(candidates) != 1:
+            return None
+        row = candidates[0]
+        if row.unresolved_delay or row.updated_at > self.observed_at:
+            return None
+        return row
+
+
 class BaseGameAdapter(ABC):
     """Base class for game-specific adapters."""
 
@@ -90,8 +126,15 @@ class BaseGameAdapter(ABC):
     supported_servers: ClassVar[tuple[ServerRegion, ...]] = ("cn", "global")
     icon_filename: ClassVar[str] = ""
     authoritative_code_sources: ClassVar[tuple[str, ...]] = ()
+    # For these mirrors updated_at records feed generation, not request time.
+    mirrored_maintenance_sources: ClassVar[tuple[str, ...]] = ()
     # Exact fallback URLs that can fill gaps without replacing a dated primary record.
     dated_fallback_sources: ClassVar[tuple[str, ...]] = ()
+
+    @classmethod
+    def keep_primary_deadline(cls, previous: RedeemCode, incoming: RedeemCode) -> bool:
+        """Whether a weaker source must defer to a known, dated record for this code."""
+        return False
 
     def __init__(
         self,
@@ -112,6 +155,7 @@ class BaseGameAdapter(ABC):
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
         self.corroborated_keys: set[tuple[str, ServerRegion]] = set()
+        self.cancelled_posts: dict[str, MaintenanceWithdrawal] = {}
         self.source_issues: set[str] = set()
 
     def note_issue(self, scope: str) -> None:

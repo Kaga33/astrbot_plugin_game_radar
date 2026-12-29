@@ -7,6 +7,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime, timedelta
+from html.parser import HTMLParser
 from typing import Any, NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
@@ -44,6 +45,7 @@ class Article(NamedTuple):
     text: str
     url: str
     published: datetime
+    live_ids: frozenset[str] = frozenset()
 
 
 class Live(NamedTuple):
@@ -175,10 +177,39 @@ def is_recap(title: str) -> bool:
     return ("版本前瞻节目速览" in title or "情报总览" in title) and bool(program_version(title))
 
 
-def post_activity(post: dict, game: str) -> str | None:
-    """Read the post itself, never comments, related items or unrelated activity links."""
+class _ArticleLinks(HTMLParser):
+    """Keep visible event URLs and anchors, including linked images."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: list[str] = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style", "noscript"}:
+            self.hidden += 1
+        elif tag == "a" and not self.hidden:
+            self.urls.extend(value for name, value in attrs if name == "href" and value)
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style", "noscript"} and self.hidden:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.urls.extend(_LINK.findall(data))
+
+
+def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset[str]:
+    """Keep every verified link. Two conflicting IDs must never look like no link."""
     raw = str(post.get("content") or "").strip()
-    urls = _LINK.findall(raw)
+    if "<" in raw and "webstatic.mihoyo.com" in raw:
+        parser = _ArticleLinks()
+        parser.feed(raw)
+        parser.close()
+        urls = parser.urls
+    else:
+        urls = _LINK.findall(raw)
     for op in _ops(post):
         attr = op.get("attributes")
         if isinstance(attr, dict) and isinstance(attr.get("link"), str):
@@ -186,17 +217,17 @@ def post_activity(post: dict, game: str) -> str | None:
         if isinstance(op.get("insert"), str):
             urls.extend(_LINK.findall(op["insert"]))
     keys = {key for url in urls if (key := _link_id(url, game))}
-    if keys:
-        return next(iter(keys)) if len(keys) == 1 else None
-    # Some older posts only contain an event field, or an alphanumeric ID.
-    if match := re.fullmatch(r"act_id=([A-Za-z0-9]{1,40})", raw):
-        return match[1]
-    if len(urls) == 1 and (match := re.fullmatch(
-        r"https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?act_id=(ea[A-Za-z0-9]{1,36})",
-        urls[0],
-    )):
-        return match[1]
-    return None
+    # Only the original feed supports a bare event field or an older alphanumeric ID.
+    if legacy:
+        if match := re.fullmatch(r"act_id=([A-Za-z0-9]{1,40})", raw):
+            keys.add(match[1])
+        for url in urls:
+            if match := re.fullmatch(
+                r"https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?"
+                r"act_id=(ea[A-Za-z0-9]{1,36})", url,
+            ):
+                keys.add(match[1])
+    return frozenset(keys)
 
 
 async def navigator(
@@ -294,13 +325,19 @@ async def recaps(
         if keyword not in title and not (slug == "sr" and title.endswith("前瞻特别节目回顾长图")):
             continue
         body = structured_body(post)
+        links = post_activities(post, "hsr" if slug == "sr" else "zzz")
+        # An image anchor or a complete URL in an excerpt is a usable hint.
+        # Never promote the excerpt itself into a code or deadline source.
+        context = body or html_to_text(str(post.get("content") or ""))
         if (
-            not program_version(title) or "兑换码" not in body
-            or _LIMITED.search(title + body) or is_single_use_code_line(body)
+            not program_version(title) or ("兑换码" not in body and not links)
+            or _LIMITED.search(title + context) or is_single_use_code_line(context)
         ):
             continue
         url = f"https://www.miyoushe.com/{slug}/article/{post['post_id']}"
-        result.append(Article(title, body, url, date))
+        article = Article(title, body, url, date, links)
+        if history or recent_program(article, now):
+            result.append(article)
     return result
 
 

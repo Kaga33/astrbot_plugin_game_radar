@@ -18,7 +18,9 @@ from ..models import MaintenanceInfo, RedeemCode, ServerRegion
 from . import _gachafeed
 from ._maintenance import build_english_maintenance
 from ._web_utils import (
+    _MONTH_NAMES_EXPR,
     _REGION_ONLY_RE,
+    _parse_en_dt,
     extract_nextjs_article_html,
     infer_channel,
     is_en_maintenance_title,
@@ -29,7 +31,7 @@ from ._web_utils import (
     request_text,
     strip_style_script_html,
 )
-from .base import BaseGameAdapter, compute_maintenance_status
+from .base import BaseGameAdapter, MaintenanceWithdrawal, compute_maintenance_status
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
@@ -42,6 +44,7 @@ AK_ANNOUNCE_META_URL = (
 AK_GLOBAL_NEWS_URL = "https://www.arknights.global/api/resource/news/list"
 AK_GLOBAL_WEB_URL = "https://www.arknights.global/news/{nid}"
 AK_GLOBAL_POST = "https://x.com/ArknightsEN/status/"
+AK_GLOBAL_WINDOW_AHEAD = timedelta(days=14)
 AK_GLOBAL_REPOST_RSS = "https://arknights-global-news.tumblr.com/rss"
 AK_GLOBAL_REPOST_JSON = "https://arknights-global-news.tumblr.com/api/read/json"
 _REPOST_ACCOUNT = "arknights-global-news"
@@ -54,6 +57,16 @@ _REPOST_WINDOW = re.compile(
     r"|\bmaintenance period:\s*)"
     r"([A-Za-z]+ \d{1,2}(?:, 20\d\d)?)(?:\s+from\s+|,\s*)"
     r"(\d{1,2}:\d{2})\s*(?:to|[–-])\s*(\d{1,2}:\d{2})\s*\(UTC\s*-\s*7\)", re.I,
+)
+_WITHDRAWAL_DAY = re.compile(
+    rf"\b(?:{_MONTH_NAMES_EXPR})\.? \d{{1,2}}(?:, 20\d\d)?\b", re.I,
+)
+_WITHDRAWAL = re.compile(
+    rf"\bmaintenance(?: (?:(?:originally )?scheduled )?(?:for|on) {_WITHDRAWAL_DAY.pattern})? "
+    r"(?:(?:has been|is|was|will be) )?(?:cancelled|canceled|postponed)\b"
+    r"|\bwe (?:have )?(?:cancelled|canceled|postponed) (?:the |our )?"
+    r"(?:scheduled |planned |upcoming )?(?:server )?maintenance\b",
+    re.I,
 )
 _REPOST_LIMIT = 50
 _REPOST_LOOKBACK = timedelta(days=30)
@@ -99,6 +112,7 @@ class ArknightsAdapter(BaseGameAdapter):
     aliases = ("明日方舟", "方舟", "粥", "ak")
     supported_servers = ("cn", "global")
     icon_filename = "arknights.png"
+    mirrored_maintenance_sources = (AK_GLOBAL_POST,)
 
     def __init__(
         self,
@@ -373,7 +387,7 @@ class ArknightsAdapter(BaseGameAdapter):
         if (
             not start or not end or not timedelta(0) < end - start < timedelta(hours=24)
             or start < self.now - _REPOST_LOOKBACK
-            or not -timedelta(days=1) <= start - published <= timedelta(days=14)
+            or not -timedelta(days=1) <= start - published <= AK_GLOBAL_WINDOW_AHEAD
         ):
             return None
         return MaintenanceInfo(
@@ -386,22 +400,61 @@ class ArknightsAdapter(BaseGameAdapter):
         self, *, max_age: timedelta = timedelta(days=1),
     ) -> list[tuple[MaintenanceInfo, datetime]]:
         """Return scheduled ArknightsEN windows with the original announcement times."""
+        self.cancelled_posts.clear()
         payload = await _gachafeed.read_feed(self)
         feed = _gachafeed.game_feed(payload, self.game_id, self.now, max_age=max_age)
+        # A mirror can replay an old edit. Use the feed's validated observation
+        # time, not the local request time or the original post's creation time.
+        generated = _gachafeed.timestamp(payload["generatedAt"])
+        assert generated is not None  # validated by game_feed
+        observed = min(self.now, generated)
         windows = {}
-        self.cancelled_posts: set[str] = set()
+        withdrawals = {}
         for post in _gachafeed.official_posts(feed, self.game_id, self.now):
             if not re.fullmatch(r"https://x\.com/ArknightsEN/status/\d{16,20}", post.url):
                 continue
             text = " ".join(post.text.split())
-            if not text.startswith("Dear Doctor") or _REGION_ONLY_RE.search(text):
+            if (
+                not text.startswith("Dear Doctor") or _REGION_ONLY_RE.search(text)
+                or post.published > observed
+            ):
                 continue
-            if re.search(r"\bmaintenance\b.{0,80}\b(?:cancelled|canceled|postponed)\b", text, re.I):
-                self.cancelled_posts.add(post.url)
+            if withdrawal := _WITHDRAWAL.search(text):
+                # An edit can quote an old plan, speculate, or name another day.
+                # Scope date-only edits in the server's UTC-7 calendar.
+                before = re.split(r"[.!?]", text[:withdrawal.start()])[-1]
+                after = re.split(r"[.!]", text[withdrawal.end():])[0]
+                if "?" in after or re.search(
+                    r"\b(?:if|whether|unless|not|never|rumou?r|previous|last|next)\b",
+                    before + " " + after, re.I,
+                ):
+                    continue
+                days = _WITHDRAWAL_DAY.findall(text)
+                day_start = None
+                if days:
+                    day_start = _parse_en_dt(f"{days[0]} 00:00", _UTC_MINUS_7, post.published)
+                    if not day_start or len(days) != 1:
+                        continue
+                window = None
+                if _REPOST_WINDOW.search(text):
+                    window = self._repost_window(
+                        post.url, post.published, _WITHDRAWAL.sub("", text),
+                    )
+                    if not window:
+                        continue
+                elif re.search(r"\d", _WITHDRAWAL_DAY.sub("", text)):
+                    # Do not silently treat an unparsed date or time as undated.
+                    continue
+                withdrawals[post.url] = MaintenanceWithdrawal(
+                    "global", post.url, post.published, observed,
+                    window.start_time if window else None, day_start,
+                )
                 continue
             if row := self._repost_window(post.url, post.published, text):
+                row.updated_at = observed
                 windows.setdefault(row.start_time, (row, post.published))
-        return list(windows.values())
+        self.cancelled_posts.update(withdrawals)
+        return [item for item in windows.values() if item[0].source_url not in withdrawals]
 
     async def _fetch_global_social(self) -> list[MaintenanceInfo]:
         return [row for row, _ in await self.global_announcements()]

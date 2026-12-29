@@ -14,8 +14,9 @@ from pydantic import BaseModel, Field
 
 from .code_ranking import is_valid_active_code
 from .config import atomic_write_text
-from .merger import ScrapeResult
-from .models import ALL_SERVERS, CNDateTime, OptionalCNDateTime, RadarData, ServerRegion
+from .merger import MaintenanceHistory, ScrapeResult
+from .models import ALL_SERVERS, CNDateTime, OptionalCNDateTime, RadarData, RedeemCode, ServerRegion
+from .regions import item_region
 
 SnapshotKind = Literal["full", "legacy", "custom", "direct", "unknown"]
 DIRECT_GRACE = timedelta(hours=6)
@@ -90,6 +91,20 @@ def direct_code_gaps(results: Mapping[str, ScrapeResult]) -> list[tuple[str, Ser
     ]
 
 
+def _issue_scope(row: RedeemCode) -> str:
+    # Keep enough scope to recognize gaps without storing the token or user data.
+    kind = "ascii" if row.code.isascii() else "cjk"
+    reissue = row.reissue_published_at is not None
+    token = source_key(f"{item_region(row)}:{row.code}:{reissue}")
+    return f"{row.game_id}/{row.server}/{kind}/{token}"
+
+
+def _issue_end(row: RedeemCode) -> datetime | None:
+    if row.status == "expired" and (not row.expire_at or row.updated_at < row.expire_at):
+        return row.updated_at
+    return row.expire_at
+
+
 class SnapshotMeta(BaseModel):
     """The publication clock must survive local expiry transitions and restarts."""
 
@@ -108,6 +123,51 @@ class SnapshotMeta(BaseModel):
     project_games: list[str] = Field(default_factory=list)
     issues: list[str] = Field(default_factory=list)
     code_gaps: list[tuple[str, ServerRegion]] = Field(default_factory=list)
+    issue_windows: dict[str, tuple[CNDateTime, OptionalCNDateTime]] = Field(default_factory=dict)
+    maintenance_history: MaintenanceHistory = Field(default_factory=MaintenanceHistory)
+
+    def link_issues(
+        self, previous: SnapshotMeta, history: RadarData | None, current: RadarData,
+    ) -> None:
+        """Keep the original local key only for overlapping observations of the same issue."""
+        if not history or (previous.full_source and previous.full_source != self.full_source):
+            return
+        windows = {
+            _issue_scope(row): (row.issue_started_at, _issue_end(row))
+            for game in history.games.values() for row in game.codes
+        }
+        windows.update(previous.issue_windows)
+        # A legacy feed or failed inventory cannot disprove a missing issue.
+        gaps = tuple(f"{gid}/{server}/" for gid, server in self.code_gaps)
+        self.issue_windows = {
+            k: v for k, v in windows.items()
+            if (self.kind == "legacy" and "/cjk/" in k) or k.startswith(gaps)
+        }
+        for game in current.games.values():
+            for row in game.codes:
+                key = _issue_scope(row)
+                self.issue_windows.pop(key, None)
+                if key not in windows:
+                    continue
+                start, end = windows[key]
+                issued = row.issue_started_at
+                if start == issued or (end and issued >= end):
+                    continue
+                current_end = _issue_end(row)
+                if current_end and current_end <= start:
+                    continue
+                self.issue_windows[key] = (start, current_end)
+
+    def with_issue_keys(self, data: RadarData) -> RadarData:
+        """Annotate a read view without changing public records or their expiration clocks."""
+        if not self.issue_windows:
+            return data
+        view = data.model_copy(deep=True)
+        for game in view.games.values():
+            for row in game.codes:
+                if window := self.issue_windows.get(_issue_scope(row)):
+                    row._local_issue_at = window[0]
+        return view
 
     @classmethod
     def load(cls, path: Path, cache: Path) -> SnapshotMeta:
@@ -158,21 +218,28 @@ class SnapshotMeta(BaseModel):
             raise SnapshotRejected("游戏字段不一致")
         if project and not (set(self.project_games) & known_games).issubset(coverage):
             raise SnapshotRejected("项目快照缺少已收录游戏")
-        if data.generated_at > now + timedelta(minutes=5):
+        latest_allowed = now + timedelta(minutes=5)
+        if data.generated_at > latest_allowed:
             raise SnapshotRejected("快照时间在未来")
         if (
             project and self.kind == "direct" and self.direct_changed_at
             and timedelta(0) <= now - self.direct_changed_at < DIRECT_GRACE
             and any(
-                data.generated_at <= version <= now + timedelta(minutes=5)
+                data.generated_at <= version <= latest_allowed
                 for fmt in ("full", "legacy")
                 if (version := self.versions.get(source_key(f"project/{fmt}")))
             )
         ):
             raise BehindDirect("仍为直连前的版本，暂用直连缓存")
-        previous = self.versions.get(source)
-        if previous and data.generated_at < previous <= now + timedelta(minutes=5):
-            raise SnapshotRejected("旧版镜像")
+        # Our legacy file is filtered from the full snapshot. It can keep an
+        # older timestamp after Chinese-only changes, never a newer one.
+        clocks = [source]
+        if project and kind == "full":
+            clocks.append(source_key("project/legacy"))
+        for key in clocks:
+            previous = self.versions.get(key)
+            if previous and data.generated_at < previous <= latest_allowed:
+                raise SnapshotRejected("旧版镜像")
         same_feed = self.full_source == full_source
         return SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind=kind, source=source,
@@ -181,6 +248,10 @@ class SnapshotMeta(BaseModel):
             full_digest=self.full_digest if same_feed else "",
             versions={**self.versions, source: data.generated_at}, project=project,
             coverage=coverage, project_games=coverage if project else self.project_games,
+            maintenance_history=(
+                self.maintenance_history.model_copy(deep=True)
+                if same_feed or (project and self.kind == "direct") else MaintenanceHistory()
+            ),
             issues=list(issues),
         )
 

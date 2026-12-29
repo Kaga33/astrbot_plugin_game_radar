@@ -958,7 +958,9 @@ class GameRadarPlugin(Star):
             watch = self.service.global_watch
             if watch.due(now_cn()):
                 await watch.check(now_cn())
-                data = watch.overlay(data, now_cn())
+                data = watch.overlay(
+                    data, now_cn(), withdrawals=self.service.snapshot.maintenance_history.withdrawn,
+                )
         if not self.subscriptions.list_targets():
             # The last user may have unsubscribed while the refresh was in flight.
             return 0

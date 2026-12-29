@@ -50,6 +50,16 @@ jobs:
             git worktree add --orphan -b data _data_branch
           fi
 
+      # A withdrawn post disappears from both public files. Keep its observation
+      # clock separately so that a delayed mirror cannot reinsert the old notice.
+      - name: Restore maintenance observations
+        id: maintenance
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/.latest_v2.json.maintenance.json
+          key: radar-maintenance-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: radar-maintenance-v1-
+
       - name: Run radar update
         run: |
           uv run --frozen --no-dev python -m src.main --readme-out _data_branch/README.md
@@ -79,3 +89,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore(data): update game radar snapshot [skip ci]"
           git -C .. push origin refs/heads/data:refs/heads/data
+
+      - name: Save changed maintenance observations
+        if: >-
+          hashFiles('data/.latest_v2.json.maintenance.json') != '' &&
+          steps.maintenance.outputs.cache-matched-key !=
+          format('radar-maintenance-v1-{0}', hashFiles('data/.latest_v2.json.maintenance.json'))
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/.latest_v2.json.maintenance.json
+          key: radar-maintenance-v1-${{ hashFiles('data/.latest_v2.json.maintenance.json') }}
