@@ -1,0 +1,76 @@
+{
+  "hsr": {
+    "user": {"uid": "288909600"},
+    "post": {
+      "game_id": 6,
+      "uid": "288909600",
+      "post_id": "10010",
+      "subject": "4.8版本前瞻节目速览",
+      "post_status": {"is_official": true, "post_status": 0},
+      "is_deleted": 0,
+      "created_at": 1796994000,
+      "content": "本次前瞻特别节目兑换码（星琼*300）： SAMPLEHSR101 SAMPLEHS",
+      "structured_content": "[{\"insert\":\"本次前瞻特别节目兑换码（星琼*300）：\\nSAMPLEHSR101\\nSAMPLEHSR102\\n\"},{\"insert\":\"SAMPLEHSR103\\n*兑换码将于2026年12月14日 00:00:00失效。\\n\"}]"
+    }
+  },
+  "zzz": {
+    "user": {"uid": "152039148"},
+    "post": {
+      "game_id": 8,
+      "uid": "152039148",
+      "post_id": "10020",
+      "subject": "情报总览丨《绝区零》3.4 版本「示例」",
+      "post_status": {"is_official": true, "post_status": 0},
+      "is_deleted": 0,
+      "created_at": 1795175280,
+      "structured_content": "[{\"insert\":\"全新版本12月2日上线！\\n本次特别节目中的兑换码将于11月22日 23:59:59失效。\\n\"},{\"insert\":{\"image\":\"1\"}}]"
+    }
+  },
+  "tools": {
+    "retcode": 0,
+    "data": {
+      "list": [{
+        "type": "WEB_GTOOL_PC",
+        "navigators": [
+          {
+            "name": "回归有奖",
+            "is_online": true,
+            "online_ts": "1795159800",
+            "offline_ts": "1795363200",
+            "web_path": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202601010000000002"
+          },
+          {
+            "name": "直播兑换码",
+            "is_online": true,
+            "online_ts": "1795159800",
+            "offline_ts": "1795363200",
+            "web_path": "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202601010000000001&game_biz=nap"
+          }
+        ]
+      }]
+    }
+  },
+  "index": {
+    "retcode": 0,
+    "data": {
+      "game": "nap",
+      "live": {
+        "title": "《绝区零》3.4版本前瞻特别节目",
+        "code_ver": "sample34",
+        "start": "2026-11-20 18:00:00",
+        "end": "2026-11-20 19:45:00",
+        "is_end": true
+      }
+    }
+  },
+  "refresh": {
+    "retcode": 0,
+    "data": {
+      "code_list": [
+        {"title": "<p>菲林<span>*300</span></p><p>丁尼*30000</p>", "code": "SAMPLEZZZ001", "to_get_time": "1795172190"},
+        {"title": "第二轮", "code": ""},
+        {"title": "第三轮", "code": "未公布"}
+      ]
+    }
+  }
+}

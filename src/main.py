@@ -12,6 +12,7 @@ from .briefing import scoped_data, today
 from .card_renderer import export_card_artifact
 from .code_ranking import is_valid_active_code
 from .config import LATEST_PATH, MANUAL_PATH, README_PATH, now_cn
+from .hoyo_audit import audit_hoyo_cn
 from .http_client import build_client
 from .llm_parser import LLMParser
 from .logger import logger
@@ -258,6 +259,10 @@ def main(argv: list[str] | None = None) -> int:
         help="单独读取公开的 Pocket Tactics 清单，与本地原神国际服快照核对，不写入数据",
     )
     parser.add_argument(
+        "--audit-hoyo-cn", action="store_true",
+        help="只读核对星铁、绝区零国服的官号前瞻期限、社区清单时效与本地收录情况",
+    )
+    parser.add_argument(
         "--snapshot", type=Path, help="指定卡片导出或来源核对使用的本地快照",
     )
     parser.add_argument(
@@ -311,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.audit_upstream:
         if (
-            exports or args.audit_genshin or args.only_game or args.snapshot
+            exports or args.audit_genshin or args.audit_hoyo_cn or args.only_game or args.snapshot
             or args.out or args.full_out or args.readme_out
         ):
             logger.error("云端任务核对请单独运行，无需指定快照或输出路径")
@@ -320,20 +325,31 @@ def main(argv: list[str] | None = None) -> int:
         print("Update Radar · 北京时间")
         print(check.report())
         return 0 if check.available else 1
-    if args.audit_genshin:
-        if exports or args.only_game or args.out or args.full_out or args.readme_out:
+    if args.audit_genshin or args.audit_hoyo_cn:
+        if (
+            exports or args.only_game or args.out or args.full_out or args.readme_out
+            or (args.audit_genshin and args.audit_hoyo_cn)
+        ):
             logger.error("来源核对请单独运行，可以用 --snapshot 选择本地快照")
             return 2
         data = load_history(args.snapshot) if args.snapshot else _load_best_history(LATEST_PATH)
-        if not data or "genshin" not in data.games:
+        if args.audit_genshin and (not data or "genshin" not in data.games):
             logger.error("未找到包含原神的本地快照")
+            return 1
+        if args.snapshot and not data:
+            logger.error("无法核对指定快照")
             return 1
         now = now_cn()
         try:
-            manual = load_manual(MANUAL_PATH)
-            current = merge(data, {}, ManualOverride(), discover_adapters(), now)
-            current._published_at = data.generated_at
-            print(asyncio.run(audit_genshin(current, manual, now)))
+            current = None
+            if data:
+                current = merge(data, {}, ManualOverride(), discover_adapters(), now)
+                current._published_at = data.generated_at
+            if args.audit_hoyo_cn:
+                report, complete = asyncio.run(audit_hoyo_cn(current, now))
+                print(report)
+                return 0 if complete else 1
+            print(asyncio.run(audit_genshin(current, load_manual(MANUAL_PATH), now)))
         except Exception as exc:
             logger.warning("独立核对暂不可用，未修改快照或推送（%s）", type(exc).__name__)
             return 1

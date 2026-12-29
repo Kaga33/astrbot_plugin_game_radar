@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import unicodedata
-from collections.abc import Iterator
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
@@ -20,8 +18,10 @@ from ..extractors import (
 )
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
-from ..models import MaintenanceInfo, RedeemCode, is_valid_redeem_code
-from . import _gachafeed
+from ..models import MaintenanceInfo, RedeemCode
+from . import _bwiki, _gachafeed, _gachage, _miyolive, _taptap
+from ._miyolive import Article as _CNArticle
+from ._miyolive import program_version as _program_version
 from ._web_utils import (
     extract_ali213_cn_scoped_text,
     fetch_prydwen_codes,
@@ -40,14 +40,11 @@ MIYOUSHE_NEWS_URL = "https://bbs-api.miyoushe.com/painter/wapi/getNewsList"
 MIYOUSHE_USER_POST_URL = "https://bbs-api.miyoushe.com/post/wapi/userPost"
 MIYOUSHE_POST_FULL_URL = "https://bbs-api.miyoushe.com/post/wapi/getPostFull"
 MIYOUSHE_POST_WEB_URL = "https://www.miyoushe.com/{slug}/article/{pid}"
-MIYOUSHE_HEADERS = {
-    "Referer": "https://www.miyoushe.com/",
-    "Origin": "https://www.miyoushe.com",
-}
+MIYOUSHE_HEADERS = _miyolive.HEADERS
 
-MIYOLIVE_INDEX_URL = "https://api-takumi.mihoyo.com/event/miyolive/index"
-MIYOLIVE_REFRESH_URL = "https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode"
-MIYOLIVE_WEB_URL = "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id={act_id}"
+MIYOLIVE_INDEX_URL = _miyolive.INDEX
+MIYOLIVE_REFRESH_URL = _miyolive.REFRESH
+MIYOLIVE_WEB_URL = _miyolive.WEB
 
 HOYOLAB_NEWS_URL = "https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList"
 HOYOLAB_POST_FULL_URL = "https://bbs-api-os.hoyolab.com/community/post/wapi/getPostFull"
@@ -58,7 +55,6 @@ HOYOLAB_HEADERS = {
     "Origin": "https://www.hoyolab.com",
 }
 
-_ACT_ID_RE = re.compile(r"act_id=([A-Za-z0-9]+)")
 _PATCH_NOTES_BODY_RE = re.compile(r"\n(?:【版本全新内容】|〓本次更新内容〓|▌版本全新内容)")
 
 # Public news feeds used by the three mainland websites. Each app has its own
@@ -82,21 +78,7 @@ _CODE_LINE = re.compile(
 )
 
 
-class _CNArticle(NamedTuple):
-    title: str
-    text: str
-    url: str
-    published: datetime
-
-
-def _program_version(title: str) -> str | None:
-    if not re.search(
-        r"前瞻特别节目|情报总览|前瞻直播|版本前瞻|直播兑换码|\d+\.\d+\s*前瞻|special program",
-        title, re.I,
-    ):
-        return None
-    match = re.search(r"(?<![\d.])(\d+\.\d+)(?![\d.])", title)
-    return match[1] if match else None
+_PROGRAM_APPS = {"hsr": "224267", "zzz": "234493"}
 
 
 def _cms_code_text(article: _CNArticle) -> str:
@@ -116,7 +98,7 @@ def _cms_code_text(article: _CNArticle) -> str:
     )
 
 
-def _program_deadlines(posts: list[_CNArticle]) -> dict[str, str]:
+def _program_deadlines(posts: list[_CNArticle]) -> dict[str, dict[datetime, str]]:
     """Only a code-specific deadline can corroborate a same-version CN program."""
     dates: dict[str, dict[datetime, str]] = {}
     for article in posts:
@@ -135,7 +117,7 @@ def _program_deadlines(posts: list[_CNArticle]) -> dict[str, str]:
                 continue
             if date and timedelta(0) <= date - article.published <= timedelta(days=14):
                 dates.setdefault(version, {})[date] = line
-    return {v: next(iter(d.values())) for v, d in dates.items() if len(d) == 1}
+    return dates
 
 
 def _cms_codes(text: str) -> list[tuple[str, str, None]]:
@@ -192,7 +174,10 @@ def _compact_text(text: str) -> str:
 
 def _published(post: dict[str, Any], now: datetime) -> datetime | None:
     created = post.get("created_at")
-    return datetime.fromtimestamp(float(created), tz=now.tzinfo) if created else None
+    try:
+        return datetime.fromtimestamp(float(created), tz=now.tzinfo) if created else None
+    except (OverflowError, OSError, ValueError, TypeError):
+        return None
 
 
 def _same_program(first: str, second: str) -> bool:
@@ -239,19 +224,7 @@ def _cms_maintenance_text(article: _CNArticle) -> str:
     return _trim_maintenance_patch_notes(text, article.title)
 
 
-def _gachage_cards(panel: str) -> Iterator[str]:
-    """Bound each card to its own closing div, including nested reward blocks."""
-    start = depth = 0
-    for token in re.finditer(r"</?div\b[^>]*>", panel, re.I):
-        if depth:
-            depth += -1 if token[0].startswith("</") else 1
-            if not depth:
-                yield panel[start:token.start()]
-        elif opening := re.match(r'<div\b[^>]*class="card code-row\b', token[0]):
-            start = token.start() + opening.end()
-            depth = 1
-    if depth:
-        raise ValueError("Gachage 码卡片内容不完整")
+_gachage_cards = _gachage.iter_cards
 
 
 def _extract_post_text(post: dict[str, Any]) -> str:
@@ -260,26 +233,18 @@ def _extract_post_text(post: dict[str, Any]) -> str:
     if raw_content and raw_content not in {"zh-cn", "en-us"}:
         parts.append(html_to_text(raw_content))
 
-    structured = post.get("structured_content")
-    if isinstance(structured, str) and structured.strip().startswith("["):
-        try:
-            ops = json.loads(structured)
-            buf: list[str] = []
-            for op in ops:
-                if isinstance(op, dict) and isinstance(op.get("insert"), str):
-                    buf.append(op["insert"])
-            st_text = "".join(buf).strip()
-            if st_text:
-                # userPost's 100-character excerpt can end in the middle of a
-                # code. Prefer the structured body over a matching short prefix.
-                excerpt = _compact_text("\n".join(parts))
-                body = _compact_text(st_text)
-                if body.startswith(excerpt):
-                    return st_text
-                if body not in excerpt:
-                    parts.append(st_text)
-        except ValueError:
-            pass
+    st_text = _miyolive.structured_body(post)
+    if st_text:
+        # A short excerpt can end mid-token or predate a correction.
+        excerpt = _compact_text("\n".join(parts))
+        body = _compact_text(st_text)
+        if body.startswith(excerpt) or (
+            body not in excerpt and "兑换码" in st_text
+            and _program_version(str(post.get("subject") or ""))
+        ):
+            return st_text
+        if body not in excerpt:
+            parts.append(st_text)
     return "\n".join(p for p in parts if p).strip()
 
 
@@ -341,6 +306,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         self._hoyolab_news: dict[int, list[dict[str, Any]]] = {}
         self.hoyolab = HoYoLabRequests()
         self._blocked_details: set[str] = set()
+        self._program_blocked = False
+        self._publisher_posts: set[str] = set()
         self._cms_lock = asyncio.Lock()
         self._cms_articles: list[_CNArticle] | None = None
         self._cms_failed = False
@@ -442,6 +409,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         """Collect recent CN official posts from userPost and painter getNewsList."""
         cutoff_ts = (self.now - timedelta(days=30)).timestamp()
         posts_by_id: dict[str, dict[str, Any]] = {}
+        self._publisher_posts.clear()
         ok_calls = 0
         last_exc: Exception | None = None
 
@@ -460,9 +428,12 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 created = float(post.get("created_at") or 0)
                 if pid and (created == 0 or created >= cutoff_ts):
                     posts_by_id[pid] = post
+                    self._publisher_posts.add(pid)
             ok_calls += 1
         except Exception as exc:
             last_exc = exc
+            if is_http_status(exc, 403) or is_http_status(exc, 429):
+                self._program_blocked = True
             self.note_issue("cn/米游社官号")
             logger.warning("[%s] 官号动态获取失败：%s", self.game_id, format_http_error(exc))
 
@@ -478,6 +449,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 ok_calls += 1
             except Exception as exc:
                 last_exc = exc
+                if is_http_status(exc, 403) or is_http_status(exc, 429):
+                    self._program_blocked = True
                 self.note_issue(f"cn/米游社-{news_type}")
                 logger.warning(
                     "[%s] 资讯 type=%d 获取失败：%s",
@@ -498,12 +471,23 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         url = HOYOLAB_POST_FULL_URL if international else MIYOUSHE_POST_FULL_URL
         scope = "global/HoYoLAB-detail" if international else "cn/米游社详情"
         pid = str(p.get("post_id", ""))
-        match = _ACT_ID_RE.search(json.dumps(p, ensure_ascii=False))
-        act_id = match[1] if match else None
+        act_id = None if international else _miyolive.post_activity(p, self.game_id)
+        fallback = _extract_post_text(p)
+        if (
+            not international and self.game_id in _PROGRAM_APPS
+            and _miyolive.is_recap(str(p.get("subject") or ""))
+        ):
+            # List excerpts can stop in the middle of the second code. Keep
+            # complete deadline-only lines, never take a token from an excerpt.
+            fallback = _miyolive.structured_body(p) or "\n".join(
+                line for line in fallback.splitlines()
+                if re.search(r"兑换码将于[^。\n]{1,48}(?:失效|过期)", line)
+                and not re.search(r"[a-zA-Z0-9]{6,}", line)
+            )
         async with self._sem:
             if url in self._blocked_details or (international and self.hoyolab.blocked):
                 self.note_issue(scope)
-                return _extract_post_text(p), act_id
+                return fallback, act_id
             retcode = None
             try:
                 if international:
@@ -520,14 +504,25 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     raise ValueError("详情未返回帖子")
                 if full_post.get("post_id") and str(full_post["post_id"]) != pid:
                     raise ValueError("详情与列表的帖子编号不符")
-                if not international and not act_id:
-                    if found := _ACT_ID_RE.search(json.dumps(full_resp, ensure_ascii=False)):
-                        act_id = found[1]
-                return _extract_post_text(full_post) or _extract_post_text(p), act_id
+                if not international:
+                    if self.game_id in _PROGRAM_APPS and not self._cn_identity_matches(full_post):
+                        raise ValueError("详情与游戏或官方账号不符")
+                    if (
+                        str(full_post.get("post_id")) == pid
+                        and str(full_post.get("uid")) == self.miyoushe_official_uid
+                        and str(full_post.get("game_id")) == self.miyoushe_gids
+                    ):
+                        if _program_version(str(p.get("subject") or "")) != _program_version(
+                            str(full_post.get("subject") or "")
+                        ):
+                            raise ValueError("前瞻详情与列表的版本不符")
+                        self._publisher_posts.add(pid)
+                    act_id = _miyolive.post_activity(full_post, self.game_id) or act_id
+                return _extract_post_text(full_post) or fallback, act_id
             except Exception as exc:
                 self.note_issue(scope)
                 if international and self.hoyolab.blocked:
-                    return _extract_post_text(p), act_id
+                    return fallback, act_id
                 reason = format_http_error(exc)
                 if (
                     is_http_status(exc, 403) or is_http_status(exc, 429)
@@ -538,7 +533,16 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     self._blocked_details.add(url)
                 else:
                     logger.warning("[%s] %s %s：%s", self.game_id, scope, pid, reason)
-                return _extract_post_text(p), act_id
+                return fallback, act_id
+
+    def _cn_identity_matches(self, post: dict[str, Any]) -> bool:
+        # The news index uses 0 for both fields. Never override a known mismatch.
+        uid = str(post.get("uid") or "0")
+        game = str(post.get("game_id") or "0")
+        return (
+            uid in ("0", self.miyoushe_official_uid)
+            and game in ("0", self.miyoushe_gids) and not post.get("is_deleted")
+        )
 
     async def _fetch_miyoushe_post_detail(
         self, p: dict[str, Any]
@@ -567,46 +571,12 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         return str(p.get("post_id", "")), str(p.get("subject", "")), text
 
     def _community_panel(
-        self, page: str, region: str
+        self, page: str, region: str,
     ) -> tuple[list[tuple[str, str, datetime | None]], set[str]]:
-        section = re.search(
-            rf'<section\b[^>]*data-panel="{re.escape(region)}"[^>]*>(.*?)</section>', page, re.S
-        )
-        if not section:
-            raise ValueError(f"Gachage {region}分区缺失")
-        checked = re.search(r"最近核实[：:]\s*(\d{4}-\d{2}-\d{2})", html_to_text(section[1]))
-        verified = parse_iso_to_cn(checked[1]) if checked else None
-        if not verified or not timedelta(0) <= self.now - verified < timedelta(days=30):
+        panel = _gachage.inspect_panel(page, region, self.now)
+        if not panel.fresh(self.now):
             raise ValueError(f"Gachage {region}清单检查日期缺失或过旧")
-
-        cards = list(_gachage_cards(section[1]))
-        if not cards:
-            raise ValueError(f"Gachage {region}码清单缺失")
-        results: list[tuple[str, str, datetime | None]] = []
-        expired: set[str] = set()
-        for card in cards:
-            row = re.match(
-                r'([^"]*)"\s+data-code-row="([^"]+)"\s+data-expires(?:="([^"]*)")?>', card
-            )
-            rewards = re.search(r'<div class="rewards">(.*?)</div>', card, re.S)
-            if not row or not rewards or not is_valid_redeem_code(row[2]):
-                raise ValueError(f"Gachage {region}码字段缺失")
-            code = row[2].strip().upper()
-            expiry = parse_iso_to_cn(row[3])
-            if row[3] and not expiry:
-                raise ValueError(f"Gachage {region}码日期异常")
-            if (
-                "is-expired" in row[1].split()
-                or re.search(r'class="[^"]*expired-tag"(?![^>]*\bhidden\b)', card)
-                or (expiry and expiry <= self.now)
-            ):
-                expired.add(code)
-                continue
-            if re.search(r"unverified|待核实|仅限|限量|国际服专属", card):
-                continue
-            if expiry or re.search("长期码|全服通用", card):
-                results.append((code, html_to_text(rewards[1]), expiry))
-        return results, expired
+        return panel.listed, panel.expired
 
     async def _cn_community_codes(self) -> list[RedeemCode]:
         """Only import CN rows. The international panel can cross-check the primary."""
@@ -637,6 +607,168 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
     async def _global_supplement(self) -> list[RedeemCode] | None:
         return None
 
+    def _program_issue(self, source: str, exc: Exception) -> None:
+        self.note_issue(f"cn/{source}")
+        if source.startswith("米游社") and (
+            isinstance(exc, _miyolive.Restricted)
+            or is_http_status(exc, 403) or is_http_status(exc, 429)
+        ):
+            self._program_blocked = True
+        logger.info("[%s] %s 已跳过：%s", self.game_id, source, format_http_error(exc))
+
+    async def _live_codes(
+        self, key: str, version: str, *, deadline: datetime | None = None,
+        related: list[str] | None = None,
+    ) -> list[RedeemCode]:
+        try:
+            live = await _miyolive.read_live(
+                self.client, self.game_id, key, version, self.now, discovered=related is None,
+            )
+            if not live or not live.codes:
+                return []
+            rows = await self.build_codes_from_text(
+                title=live.title, text="", source_url=MIYOLIVE_WEB_URL.format(act_id=key),
+                server="cn", channel="前瞻直播", published_at=live.start,
+                extra_expiry_texts=related or (),
+                structured_codes=[(code, reward, deadline) for code, reward, _ in live.codes],
+            )
+            for item in rows:
+                if not item.expire_at and live.end and self.now - live.end > timedelta(days=2):
+                    item.tags.append("往期")
+            return rows
+        except Exception as exc:
+            self._program_issue("miyolive", exc)
+            return []
+
+    def _apply_program_dates(
+        self, codes: dict[str, RedeemCode], deadlines: dict[str, dict[datetime, str]],
+    ) -> None:
+        """Reconcile only same-version CN rows, before any community inventories."""
+        for key, row in list(codes.items()):
+            dates = deadlines.get(_program_version(row.source_title) or "")
+            if not dates or row.server != "cn":
+                continue
+            if len(dates) > 1:
+                self.note_issue("cn/前瞻期限不一")
+                del codes[key]
+            elif row.expire_at is None:
+                deadline = next(iter(dates))
+                codes[key] = row.model_copy(update={
+                    "expire_at": deadline, "status": "active" if deadline > self.now else "expired",
+                })
+
+    async def _recover_program(
+        self, articles: list[_CNArticle], codes: dict[str, RedeemCode],
+        *, checked_live: bool, lists_available: bool, teaser_links: dict[str, str],
+    ) -> list[RedeemCode]:
+        """Recover one current CN program. Recaps are never a full-server inventory."""
+        recent = [a for a in articles if _miyolive.recent_program(a, self.now)]
+        announced = {
+            v for a in articles if (v := _miyolive.announced_program(a, self.now))
+        }
+        if not recent and not announced and lists_available:
+            return []
+        deadlines = _program_deadlines(recent)
+        self._apply_program_dates(codes, deadlines)
+        if any(
+            row.server == "cn" and row.expire_at and row.expire_at > self.now
+            and any(_same_program(row.source_title, a.title) for a in recent)
+            for row in codes.values()
+        ):
+            return []
+
+        # Prefer the full publisher recap if the news index rolled over or the
+        # detail API only supplied a truncated excerpt.
+        recaps = [
+            a for a in recent
+            if _miyolive.is_recap(a.title) and _miyolive.recap_codes(_cms_code_text(a))
+        ]
+        search_available = True
+        if not self._program_blocked and (not deadlines or self.game_id == "hsr" and not recaps):
+            try:
+                fetched = await _miyolive.recaps(
+                    self.client, self.miyoushe_gids, self.miyoushe_official_uid,
+                    self.miyoushe_board_slug, self.now,
+                )
+                recent.extend(fetched)
+                recaps.extend(a for a in fetched if _miyolive.is_recap(a.title))
+            except Exception as exc:
+                self._program_issue("米游社前瞻速览", exc)
+                search_available = False
+        deadlines = _program_deadlines(recent)
+        if not deadlines:
+            # These are the publisher's own cross-posts. Do not parse player
+            # comments, video descriptions or picture URLs as codes.
+            try:
+                async for title, body, url, date in _taptap.official_posts(
+                    self.client, _PROGRAM_APPS[self.game_id], "type=official",
+                    re.compile("前瞻特别节目回顾|情报总览"), limit=2,
+                ):
+                    item = _CNArticle(title, body, url, date)
+                    if _miyolive.recent_program(item, self.now):
+                        recent.append(item)
+            except Exception as exc:
+                self._program_issue("TapTap前瞻", exc)
+            deadlines = _program_deadlines(recent)
+        versions = announced | {_program_version(a.title) for a in recent}
+        if len(versions) != 1 or not (version := next(iter(versions))):
+            return []
+        dates = deadlines.get(version, {})
+        self._apply_program_dates(codes, deadlines)
+        if len(dates) != 1:
+            if dates:
+                self.note_issue("cn/前瞻期限不一")
+            return []
+        deadline = next(iter(dates))
+        if not self.now < deadline <= self.now + timedelta(days=4):
+            return []
+
+        for article in recaps:
+            tokens = _miyolive.recap_codes(_cms_code_text(article))
+            if tokens:
+                return await self.build_codes_from_text(
+                    title=article.title, text="", source_url=article.url, server="cn",
+                    published_at=article.published, channel="前瞻直播",
+                    structured_codes=[(code, reward, deadline) for code, reward, _ in tokens],
+                )
+        if not checked_live:
+            links = [key for key, v in teaser_links.items() if v == version]
+            if len(links) > 1:
+                self.note_issue("cn/前瞻入口不一")
+                return []
+            key = links[0] if links else None
+            if not key and self.game_id == "hsr" and search_available and not self._program_blocked:
+                try:
+                    key = await _miyolive.hsr_discussion(self.client, version, self.now)
+                except Exception as exc:
+                    self._program_issue("米游社前瞻讨论", exc)
+                    if isinstance(exc, _miyolive.ConflictingEvents):
+                        return []
+            if not key and not self._program_blocked:
+                try:
+                    key = await _miyolive.navigator(
+                        self.client, self.game_id, self.miyoushe_gids, self.now,
+                    )
+                except Exception as exc:
+                    self._program_issue("米游社直播入口", exc)
+                    if isinstance(exc, _miyolive.ConflictingEvents):
+                        return []
+            if key:
+                # Do not let a community row override an event that explicitly
+                # has no released codes, or revealed a different game/version.
+                return await self._live_codes(key, version, deadline=deadline)
+        if self.game_id == "zzz" and not checked_live:
+            try:
+                rows = await _bwiki.zzz_preview(self.client, self.now, version, deadline)
+                return await self.build_codes_from_text(
+                    title=f"绝区零 {version} 前瞻 · BWIKI 国服（社区）",
+                    text="", source_url=_bwiki.URLS["zzz"], server="cn",
+                    channel="前瞻直播", structured_codes=rows,
+                )
+            except Exception as exc:
+                self._program_issue("BWIKI前瞻", exc)
+        return []
+
     async def fetch_codes(self) -> list[RedeemCode]:
         self.reset_authoritative_code_scopes()
         codes_by_key: dict[str, RedeemCode] = {}
@@ -644,15 +776,28 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         last_exc: Exception | None = None
         articles = await self._cn_cms()
         deadlines = _program_deadlines(articles or [])
+        program_posts = list(articles or [])
+        checked_live = False
+        teaser_links: dict[str, str] = {}
+        posts: list[dict[str, Any]] = []
+        article_links: dict[tuple[str, str], str] = {}
 
         def deadline_for(title: str) -> list[str]:
-            hint = deadlines.get(_program_version(title) or "")
-            return [hint] if hint else []
+            dates = deadlines.get(_program_version(title) or "", {})
+            return list(dates.values()) if len(dates) == 1 else []
 
         # Source 1 (CN): Miyoushe posts + miyolive structured endpoint
         try:
             posts = await self._collect_miyoushe_posts()
-            candidates = [p for p in posts if _code_candidate(str(p.get("subject", "")))]
+            candidates = [
+                p for p in posts if _code_candidate(str(p.get("subject", "")))
+                and (
+                    self.game_id not in _PROGRAM_APPS or (
+                        self._cn_identity_matches(p)
+                        and re.fullmatch(r"[1-9][0-9]{0,19}", str(p.get("post_id")))
+                    )
+                )
+            ]
             candidates.sort(key=lambda p: _post_priority(str(p.get("subject") or "")))
             candidates = candidates[:10]
             published = {str(p.get("post_id")): _published(p, self.now) for p in candidates}
@@ -664,75 +809,61 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
 
             detail_results = await self._miyoushe_details(candidates)
             fetched_posts: list[tuple[str, str, str, str]] = []
-            act_id: str | None = None
-            act_title = ""
+            live_links: dict[str, str] = {}
             for pid, subj, text, url, hit_act_id in detail_results:
-                if act_id is None and hit_act_id is not None:
-                    act_id = hit_act_id
-                    act_title = subj
+                date = published.get(pid)
+                if date and date > self.now:
+                    continue
+                if self.game_id in _PROGRAM_APPS:
+                    if "前瞻特别节目预告" in subj:
+                        if date and (pid in self._publisher_posts or pid in official_ids):
+                            teaser = _CNArticle(subj, text, url, date)
+                            program_posts.append(teaser)
+                            if hit_act_id and (v := _miyolive.announced_program(teaser, self.now)):
+                                teaser_links[hit_act_id] = v
+                        continue
+                    if re.search(r"抽奖|征集|前瞻讨论|私信|邀请码", subj):
+                        continue
+                    text = _cms_code_text(_CNArticle(subj, text, url, date or self.now))
+                    if pid not in self._publisher_posts and pid not in official_ids:
+                        # Keep a display link only if the website independently
+                        # supplies the very same title and code below.
+                        for token, _, _ in _cms_codes(text):
+                            article_links[_compact_text(subj), token] = url
+                        text, hit_act_id = "", None
+                    if date:
+                        program_posts.append(_CNArticle(subj, text, url, date))
+                if hit_act_id and (version := _program_version(subj)):
+                    live_links[hit_act_id] = version
                 fetched_posts.append((pid, subj, text, url))
 
-            # 1a: Structured miyolive livestream codes if act_id discovered
-            if act_id:
-                try:
-                    idx = await request_json(
-                        self.client,
-                        "GET",
-                        MIYOLIVE_INDEX_URL,
-                        headers={"x-rpc-act_id": act_id},
-                    )
-                    live = (idx.get("data") or {}).get("live") or {}
-                    code_ver = live.get("code_ver")
-                    live_title = str(
-                        live.get("title") or act_title or self.livestream_default_title
-                    )
-                    if code_ver:
-                        rc = await request_json(
-                            self.client,
-                            "GET",
-                            MIYOLIVE_REFRESH_URL,
-                            params={"version": code_ver, "time": str(int(self.now.timestamp()))},
-                            headers={"x-rpc-act_id": act_id},
-                        )
-                        code_list = (rc.get("data") or {}).get("code_list") or []
-                        structured: list[tuple[str, str, None]] = []
-                        for entry in code_list:
-                            c = str(entry.get("code") or "").strip().upper()
-                            if not c:
-                                continue
-                            rewards = html_to_text(str(entry.get("title") or ""))
-                            structured.append((c, rewards, None))
+            if self.game_id in _PROGRAM_APPS:
+                deadlines = _program_deadlines([
+                    a for a in program_posts if "前瞻特别节目预告" not in a.title
+                ])
 
-                        if structured:
-                            live_end = parse_iso_to_cn(live.get("end"))
-                            parsed = await self.build_codes_from_text(
-                                title=live_title,
-                                text="",
-                                source_url=MIYOLIVE_WEB_URL.format(act_id=act_id),
-                                server="cn",
-                                channel="前瞻直播",
-                                extra_expiry_texts=deadline_for(live_title) + [
-                                    t for _, subject, t, _ in fetched_posts
-                                    if _same_program(live_title, subject)
-                                ],
-                                structured_codes=structured,
-                            )
-                            for item in parsed:
-                                if (live_end and self.now - live_end > timedelta(days=2)
-                                        and item.expire_at is None):
-                                    item.tags.append("往期")
-                                codes_by_key.setdefault(item.code, item)
-                except Exception as exc:
-                    self.note_issue("cn/miyolive")
-                    logger.warning(
-                        "[%s] miyolive 直播兑换码接口失败（act_id=%s）：%s",
-                        self.game_id,
-                        act_id,
-                        format_http_error(exc),
-                    )
+            # 1a: Only follow an unambiguous link from a versioned post.
+            if len(live_links) > 1:
+                self.note_issue("cn/前瞻入口不一")
+                checked_live = True
+            elif len(live_links) == 1:
+                act_id, version = next(iter(live_links.items()))
+                related = [
+                    t for _, title, t, _ in fetched_posts if _program_version(title) == version
+                ]
+                dates = deadlines.get(version, {})
+                checked_live = True
+                if len(dates) <= 1:
+                    for item in await self._live_codes(
+                        act_id, version, deadline=next(iter(dates), None), related=related,
+                    ):
+                        codes_by_key.setdefault(item.code, item)
 
             # 1b: Regex + 4-layer extraction on CN posts
             for idx, (pid, subj, text, url) in enumerate(fetched_posts):
+                if self.game_id in _PROGRAM_APPS and _miyolive.is_recap(subj):
+                    # Use the same labeled, dated program path as search results.
+                    continue
                 others = deadline_for(subj) + [
                     t for j, (_, other, t, _) in enumerate(fetched_posts)
                     if j != idx and _same_program(subj, other)
@@ -758,6 +889,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if articles is not None:
             cms_ok = True
             for article in articles:
+                if self.game_id in _PROGRAM_APPS and "前瞻特别节目预告" in article.title:
+                    continue
                 text = _cms_code_text(article)
                 tokens = _cms_codes(text)
                 if not tokens:
@@ -783,6 +916,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                         "往期" in item.tags or re.search("有效期|失效|过期", text)
                     ):
                         continue
+                    if link := article_links.get((_compact_text(article.title), item.code)):
+                        item = item.model_copy(update={"source_url": link})
                     existing = codes_by_key.setdefault(item.code, item)
                     if (
                         existing.expire_at is None and item.expire_at
@@ -791,6 +926,23 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                         codes_by_key[item.code] = self.fill_code_deadline(existing, item)
             if cms_ok or codes_by_key:
                 source_success += 1
+
+        if self.game_id in _PROGRAM_APPS:
+            try:
+                recovered = await self._recover_program(
+                    program_posts, codes_by_key, checked_live=checked_live,
+                    lists_available=articles is not None and bool(posts),
+                    teaser_links=teaser_links,
+                )
+                for item in recovered:
+                    old = codes_by_key.setdefault(item.code, item)
+                    if _same_program(old.source_title, item.source_title):
+                        codes_by_key[item.code] = self.fill_code_deadline(old, item)
+                if recovered:
+                    source_success += 1
+            except Exception as exc:
+                last_exc = exc
+                self._program_issue("国服前瞻", exc)
 
         # Source 2 (Global): HoYoLAB news list
         try:

@@ -63,7 +63,7 @@ async def official_posts(
             loaded += 1
             yield title, post["text"], url, when
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            if is_http_status(exc, 403):
+            if is_http_status(exc, 403) or is_http_status(exc, 429):
                 raise
             failed = True
             logger.debug("TapTap %s: %s", pid, format_http_error(exc))
