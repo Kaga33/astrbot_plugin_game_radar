@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T00:08:59+08:00",
+  "generated_at": "2026-12-29T08:41:11+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -394,6 +394,22 @@
     "genshin": {
       "name": "原神",
       "codes": [
+        {
+          "code": "IVYY41SS212I",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "在架"
+          ],
+          "rewards": "Primogem ×60, Adventurer’s Experience ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "active",
+          "first_seen_at": "2026-12-29T08:41:11+08:00",
+          "updated_at": "2026-12-29T08:41:11+08:00"
+        },
         {
           "code": "HAPPYNEWYEAR",
           "game_id": "genshin",
