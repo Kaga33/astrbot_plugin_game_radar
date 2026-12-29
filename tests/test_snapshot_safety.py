@@ -358,7 +358,10 @@ async def test_direct_incomplete_list_scoped_restored_and_cleared(tmp_path, monk
         if warm:
             assert local.games["hsr"].codes[0].updated_at == observed
             assert "待复核" in format_codes_message(view, "hsr", server="cn")
-            assert "待复核" in build_codes_card_html(radar_data=view, game_id="hsr", server="cn")
+            card = build_codes_card_html(radar_data=view, game_id="hsr", server="cn")
+            assert "待复核" in card and "收录 1 条" in card
+            assert "有效码" not in card and "有效兑换码" not in card
+            assert "有效码" not in build_subs_card_html({"hsr": ["cn"]}, radar_data=view)
             assert "在架" in local.games["hsr"].codes[0].tags
         for output in (
             format_codes_message(view, "hsr", server="cn"),
@@ -369,11 +372,13 @@ async def test_direct_incomplete_list_scoped_restored_and_cleared(tmp_path, monk
             lookup(local, "COMMON", NOW), lookup(view, "COMMON", NOW),
             code_page(local, [], "临期")[0],
         ):
-            assert warning in output and "暂无有效" not in output and "secret" not in output
+            assert warning in output and "有效兑换码" not in output and "secret" not in output
         assert "清单待核实" in build_subs_card_html({"hsr": ["cn"]}, radar_data=view)
         assert "清单待核实" not in build_subs_card_html({"hsr": ["global"]}, radar_data=view)
         both = build_codes_forward_bundle(view, "hsr")
         assert warning in both.intro and both.pure_codes_text == "COMMON"
+        assert warning in both.text_overview_node[1] and "有效兑换码" not in both.intro
+        assert "有效兑换码" in build_codes_forward_bundle(view, "hsr", server="global").intro
         assert warning not in build_codes_card_html(radar_data=view, is_delta=True)
         assert warning not in format_maintenance_message(view, "hsr")
         assert warning not in format_codes_message(view, "hsr", server="global")

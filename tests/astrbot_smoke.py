@@ -293,6 +293,31 @@ async def verify(root, api, plugin, adapter, handlers):
     assert nodes[0]["type"] == "image"
     assert [node["data"]["text"] for node in nodes[1:]] == ["CHECK101", "CHECK102"]
 
+    # The host should send a single copy line in private, but preserve separate
+    # server labels in group nodes. Simulate a missing CN listing afterwards.
+    view = plugin.service.cached_view().model_copy(deep=True)
+    tokens = view.games["zzz"].codes
+    other = next(row for row in tokens if row.code == "CHECK101").model_copy(
+        update={"server": "global", "rewards": "菲林×30"},
+    )
+    tokens.append(other)
+    with patch.object(plugin.service, "get_data", AsyncMock(return_value=(view, "direct"))):
+        private = await command("兑换码 绝区零", private=True)
+        assert private.splitlines() == ["CHECK101", "CHECK102"]
+        await command("兑换码 绝区零")
+        nodes = api.packets[1][2]["messages"]
+        assert len(nodes) == 4
+        assert [n["data"]["content"][0]["data"]["text"] for n in nodes[1:]].count("CHECK101") == 2
+        view._code_gaps = {("zzz", "cn"): "绝区零"}
+        await command("兑换码 绝区零 国服", private=True)
+        assert "收录 2 条" in plugin.html_render.await_args.args[0]
+        tokens[:] = [other]
+        assert "清单可能不全" in await command("兑换码 绝区零 国服", private=True)
+        assert "清单可能不全" not in await command("兑换码 绝区零 国际服 text")
+        assert "未做标记" in await command("radar 已领 CHECK101", private=True)
+        assert "已标记" in await command("radar 已领 CHECK101 绝区零 国际服", private=True)
+        assert "已撤销" in await command("radar 撤销 CHECK101 绝区零 国际服", private=True)
+
     with patch.object(module, "now_cn", lambda: now):
         api.outcome = "failed"
         api.packets.clear()

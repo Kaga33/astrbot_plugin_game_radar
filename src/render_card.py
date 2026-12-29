@@ -1880,9 +1880,13 @@ def build_subs_card_html(
             overall_badge = _render_status_badge(snapshot.overall)
             gaps = {srv for srv in sub_servers if code_gap_notice(radar_data, gid, srv)}
             empty_codes = "清单待核实" if gaps else fallback
+            total_text = (
+                f"收录 {snapshot.total_active_codes} 条" if gaps
+                else f"{snapshot.total_active_codes} 个有效码"
+            )
             total_codes_badge = (
                 '<span class="code-badge has">'
-                f'<span class="badge-label">{snapshot.total_active_codes} 个有效码</span>'
+                f'<span class="badge-label">{total_text}</span>'
                 "</span>"
                 if snapshot.total_active_codes > 0
                 else (
@@ -2148,17 +2152,16 @@ def build_codes_card_html(
 
     total_codes = sum(len(items) for _, _, items in grouped)
     srv_label = REGION_NAMES.get(server or "", server or "") if server else "全部区服"
+    gap = "" if is_delta else code_gap_notice(radar_data, game_id, server)
+    title = "已收录兑换码" if gap else "有效兑换码"
     title_text = title_override or (
-        f"{grouped[0][1]} · 有效兑换码总览"
+        f"{grouped[0][1]} · {title}总览"
         if game_id is not None and len(grouped) == 1
-        else "有效兑换码总览 · Active Codes"
+        else ("已收录兑换码总览" if gap else "有效兑换码总览 · Active Codes")
     )
-    subtitle_text = subtitle_override or (
+    subtitle_text = gap or subtitle_override or (
         f"按游戏分组，组内按奖励价值排序 · 已过滤过期与往期码 · 范围：{srv_label}"
     )
-    gap = "" if is_delta else code_gap_notice(radar_data, game_id, server)
-    if gap:
-        subtitle_text = gap
     total_label = f"收录 {total_codes} 条" if gap else f"共 {total_codes} 个有效码"
 
     if grouped:
@@ -2225,6 +2228,10 @@ def build_codes_card_html(
                     "</div>"
                 )
 
+            count_label = (
+                f"收录 {len(items)} 条" if gap and code_gap_notice(radar_data, gid, server)
+                else f"{len(items)} 个有效码"
+            )
             game_blocks.append(
                 '<div class="code-game-block">'
                 '<div class="sub-game-head">'
@@ -2239,7 +2246,7 @@ def build_codes_card_html(
                 "</div>"
                 '<div class="sub-game-badges">'
                 '<span class="code-badge has">'
-                f'<span class="badge-label">{len(items)} 个有效码</span>'
+                f'<span class="badge-label">{count_label}</span>'
                 "</span>"
                 "</div>"
                 "</div>"
@@ -2300,7 +2307,7 @@ def build_codes_card_html(
 
   <section>
     <div class="sw-sec-head">
-      <div class="sw-sec-title">有效兑换码清单（奖励高价值优先）</div>
+      <div class="sw-sec-title">{title}清单（奖励高价值优先）</div>
       <div class="sw-legend">共 {len(grouped)} 款游戏有码 · 纯码气泡可长按一键复制</div>
     </div>
     {body_html}
