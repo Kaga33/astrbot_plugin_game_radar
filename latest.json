@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T23:58:17+08:00",
+  "generated_at": "2026-12-30T04:32:06+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -16,8 +16,8 @@
           "end_time_estimated": false,
           "compensation": "",
           "status": "completed",
-          "source_url": "https://arknights-global-news.tumblr.com/post/836937266101354496",
-          "updated_at": "2026-12-25T15:45:30+08:00"
+          "source_url": "https://x.com/ArknightsEN/status/2135933515120455701",
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "game_id": "arknights",
@@ -649,22 +649,6 @@
           "updated_at": "2026-12-20T19:06:17+08:00"
         },
         {
-          "code": "PJ2KEBRAYSRM",
-          "game_id": "genshin",
-          "server": "global",
-          "channel": "",
-          "tags": [
-            "在架"
-          ],
-          "rewards": "Primogem ×60, Adventurer’s Experience ×5",
-          "source_title": "Prydwen 原神 Codes",
-          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
-          "expire_at": null,
-          "status": "active",
-          "first_seen_at": "2026-12-15T10:25:25+08:00",
-          "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
           "code": "QYJWFB784MFL",
           "game_id": "genshin",
           "server": "global",
@@ -725,6 +709,22 @@
           "status": "expired",
           "first_seen_at": "2026-12-15T10:25:25+08:00",
           "updated_at": "2026-12-29T00:08:59+08:00"
+        },
+        {
+          "code": "PJ2KEBRAYSRM",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [
+            "来源冲突暂缓"
+          ],
+          "rewards": "Primogem ×60, Adventurer’s Experience ×5",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": null,
+          "status": "expired",
+          "first_seen_at": "2026-12-15T10:25:25+08:00",
+          "updated_at": "2026-12-30T04:32:06+08:00"
         }
       ],
       "maintenance": [
@@ -1075,12 +1075,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "Advanced Recruit Voucher ×2, Burst Manual Box ×2",
-          "source_title": "GameKee · 分服福利（社区）",
-          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
-          "expire_at": "2027-01-27T23:59:00+08:00",
+          "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+          "expire_at": "2027-01-27T22:59:00+08:00",
           "status": "active",
           "first_seen_at": "2026-12-27T23:39:00+08:00",
-          "updated_at": "2026-12-27T23:39:00+08:00"
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "code": "DOROTHY2027GIFT",
@@ -1089,12 +1089,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "Advanced Recruit Voucher ×2, Growth Set: 24H ×1",
-          "source_title": "GameKee · 分服福利（社区）",
-          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
-          "expire_at": "2027-01-27T23:59:00+08:00",
+          "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+          "expire_at": "2027-01-27T22:59:00+08:00",
           "status": "active",
           "first_seen_at": "2026-12-27T23:39:00+08:00",
-          "updated_at": "2026-12-28T13:50:47+08:00"
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "code": "EDEN2027GIFT",
@@ -1103,12 +1103,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "Advanced Recruit Voucher ×2, Ultra Boost Module ×50",
-          "source_title": "GameKee · 分服福利（社区）",
-          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
-          "expire_at": "2027-01-27T23:59:00+08:00",
+          "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+          "expire_at": "2027-01-27T22:59:00+08:00",
           "status": "active",
           "first_seen_at": "2026-12-27T23:39:00+08:00",
-          "updated_at": "2026-12-27T23:39:00+08:00"
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "code": "GODDESS2027GIFT",
@@ -1117,12 +1117,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "Advanced Recruit Voucher ×2, Code Manual Selection Box ×20, Darling for a Day ×3",
-          "source_title": "GameKee · 分服福利（社区）",
-          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
-          "expire_at": "2027-01-27T23:59:00+08:00",
+          "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+          "expire_at": "2027-01-27T22:59:00+08:00",
           "status": "active",
           "first_seen_at": "2026-12-27T23:39:00+08:00",
-          "updated_at": "2026-12-27T23:39:00+08:00"
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "code": "MATIS2027GIFT",
@@ -1131,12 +1131,12 @@
           "channel": "前瞻直播",
           "tags": [],
           "rewards": "Advanced Recruit Voucher ×2, Skill Manual Box ×2",
-          "source_title": "GameKee · 分服福利（社区）",
-          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
-          "expire_at": "2027-01-27T23:59:00+08:00",
+          "source_title": "NIKKE · 2027 新年特别直播（官方兑换期限）",
+          "source_url": "https://game.naver.com/lounge/nikke/board/detail/8632673",
+          "expire_at": "2027-01-27T22:59:00+08:00",
           "status": "active",
           "first_seen_at": "2026-12-27T23:39:00+08:00",
-          "updated_at": "2026-12-27T23:39:00+08:00"
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "code": "SLNSZB1",
@@ -2481,14 +2481,14 @@
           "game_id": "nikke",
           "server": "global",
           "version": null,
-          "title": "December 31 Patch Notes Summary",
+          "title": "Update on December 31",
           "start_time": "2026-12-31T10:00:00+08:00",
           "end_time": "2026-12-31T17:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
           "status": "upcoming",
-          "source_url": "https://nikke.gg/december-31-patch-notes-summary/",
-          "updated_at": "2026-12-29T00:08:59+08:00"
+          "source_url": "https://nikke-en.com/newsdetail.html?content_id=ea2f0c6fa36baa4266a9b74a17d3aeb97417",
+          "updated_at": "2026-12-30T04:32:06+08:00"
         },
         {
           "game_id": "nikke",
@@ -2499,7 +2499,7 @@
           "end_time": "2026-12-30T07:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
-          "status": "upcoming",
+          "status": "ongoing",
           "source_url": "https://www.taptap.cn/moment/886647238078498492",
           "updated_at": "2026-12-29T00:08:59+08:00"
         },

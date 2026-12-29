@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-29 23:58:17 +0800`（东八区）
+> 最后更新：`2026-12-30 04:32:06 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -16,7 +16,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836937266101354496) | 2026-12-24 13:00 | 2026-12-24 13:10 | 🟢 已完成 | - |
+| - | [国际服] [国际服停服维护（官号公告转载）](https://x.com/ArknightsEN/status/2135933515120455701) | 2026-12-24 13:00 | 2026-12-24 13:10 | 🟢 已完成 | - |
 | - | [国服] [\[明日方舟\]12月24日04:20闪断更新公告](https://ak.hypergryph.com/news/4911) | 2026-12-24 04:20 | 2026-12-24 04:30 | 🟢 已完成 | 合成玉\*200 |
 | - | [国服] [\[明日方舟\]12月23日20:30闪断更新公告](https://ak.hypergryph.com/news/6237) | 2026-12-23 20:30 | 2026-12-23 20:40 | 🟢 已完成 | 合成玉\*200 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/836789372743532544) | 2026-12-23 20:30 | 2026-12-23 20:40 | 🟢 已完成 | - |
@@ -88,7 +88,6 @@
 | `YSUQJBOHAYII` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `BDDXLL2RKD9S` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `KHTQ9H12ZRJO` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
-| `PJ2KEBRAYSRM` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `QYJWFB784MFL` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `TSARITSASCALLTOARMS` | 国际服 (global) [在架] | Primogem ×40, Mora ×20,000, Hero’s Wit ×3 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XIABBB` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
@@ -132,19 +131,19 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [December 31 Patch Notes Summary](https://nikke.gg/december-31-patch-notes-summary/) | 2026-12-31 10:00 | 2026-12-31 17:00 | 🟡 即将开始 | - |
-| - | [国服] [《胜利女神：新的希望》12月30日活动更新公告](https://www.taptap.cn/moment/886647238078498492) | 2026-12-29 23:59 | 2026-12-30 07:00 | 🟡 即将开始 | - |
+| - | [国际服] [Update on December 31](https://nikke-en.com/newsdetail.html?content_id=ea2f0c6fa36baa4266a9b74a17d3aeb97417) | 2026-12-31 10:00 | 2026-12-31 17:00 | 🟡 即将开始 | - |
+| - | [国服] [《胜利女神：新的希望》12月30日活动更新公告](https://www.taptap.cn/moment/886647238078498492) | 2026-12-29 23:59 | 2026-12-30 07:00 | 🔴 维护中 | - |
 | - | [国际服] [December 3 Patch Notes](https://nikke.gg/december-3-patch-notes/) | 2026-12-03 10:00 | 2026-12-03 17:00 | 🟢 已完成 | - |
 
 #### 有效兑换码
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `EDEN2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Ultra Boost Module ×50 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `GODDESS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Code Manual Selection Box ×20, Darling for a Day ×3 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `COUNTERS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Burst Manual Box ×2 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `MATIS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Skill Manual Box ×2 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `DOROTHY2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Growth Set: 24H ×1 | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
+| `EDEN2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Ultra Boost Module ×50 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
+| `GODDESS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Code Manual Selection Box ×20, Darling for a Day ×3 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
+| `COUNTERS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Burst Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
+| `MATIS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Skill Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
+| `DOROTHY2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Growth Set: 24H ×1 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `与娜由塔共聚胜机` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 | `庆典此刻有妮有我` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 | `相伴一载半有妮更精彩` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
