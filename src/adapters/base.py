@@ -22,6 +22,7 @@ from ..extractors import (
 from ..llm_parser import LLMAnnouncement, LLMParser
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, ServerRegion, normalize_cn_datetime
+from ._gachafeed import FeedBatch
 
 _OLD_ISSUE = re.compile(
     r"上期|往期|历史|上次|上一期|已(?:经)?(?:过期|失效|作废|结束)|\b(?:old|expired|previous)\b",
@@ -96,6 +97,7 @@ class BaseGameAdapter(ABC):
         llm: LLMParser | None,
         now: datetime,
     ) -> None:
+        self.feed_batch: FeedBatch | None = None
         self.client = client
         self.llm = llm
         self.now = now
@@ -104,8 +106,10 @@ class BaseGameAdapter(ABC):
         self.listed_codes: set[tuple[str, ServerRegion, str]] = set()
         # Retain the entire dated post before another source wins display deduplication.
         self.official_issues: list[tuple[RedeemCode, datetime]] = []
+        self.agreed_deadlines: set[tuple[str, ServerRegion, datetime]] = set()
         self.expired_code_keys: set[tuple[str, ServerRegion]] = set()
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
+        self.corroborated_keys: set[tuple[str, ServerRegion]] = set()
         self.source_issues: set[str] = set()
 
     def note_issue(self, scope: str) -> None:
@@ -117,8 +121,21 @@ class BaseGameAdapter(ABC):
         self._succeeded_authoritative_code_scopes.clear()
         self.listed_codes.clear()
         self.official_issues.clear()
+        self.agreed_deadlines.clear()
         self.expired_code_keys.clear()
         self.hold_undated_keys.clear()
+        self.corroborated_keys.clear()
+
+    def cross_check_listing(
+        self, source: str, server: ServerRegion, active: Iterable[str], expired: set[str],
+    ) -> None:
+        """Compare an independent panel without importing its rows or claiming coverage."""
+        self.hold_undated_keys.update((code, server) for code in expired)
+        confirmed = set(active) - expired
+        self.corroborated_keys.update(
+            (code, region) for code, region, url in self.listed_codes
+            if region == server and url == source and code in confirmed
+        )
 
     def record_expired(self, codes: Iterable[str], server: ServerRegion) -> None:
         """Keep explicit archive evidence separate from absence in a listing."""

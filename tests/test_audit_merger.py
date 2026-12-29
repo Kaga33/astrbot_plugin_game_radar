@@ -230,6 +230,65 @@ def test_archived_code_requires_a_dated_reissue_even_if_backup_lists_it():
         assert is_valid_active_code(_one(data))
 
 
+def test_same_listing_cannot_clear_a_conflict_when_its_cross_check_goes_missing():
+    key = ("AUDIT001", "global")
+    source = ScrapeResult(
+        codes=[_code()], authoritative_code_scopes=SCOPES,
+        listed_codes=frozenset({(*key, SOURCE)}),
+    )
+    initial = _merge(None, source)
+    source.hold_undated_keys = frozenset({key})
+    held = _merge(initial, source, now=NOW + timedelta(days=1))
+    assert _one(held).status == "expired" and "来源冲突暂缓" in _one(held).tags
+    source.hold_undated_keys = frozenset()
+    for days in (2, 15, 32, 65):
+        now = NOW + timedelta(days=days)
+        for evidence in (frozenset(), frozenset({("AUDIT001", "cn"), ("OTHER99", "global")})):
+            source.corroborated_keys = evidence
+            held = _merge(RadarData.model_validate_json(held.model_dump_json()), source, now=now)
+            assert _one(held).status == "expired" and _one(held).first_seen_at == NOW
+            assert "来源冲突暂缓" in _one(held).tags and "在架" not in _one(held).tags
+            assert _merge(held, now=now) == held
+    # Without a fresh observation or a rule, an old hold must not renew itself.
+    assert not _merge(held, now=NOW + timedelta(days=100)).games["nte"].codes
+    source.corroborated_keys = frozenset({key})
+    restored = _one(_merge(held, source, now=now))
+    assert restored.status == "active" and "来源冲突暂缓" not in restored.tags
+    assert restored.first_seen_at == NOW and restored.updated_at == now
+    manual = ManualOverride(hold_undated=["nte:global:audit001"])
+    assert _one(_merge(held, source, now=now, manual=manual)).status == "expired"
+    source.codes = [_code(expire_at=now + timedelta(hours=1))]
+    assert _one(_merge(held, source, now=now, manual=manual)).status == "active"
+
+
+@pytest.mark.parametrize("game,name", [
+    ("genshin", "AZHGG7H2ZQZS"), ("genshin", "CDOF4X83H7X2"), ("hsr", "7B4VU9SSYEVT"),
+])
+def test_project_disputes_on_older_snapshots_do_not_leak_across_regions_or_forks(
+    tmp_path, game, name,
+):
+    from src.adapters import discover_adapters
+
+    now = NOW + timedelta(days=8)
+    old = _snapshot(*[_code(srv, game, name) for srv in ("cn", "global")])
+    service = RadarService(tmp_path)
+
+    def refresh(data):
+        return merge(data, {}, service._load_manual_safe(data, now=now), discover_adapters(), now)
+
+    updated = refresh(old)
+    assert {row.server: row.status for row in updated.games[game].codes} == {
+        "cn": "active", "global": "expired",
+    }
+    assert "来源冲突暂缓" in updated.games[game].codes[-1].tags
+    assert refresh(updated) == updated
+    old.games[game].codes[-1].expire_at = now + timedelta(days=1)
+    assert all(c.status == "active" for c in refresh(old).games[game].codes)
+    old.games[game].codes[-1].expire_at = None
+    service._use_shipped_rules = False
+    assert all(c.status == "active" for c in refresh(old).games[game].codes)
+
+
 @pytest.mark.parametrize("reason", ["absence", "conflict", "deadline"])
 def test_persistent_undated_backup_cannot_reissue_withdrawn_or_held_history(reason):
     deadline = NOW + timedelta(days=1) if reason == "deadline" else None

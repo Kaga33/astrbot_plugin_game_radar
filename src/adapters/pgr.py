@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 from ..config import CN_TZ
 from ..extractors import extract_codes, html_to_text
-from ..http_client import format_http_error, is_http_status, request_json
+from ..http_client import format_http_error, is_http_status
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
+from . import _gachafeed
 from ._taptap import official_posts
 from ._web_utils import (
     _REGION_ONLY_RE,
@@ -22,7 +23,6 @@ from ._web_utils import (
     is_single_use_code_line,
     is_valid_promo_code,
     parse_english_maintenance_range,
-    parse_iso_to_cn,
 )
 from .base import compute_maintenance_status
 from .kuro_base import _NO_DOWNTIME, BaseKuroAdapter, _has_kuro_outage, _parse_menu_time
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 PGR_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/punishing-gray-raven/codes"
 PGR_GLOBAL_CDN = "https://media-cdn-zspms.kurogame.net/pnswebsite/website2.0/json/G167"
-PGR_GACHAFEED = "https://gachafeed.moe/api/feed?games=pgr"
+PGR_GACHAFEED = _gachafeed.URL + "pgr"
 
 
 _G167_SCOPE = "global/G167"
@@ -104,81 +104,27 @@ def _public_code_text(text: str) -> str:
     return "\n".join(lines)
 
 
-def _feed_timestamp(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not re.search(r"(?:Z|[+-]\d\d:\d\d)$", value):
-        return None
-    return parse_iso_to_cn(value)
-
-
 def _verified_global_codes(payload: dict[str, Any], now: datetime) -> list[RedeemCode]:
     """GachaFeed pools several regions. Require the actual Global announcement too."""
-    stamp = _feed_timestamp(payload.get("generatedAt"))
-    if not stamp or not -timedelta(minutes=5) <= now - stamp <= timedelta(days=1):
-        raise ValueError("GachaFeed 获取时间缺失或过旧")
-    feed = payload["games"]["pgr"]
-    rows = feed.get("codes")
-    posts = feed.get("x")
-    if not isinstance(rows, list) or not isinstance(posts, list):
-        raise ValueError("GachaFeed 兑换码或官号列表缺失")
-    official = []
-    for post in posts:
-        if not isinstance(post, dict) or post.get("game") != "pgr":
+    result = {}
+    for code, _, end, rewards, post in _gachafeed.candidates(payload, "pgr", now):
+        if not end or code in result or _INVITE.search(post.text):
             continue
-        link = str(post.get("url") or "")
-        match = re.fullmatch(r"https://x\.com/PGR_GLOBAL/status/(\d+)", link)
-        posted = _feed_timestamp(post.get("publishedAt"))
-        if not match or match[1] != str(post.get("id")) or not posted:
-            continue
-        text = str(post.get("title") or "")
-        if not text or not timedelta(0) <= now - posted <= timedelta(days=30):
-            continue
-        official.append((link, posted, text))
-    if not official:
-        raise ValueError("GachaFeed 未含可核实的战双国际服原帖")
-
-    result = []
-    for row in rows:
-        if not isinstance(row, dict) or row.get("game") != "pgr" or row.get("status") != "active":
-            continue
-        code = str(row.get("code") or "").strip()
-        end = _feed_timestamp(row.get("expiresAt"))
-        first = _feed_timestamp(row.get("firstSeenAt"))
-        sources = row.get("sources")
-        if (
-            not is_valid_promo_code(code) or code != code.upper()
-            or not isinstance(sources, list) or "x-codes" not in sources
-            or row.get("reports") != 0 or row.get("expiredReason")
-            or not first or not end or not first <= now < end
-        ):
-            continue
-        # Neither an account name in the site's footer nor an unrelated
-        # Global post is evidence that a JP or KR code works on Global.
         label = re.compile(
             r"(?i:\b(?:gift|redemption|redeem|promo|coupon)\s+code\b\s*[:：-]?\s*)"
             + re.escape(code) + r"(?!\w)"
         )
-        for url, posted, text in official:
-            if abs(first - posted) > timedelta(days=2) or not label.search(text):
-                continue
-            if _REGION_ONLY_RE.search(text) or _INVITE.search(text):
-                continue
-            if is_single_use_code_line(text) or re.search(r"\b(?:CN|TW|JP|KR)\b", text, re.I):
-                continue
-            if re.search(
-                r"\b(?:expired|invalid|cancel(?:led|ed)|unavailable|"
-                r"(?:not|no longer) (?:valid|available|redeemable))\b", text, re.I,
-            ):
-                continue
-            if _G167_EXPIRY.search(text) and _g167_expiry(text, posted) != end:
-                continue
-            result.append(RedeemCode(
-                game_id="pgr", server="global", code=code, expire_at=end,
-                rewards=str(row.get("rewards") or ""), source_url=url,
-                source_title="战双国际服官号（GachaFeed 转载）",
-                first_seen_at=now, updated_at=now,
-            ))
-            break
-    return result
+        if not label.search(post.text):
+            continue
+        if _G167_EXPIRY.search(post.text) and _g167_expiry(post.text, post.published) != end:
+            continue
+        result[code] = RedeemCode(
+            game_id="pgr", server="global", code=code, expire_at=end,
+            rewards=rewards, source_url=post.url,
+            source_title="战双国际服官号（GachaFeed 转载）",
+            first_seen_at=now, updated_at=now,
+        )
+    return list(result.values())
 
 
 class PGRAdapter(BaseKuroAdapter):
@@ -326,6 +272,7 @@ class PGRAdapter(BaseKuroAdapter):
         except Exception as exc:
             self.note_issue("cn/TapTap")
             logger.info("战双国服 TapTap 跳过：%s", format_http_error(exc))
+        website_ok = False
         try:
             for title, text, url, posted in await self._global_articles(maintenance=False):
                 if _REGION_ONLY_RE.search(f"{title}\n{text}"):
@@ -357,17 +304,19 @@ class PGRAdapter(BaseKuroAdapter):
                     )
                 )
             succeeded += 1
+            website_ok = _G167_SCOPE not in self.source_issues
         except Exception as exc:
             self.note_issue(_G167_SCOPE)
             logger.debug("战双国际服兑换码官网跳过：%s", format_http_error(exc))
         try:
-            feed = await request_json(self.client, "GET", PGR_GACHAFEED, max_retries=1)
+            feed = await _gachafeed.read_feed(self)
             results.extend(_verified_global_codes(feed, self.now))
             # This is a rolling window of posts, not a server-wide retirement list.
             succeeded += 1
+            if website_ok:
+                return results, succeeded, None
         except Exception as exc:
-            self.note_issue("global/GachaFeed")
-            logger.info("战双国际服 GachaFeed 跳过：%s", format_http_error(exc))
+            _gachafeed.note_failure(self, exc)
         try:
             listing = await fetch_pockettactics_codes(
                 self, PGR_POCKETTACTICS_CODES_URL, "Punishing: Gray Raven"

@@ -686,6 +686,18 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
     assert "绝区零" in games_out.read_text(encoding="utf-8")
 
 
+def test_new_commands_are_discoverable_in_both_help_formats():
+    from src.render_card import build_help_card_html, build_help_text
+
+    for output in (build_help_card_html(), build_help_text()):
+        for command in (
+            "今日", "临期", "临期 7天 未领", "查码", "已领", "已领列表", "撤销", "未领",
+            "维护历史", "推送设置", "doctor",
+        ):
+            assert "/radar " + command in output
+        assert "日服" in output and "第2页" in output and "确认" in output
+
+
 def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypatch):
     now = datetime(2026, 12, 22, 12, tzinfo=CN_TZ)
     records = []
@@ -705,7 +717,7 @@ def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypat
     full.write_text(data.model_dump_json(), encoding="utf-8")
     monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "latest.json")
     target = tmp_path / "maint.html"
-    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案"]
+    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案", "--card-time", "snapshot"]
     assert cli_main(args) == 0
     html = target.read_text(encoding="utf-8")
     assert "日服" in html and "国际服更早维护" not in html

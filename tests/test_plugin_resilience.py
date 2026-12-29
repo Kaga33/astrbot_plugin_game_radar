@@ -18,7 +18,9 @@ NOW = datetime(2026, 12, 21, 12, tzinfo=CN_TZ)
 @pytest.fixture
 def plugin_module(monkeypatch, tmp_path):
     _install_astrbot_stubs(monkeypatch, tmp_path)
-    return _load_plugin_as_package(monkeypatch)
+    module = _load_plugin_as_package(monkeypatch)
+    monkeypatch.setattr(module, "now_cn", lambda: NOW)
+    return module
 
 
 def _data(count=2):
@@ -118,6 +120,9 @@ async def test_unsub_all_aliases_and_no_match(plugin_module, token):
     assert "没有匹配" in (await _collect(plugin.cmd_radar(event)))[0]
     assert plugin.subscriptions.list_targets()
     event.message_str = f"[radar unsub 原神(123)] /radar unsub {token}"
+    assert "/radar unsub 确认" in (await _collect(plugin.cmd_radar(event)))[0]
+    assert plugin.subscriptions.list_targets()
+    event.message_str = "/radar unsub 确认"
     assert "已清空" in (await _collect(plugin.cmd_radar(event)))[0]
     assert not plugin.subscriptions.list_targets()
 
@@ -215,7 +220,7 @@ async def test_push_failure_isolated_by_topic_and_session(plugin_module):
     assert await plugin._push_once() == 1
     assert len(attempts["bad"]) == 4 and len(attempts["healthy"]) == 3
     assert attempts["bad"][-1].parts == ["CODE0000\nCODE0001"]
-    assert all("官方直连" in call.args[0] for call in plugin.html_render.await_args_list)
+    assert all("直连采集" in call.args[0] for call in plugin.html_render.await_args_list)
     await plugin._push_once()
     assert len(attempts["healthy"]) == 3
 

@@ -21,6 +21,7 @@ from ..extractors import (
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode, is_valid_redeem_code
+from . import _gachafeed
 from ._web_utils import (
     extract_ali213_cn_scoped_text,
     fetch_prydwen_codes,
@@ -282,6 +283,35 @@ def _extract_post_text(post: dict[str, Any]) -> str:
     return "\n".join(p for p in parts if p).strip()
 
 
+class HoYoLabRequests:
+    """Keep one request in flight for this public host and stop on a rate limit."""
+
+    def __init__(self, interval: float = 0.0):
+        self.interval = interval
+        self._lock = asyncio.Lock()
+        self._next = 0.0
+        self.blocked = False
+
+    async def get(self, client: httpx.AsyncClient, url: str, params: dict) -> dict:
+        async with self._lock:
+            if self.blocked:
+                raise ValueError("本轮已停止访问 HoYoLAB")
+            clock = asyncio.get_running_loop().time
+            delay = self._next - clock()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._next = clock() + self.interval
+            try:
+                return await request_json(
+                    client, "GET", url, params=params, headers=HOYOLAB_HEADERS, max_retries=1,
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (403, 429):
+                    self.blocked = True
+                    logger.info("HoYoLAB 本轮暂停访问：%s", format_http_error(exc))
+                raise
+
+
 class BaseHoyoverseAdapter(BaseGameAdapter):
     """Shared adapter for HoYoverse games (in-game announcements, Miyoushe, miyolive, HoYoLAB)."""
 
@@ -309,7 +339,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         self._miyoushe_news_cache: dict[int, list[dict[str, Any]]] = {}
         self._sem = asyncio.Semaphore(3)
         self._hoyolab_news: dict[int, list[dict[str, Any]]] = {}
-        self._hoyolab_blocked = False
+        self.hoyolab = HoYoLabRequests()
         self._blocked_details: set[str] = set()
         self._cms_lock = asyncio.Lock()
         self._cms_articles: list[_CNArticle] | None = None
@@ -380,20 +410,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
     async def _get_hoyolab_news(self, news_type: int) -> list[dict[str, Any]]:
         if news_type in self._hoyolab_news:
             return self._hoyolab_news[news_type]
-        if self._hoyolab_blocked:
-            raise ValueError("HoYoLAB 已跳过")
-        try:
-            response = await request_json(
-                self.client, "GET", HOYOLAB_NEWS_URL, headers=HOYOLAB_HEADERS,
-                params={"gids": self.hoyolab_gids, "page_size": 50 if news_type == 3 else 20,
-                        "type": news_type},
-            )
-            self._hoyolab_news[news_type] = _news_list(response)
-        except Exception as exc:
-            if is_http_status(exc, 403):
-                self._hoyolab_blocked = True
-                logger.info("[%s] HoYoLAB 已跳过：%s", self.game_id, format_http_error(exc))
-            raise
+        response = await self.hoyolab.get(
+            self.client, HOYOLAB_NEWS_URL,
+            {
+                "gids": self.hoyolab_gids, "page_size": 50 if news_type == 3 else 20,
+                "type": news_type,
+            },
+        )
+        self._hoyolab_news[news_type] = _news_list(response)
         return self._hoyolab_news[news_type]
 
     async def _get_miyoushe_news(self, news_type: int) -> list[dict[str, Any]]:
@@ -477,15 +501,17 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         match = _ACT_ID_RE.search(json.dumps(p, ensure_ascii=False))
         act_id = match[1] if match else None
         async with self._sem:
-            if url in self._blocked_details or (international and self._hoyolab_blocked):
+            if url in self._blocked_details or (international and self.hoyolab.blocked):
                 self.note_issue(scope)
                 return _extract_post_text(p), act_id
             retcode = None
             try:
-                full_resp = await request_json(
-                    self.client, "GET", url, params={"post_id": pid},
-                    headers=HOYOLAB_HEADERS if international else MIYOUSHE_HEADERS,
-                )
+                if international:
+                    full_resp = await self.hoyolab.get(self.client, url, {"post_id": pid})
+                else:
+                    full_resp = await request_json(
+                        self.client, "GET", url, params={"post_id": pid}, headers=MIYOUSHE_HEADERS,
+                    )
                 retcode = full_resp.get("retcode", 0)
                 if retcode != 0:
                     raise ValueError(f"retcode={retcode}")
@@ -500,8 +526,13 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 return _extract_post_text(full_post) or _extract_post_text(p), act_id
             except Exception as exc:
                 self.note_issue(scope)
+                if international and self.hoyolab.blocked:
+                    return _extract_post_text(p), act_id
                 reason = format_http_error(exc)
-                if is_http_status(exc, 403) or retcode in (1034, "1034"):
+                if (
+                    is_http_status(exc, 403) or is_http_status(exc, 429)
+                    or retcode in (1034, "1034")
+                ):
                     if url not in self._blocked_details:
                         logger.info("[%s] %s 已跳过：%s", self.game_id, scope, reason)
                     self._blocked_details.add(url)
@@ -578,12 +609,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         return results, expired
 
     async def _cn_community_codes(self) -> list[RedeemCode]:
-        """Only import CN rows. The separate international archive can flag conflicts."""
+        """Only import CN rows. The international panel can cross-check the primary."""
         page = await request_text(self.client, "GET", self.cn_codes_url)
         if 'data-panel="国际服"' in page:
             try:
-                _, conflicts = self._community_panel(page, "国际服")
-                self.hold_undated_keys.update((code, "global") for code in conflicts)
+                current, conflicts = self._community_panel(page, "国际服")
+                self.cross_check_listing(
+                    self.prydwen_codes_url, "global", (code for code, _, _ in current), conflicts,
+                )
             except ValueError as exc:
                 self.note_issue("global/Gachage")
                 logger.info("[%s] 国际服交叉核验已跳过：%s", self.game_id, exc)
@@ -600,6 +633,9 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         ]
         self.record_expired(expired, "cn")
         return listing
+
+    async def _global_supplement(self) -> list[RedeemCode] | None:
+        return None
 
     async def fetch_codes(self) -> list[RedeemCode]:
         self.reset_authoritative_code_scopes()
@@ -780,9 +816,9 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 except Exception as exc:
                     gl_exc = exc
                     self.note_issue(f"global/HoYoLAB-{news_type}")
-                    if is_http_status(exc, 403):
+                    if self.hoyolab.blocked:
                         logger.debug(
-                            "[%s] HoYoLAB 资讯 type=%d 返回 403，跳过其余分类：%s",
+                            "[%s] HoYoLAB 资讯 type=%d 受限，跳过其余分类：%s",
                             self.game_id,
                             news_type,
                             format_http_error(exc),
@@ -821,7 +857,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         except Exception as exc:
             last_exc = exc
             self.note_issue("global/HoYoLAB")
-            if not is_http_status(exc, 403):
+            if not self.hoyolab.blocked:
                 logger.warning(
                     "[%s] HoYoLAB 国际服兑换码抓取失败：%s",
                     self.game_id,
@@ -883,6 +919,17 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 last_exc = exc
                 self.note_issue("cn/Gachage")
                 logger.info("[%s] 国服补充源跳过：%s", self.game_id, format_http_error(exc))
+
+        try:
+            supplement = await self._global_supplement()
+            if supplement is not None:
+                for item in supplement:
+                    if (item.code, "global") not in self.expired_code_keys:
+                        codes_by_key.setdefault(f"global:{item.code}", item)
+                source_success += 1
+        except Exception as exc:
+            last_exc = exc
+            _gachafeed.note_failure(self, exc)
 
         if source_success == 0:
             raise RuntimeError(
@@ -1048,7 +1095,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         except Exception as exc:
             last_exc = exc
             self.note_issue("global/HoYoLAB")
-            if not self._hoyolab_blocked:
+            if not self.hoyolab.blocked:
                 logger.warning(
                     "[%s] HoYoLAB 维护读取失败：%s", self.game_id, format_http_error(exc)
                 )

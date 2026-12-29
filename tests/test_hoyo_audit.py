@@ -84,6 +84,30 @@ async def test_same_version_independent_servers_and_cached_localized_hoyolab_fee
     }
 
 
+async def test_cross_check_requires_two_matching_current_international_listings():
+    primary = HSRAdapter.prydwen_codes_url
+    rows = {("NOTCN99", "global", primary), ("CN2026", "global", primary)}
+    with respx.mock() as mock:
+        panel = mock.get(HSRAdapter.cn_codes_url).respond(200, text=PANELS)
+        async with httpx.AsyncClient() as client:
+            adapter = HSRAdapter(client, None, NOW)
+            adapter.listed_codes.update(rows)
+            await adapter._cn_community_codes()
+            assert adapter.corroborated_keys == {("NOTCN99", "global")}
+            assert adapter.hold_undated_keys == {("CN2026", "global")}
+            adapter.reset_authoritative_code_scopes()
+            adapter.listed_codes.update({
+                ("NOTCN99", "cn", primary), ("NOTCN99", "global", "https://other.invalid"),
+            })
+            await adapter._cn_community_codes()
+            assert not adapter.corroborated_keys
+            adapter.listed_codes.update(rows)
+            for invalid in ("待核实", "限量", ""):
+                panel.respond(200, text=PANELS.replace("长期码", invalid))
+                await adapter._cn_community_codes()
+                assert not adapter.corroborated_keys
+
+
 async def test_missing_or_stale_cn_panel_cannot_retire_and_valid_empty_can():
     url = HSRAdapter.cn_codes_url
     with respx.mock(assert_all_called=False) as mock:
@@ -123,6 +147,29 @@ async def test_missing_or_stale_cn_panel_cannot_retire_and_valid_empty_can():
             )
             == 5
         )
+
+
+@pytest.mark.parametrize("seconds", [-1, 0, 1])
+async def test_cn_panel_loses_authority_at_thirty_days_even_when_global_is_newer(seconds):
+    boundary = datetime(2026, 12, 29, tzinfo=CN_TZ)
+    page = PANELS.replace("2026-12-19", "2026-11-29", 1)
+    with respx.mock() as mock:
+        mock.get(HSRAdapter.cn_codes_url).respond(200, text=page)
+        mock.get(HSRAdapter.prydwen_codes_url).respond(
+            200,
+            text='<article class="code-card" data-code="NOTCN99" data-state="active"></article>',
+        )
+        mock.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(
+                HSRAdapter(client, None, boundary + timedelta(seconds=seconds))
+            )
+    assert ("cn/Gachage" in result.code_issues) == (seconds >= 0)
+    assert ((HSRAdapter.cn_codes_url, "cn") in result.authoritative_code_scopes) == (seconds < 0)
+    assert ("NOTCN99", "global") in result.corroborated_keys
+    assert {row.code for row in result.codes if row.server == "cn"} == (
+        {"CN2026"} if seconds < 0 else set()
+    )
 
 
 @pytest.mark.parametrize("day", [0, 15, 60])
@@ -212,3 +259,57 @@ async def test_truncated_list_excerpt_never_creates_a_second_code_on_detail_fail
             codes = await adapter.build_codes_from_text(title=title, text=result, source_url=url)
             assert {c.code for c in codes} == {"LISTCODE72", "SAMPLE12345C"}
             assert all(c.expire_at == datetime(2026, 12, 22, tzinfo=CN_TZ) for c in codes)
+
+
+@pytest.mark.parametrize("status", [403, 429])
+async def test_shared_hoyolab_rate_limit_stops_all_games_this_round_only(status, monkeypatch):
+    from src.adapters import prepare_collection
+    from src.adapters.genshin import GenshinAdapter
+    from src.adapters.zzz import ZZZAdapter
+
+    messages = []
+    monkeypatch.setattr(hoyo.logger, "info", lambda *args: messages.append(args))
+    with respx.mock() as mock:
+        listing = mock.get(hoyo.HOYOLAB_NEWS_URL).respond(json=EMPTY)
+        detail = mock.get(hoyo.HOYOLAB_POST_FULL_URL).respond(status)
+        async with httpx.AsyncClient() as client:
+            games = [cls(client, None, NOW) for cls in (GenshinAdapter, HSRAdapter, ZZZAdapter)]
+            prepare_collection(games)
+            assert games[0].hoyolab.interval > 0
+            games[0].hoyolab.interval = 0
+            assert await games[0]._get_hoyolab_news(1) == []
+            entries = await asyncio.gather(*(
+                game._fetch_hoyolab_post_detail(_post(str(index), "兑换码", f"正文{index}")["post"])
+                for index, game in enumerate(games)
+            ))
+            assert detail.call_count == 1 and len(messages) == 1
+            assert [text for _, _, text in entries] == ["正文0", "正文1", "正文2"]
+            assert all("global/HoYoLAB-detail" in game.source_issues for game in games)
+            assert await games[0]._get_hoyolab_news(1) == []
+            with pytest.raises(ValueError):
+                await games[1]._get_hoyolab_news(2)
+            assert listing.call_count == 1
+            next_round = HSRAdapter(client, None, NOW + timedelta(hours=1))
+            prepare_collection([next_round])
+            assert await next_round._get_hoyolab_news(1) == []
+            assert listing.call_count == 2 and not next_round.hoyolab.blocked
+
+
+async def test_limit_on_listing_keeps_earlier_list_but_avoids_further_detail_calls():
+    with respx.mock() as mock:
+        listing = mock.get(hoyo.HOYOLAB_NEWS_URL).mock(side_effect=[
+            httpx.Response(200, json=EMPTY), httpx.Response(429),
+        ])
+        async with httpx.AsyncClient() as client:
+            adapter = HSRAdapter(client, None, NOW)
+            await adapter._get_hoyolab_news(1)
+            with pytest.raises(httpx.HTTPStatusError):
+                await adapter._get_hoyolab_news(2)
+            with pytest.raises(ValueError):
+                await adapter._get_hoyolab_news(3)
+            assert await adapter._get_hoyolab_news(1) == []
+            _, _, text = await adapter._fetch_hoyolab_post_detail(
+                _post("123", "兑换码", "列表正文")["post"]
+            )
+            assert text == "列表正文"
+        assert len(mock.calls) == listing.call_count == 2

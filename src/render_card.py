@@ -16,6 +16,14 @@ from .code_ranking import (
     is_valid_active_code,
 )
 from .config import CN_TZ, ROOT_DIR, now_cn
+from .regions import (
+    REGION_NAMES,
+    SUBREGIONS,
+    code_gap_notice,
+    display_code_tags,
+    item_region,
+    matches_region,
+)
 
 ASSETS_DIR = ROOT_DIR / "assets"
 
@@ -23,11 +31,6 @@ _BUNNY_POSES = frozenset({"guide", "play", "listen", "nap", "soon", "maint", "ch
 
 _YAML_VERSION_RE = re.compile(r"(?m)^version:\s*['\"]?([^'\"\r\n#]+)['\"]?")
 _TOML_VERSION_RE = re.compile(r'(?m)^version\s*=\s*["\']([^"\']+)["\']')
-
-_SERVER_LABELS: dict[str, str] = {
-    "cn": "国服",
-    "global": "国际服",
-}
 
 _STATUS_LABELS: dict[str, str] = {
     "ongoing": "维护中",
@@ -40,7 +43,7 @@ _STATUS_LABELS: dict[str, str] = {
 _SOURCE_LABELS: dict[str, str] = {
     "remote": "远程最新",
     "cache": "本地缓存(实时状态)",
-    "direct": "官方直连",
+    "direct": "直连采集",
     "stale": "离线缓存(较旧)",
     "bundled": "内置快照",
 }
@@ -365,16 +368,16 @@ def _derive_game_status(
     for item in raw_codes:
         if not is_valid_active_code(item):
             continue
-        srv = str(get_code_field(item, "server", "cn") or "cn")
-        if srv in code_counts:
-            code_counts[srv] += 1
+        for srv in servers:
+            if matches_region(item, srv):
+                code_counts[srv] += 1
 
     maint_by_srv: dict[str, list[_MaintenanceBrief]] = {srv: [] for srv in servers}
     for item in raw_maint:
         brief = _to_maint_brief(item)
-        srv = str(_get_field(item, "server", "cn") or "cn")
-        if srv in maint_by_srv:
-            maint_by_srv[srv].append(brief)
+        for srv in servers:
+            if matches_region(item, srv):
+                maint_by_srv[srv].append(brief)
 
     server_infos: dict[str, _ServerStatusInfo] = {}
     for srv in servers:
@@ -391,8 +394,8 @@ def _derive_game_status(
             )
             chosen = upcoming[0]
             srv_status = "upcoming"
-        elif items and items[0].status == "unknown":
-            chosen = items[0]
+        elif not items or items[0].status == "unknown":
+            chosen = items[0] if items else None
             srv_status = "unknown"
         else:
             chosen = None
@@ -417,7 +420,10 @@ def _derive_game_status(
 
     return _GameStatusSnapshot(
         overall=overall,
-        total_active_codes=sum(code_counts.values()),
+        total_active_codes=sum(
+            1 for row in raw_codes if is_valid_active_code(row)
+            and any(matches_region(row, srv) for srv in servers)
+        ),
         servers=server_infos,
     )
 
@@ -429,8 +435,13 @@ def _format_data_meta(
 ) -> str:
     if radar_data is None:
         return "实时状态暂未同步（拉取失败），游戏状态标记为未知"
-    gen_dt = _parse_optional_dt(_get_field(radar_data, "generated_at", None))
+    gen_dt = _parse_optional_dt(
+        _get_field(radar_data, "content_time", None) or _get_field(radar_data, "generated_at", None)
+    )
     src_label = _SOURCE_LABELS.get(data_source.strip().lower(), data_source.strip() or "缓存")
+    notice = _get_field(radar_data, "_snapshot_notice", "")
+    if notice:
+        src_label += f" · {notice}"
     if checked_at is not None and gen_dt is not None:
         checked_dt = checked_at.astimezone(CN_TZ) if checked_at.tzinfo else checked_at.replace(
             tzinfo=CN_TZ
@@ -490,6 +501,17 @@ def _render_status_badge(status: str) -> str:
     )
 
 
+def _inventory_badge(radar_data: Any, gid: str, count: int) -> str:
+    incomplete = bool(code_gap_notice(radar_data, gid))
+    label = "待核实" if incomplete or _get_field(radar_data, "_snapshot_notice", "") else "暂无"
+    if count:
+        label = f"已收录 {count}" if incomplete else f"{count} 码"
+    return (
+        f'<span class="code-badge {"has" if count else "none"}">'
+        f'<span class="badge-label">{label}</span></span>'
+    )
+
+
 def _render_game_card_html(
     adapter: _GameMetadata,
     *,
@@ -508,13 +530,14 @@ def _render_game_card_html(
     safe_aliases = html.escape(" / ".join(aliases), quote=True)
 
     servers = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
-    snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
     sub_set = {str(s).strip().lower() for s in (subscribed_servers or ())}
+    servers += tuple(s for s in SUBREGIONS if s in sub_set)
+    snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
     is_game_subbed = bool(sub_set)
 
     server_chips: list[str] = []
     for srv in servers:
-        label = _SERVER_LABELS.get(srv, srv)
+        label = REGION_NAMES.get(srv, srv)
         srv_info = snapshot.servers.get(srv)
         srv_status = srv_info.status if srv_info else "unknown"
         safe_srv_status = srv_status if srv_status in _STATUS_LABELS else "unknown"
@@ -535,16 +558,7 @@ def _render_game_card_html(
             "</span>"
         )
 
-    if snapshot.total_active_codes > 0:
-        code_badge_html = (
-            '<span class="code-badge has">'
-            f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
-            "</span>"
-        )
-    else:
-        code_badge_html = (
-            '<span class="code-badge none"><span class="badge-label">暂无</span></span>'
-        )
+    code_badge_html = _inventory_badge(radar_data, adapter.game_id, snapshot.total_active_codes)
 
     sub_tag_html = (
         '<span class="sw-sub-pill"><span class="badge-label">已订阅</span></span>'
@@ -1685,16 +1699,58 @@ def build_help_card_html(
   <section>
     <div class="sw-sec-head">
       <div class="sw-sec-title">常用指令速查</div>
-      <div class="sw-legend">区服可选：国服 / 国际服（留空默认全部）</div>
+      <div class="sw-legend">支持国服、国际服和蔚蓝档案日服 · 长清单末尾加 第2页</div>
     </div>
     <div class="sw-cmd-grid">
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">今日动态</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 今日 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">看订阅内的新码、临期和维护。可加“全部”或“第2页”</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 临期 7天</code>
+            <span class="sw-cmd-desc">查看明确截止的码和复制清单，可选 1 至 30 天</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 临期 7天 未领</code>
+            <span class="sw-cmd-desc">只看你还没标记的临期码，按截止时间排序</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 维护历史 [游戏]</code>
+            <span class="sw-cmd-desc">回看已结束提醒的维护、补偿和公告</span>
+          </div>
+        </div>
+      </div>
+      <div class="sw-cmd-group">
+        <div class="sw-cmd-title">查码与个人记录</div>
+        <div class="sw-cmd-items">
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 查码 ENDFIELD4PC</code>
+            <span class="sw-cmd-desc">核对适用区服、平台限制、截止时间和来源</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 已领 兑换码 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">只记在你的清单里。发 /radar 撤销 加兑换码可取消</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 已领列表 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">回看当前快照能匹配的标记，最近标记的排在前面</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 未领 [游戏] [区服]</code>
+            <span class="sw-cmd-desc">列出未标记的码，建议在私聊查看</span>
+          </div>
+        </div>
+      </div>
       <div class="sw-cmd-group">
         <div class="sw-cmd-title">即时查询</div>
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
             <code class="cmd-code">/兑换码 [游戏] [国服|国际服]</code>
             <span class="sw-cmd-desc">
-              按奖励价值排序，支持 /radar codes 和 /radar 兑换码
+              按游戏分组，组内按奖励价值排序。也可用 /radar codes 和 /radar 兑换码
             </span>
           </div>
           <div class="sw-cmd-item">
@@ -1720,16 +1776,20 @@ def build_help_card_html(
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar sub [游戏[区服] ...]</code>
             <span class="sw-cmd-desc">
-              批量订阅推送，例：/radar sub 鸣潮 原神全服 明日方舟国际服
+              可批量订阅，如 /radar sub 鸣潮 原神全服 明日方舟国际服
             </span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar unsub [游戏[区服] ...]</code>
-            <span class="sw-cmd-desc">退订指定游戏或区服，不传参数则清空当前会话订阅</span>
+            <span class="sw-cmd-desc">退订指定游戏或区服，群聊清空全部订阅需要本人确认</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar subs [dark|light|text]</code>
             <span class="sw-cmd-desc">查看当前会话订阅状态详情卡片，附加 text 输出纯文本</span>
+          </div>
+          <div class="sw-cmd-item">
+            <code class="cmd-code">/radar 推送设置</code>
+            <span class="sw-cmd-desc">选新码或维护，设置免打扰时段、日报和临期提醒</span>
           </div>
         </div>
       </div>
@@ -1738,12 +1798,12 @@ def build_help_card_html(
         <div class="sw-cmd-title">管理与帮助</div>
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
-            <code class="cmd-code">/radar refresh</code>
-            <span class="sw-cmd-desc">强制立即刷新全量雷达数据（仅管理员可用）</span>
+            <code class="cmd-code">/radar doctor [云端] · /radar refresh</code>
+            <span class="sw-cmd-desc">管理员查同步和补发，加“云端”查更新任务，refresh 刷新</span>
           </div>
           <div class="sw-cmd-item">
             <code class="cmd-code">/radar help [dark|light|text]</code>
-            <span class="sw-cmd-desc">显示图文帮助卡片（支持切换深/浅色）；传 text 输出纯文本</span>
+            <span class="sw-cmd-desc">切换深浅主题，传 text 输出纯文本</span>
           </div>
         </div>
       </div>
@@ -1801,6 +1861,7 @@ def build_subs_card_html(
         else f"已订阅 {sub_count} 款游戏 · 请在 AstrBot 插件设置中开启 enable_push 以启用定时推送"
     )
 
+    fallback = "中文码待核实" if _get_field(radar_data, "_snapshot_notice", "") else "暂无有效码"
     if ordered_gids:
         cards_html: list[str] = []
         for gid in ordered_gids:
@@ -1820,14 +1881,20 @@ def build_subs_card_html(
             safe_gid = html.escape(gid, quote=True)
             safe_overall = snapshot.overall if snapshot.overall in _STATUS_LABELS else "unknown"
             overall_badge = _render_status_badge(snapshot.overall)
+            gaps = {srv for srv in sub_servers if code_gap_notice(radar_data, gid, srv)}
+            empty_codes = "清单待核实" if gaps else fallback
+            total_text = (
+                f"收录 {snapshot.total_active_codes} 条" if gaps
+                else f"{snapshot.total_active_codes} 个有效码"
+            )
             total_codes_badge = (
                 '<span class="code-badge has">'
-                f'<span class="badge-label">{snapshot.total_active_codes} 个有效码</span>'
+                f'<span class="badge-label">{total_text}</span>'
                 "</span>"
                 if snapshot.total_active_codes > 0
                 else (
                     '<span class="code-badge none">'
-                    '<span class="badge-label">暂无有效码</span>'
+                    f'<span class="badge-label">{empty_codes}</span>'
                     "</span>"
                 )
             )
@@ -1837,7 +1904,7 @@ def build_subs_card_html(
                 srv_info = snapshot.servers.get(srv) or _ServerStatusInfo(
                     server=srv, status="unknown", active_codes=0, maint=None
                 )
-                srv_label = _SERVER_LABELS.get(srv, srv)
+                srv_label = REGION_NAMES.get(srv, srv)
                 srv_cls = f"sw-srv-pill srv-{srv if srv in {'cn', 'global'} else 'other'} is-subbed"
                 detail_text = html.escape(_format_maint_detail(srv_info), quote=True)
                 codes_cls = (
@@ -1846,8 +1913,13 @@ def build_subs_card_html(
                 codes_text = (
                     f"{srv_info.active_codes} 个有效码"
                     if srv_info.active_codes > 0
-                    else "暂无有效码"
+                    else fallback
                 )
+                if srv in gaps:
+                    codes_text = (
+                        f"收录 {srv_info.active_codes} 码 · 清单待核实"
+                        if srv_info.active_codes else "清单待核实"
+                    )
                 srv_rows.append(
                     '<div class="sub-srv-row">'
                     f'<span class="{srv_cls}">'
@@ -2052,6 +2124,7 @@ def build_codes_card_html(
     server: str | None = None,
     title_override: str | None = None,
     subtitle_override: str | None = None,
+    is_delta: bool = False,
     data_source: str = "",
     checked_at: datetime | None = None,
     adapters: Sequence[_GameMetadata] | None = None,
@@ -2080,15 +2153,18 @@ def build_codes_card_html(
     )
 
     total_codes = sum(len(items) for _, _, items in grouped)
-    srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
+    srv_label = REGION_NAMES.get(server or "", server or "") if server else "全部区服"
+    gap = "" if is_delta else code_gap_notice(radar_data, game_id, server)
+    title = "已收录兑换码" if gap else "有效兑换码"
     title_text = title_override or (
-        f"{grouped[0][1]} · 有效兑换码总览"
+        f"{grouped[0][1]} · {title}总览"
         if game_id is not None and len(grouped) == 1
-        else "有效兑换码总览 · Active Codes"
+        else ("已收录兑换码总览" if gap else "有效兑换码总览 · Active Codes")
     )
-    subtitle_text = subtitle_override or (
-        f"按奖励价值从高到低排序 · 已过滤过期与往期码 · 范围：{srv_label}"
+    subtitle_text = gap or subtitle_override or (
+        f"按游戏分组，组内按奖励价值排序 · 已过滤过期与往期码 · 范围：{srv_label}"
     )
+    total_label = f"收录 {total_codes} 条" if gap else f"共 {total_codes} 个有效码"
 
     if grouped:
         game_blocks: list[str] = []
@@ -2109,19 +2185,21 @@ def build_codes_card_html(
             for item in items:
                 global_rank += 1
                 code_str = str(get_code_field(item, "code", "") or "")
-                srv = str(get_code_field(item, "server", "cn") or "cn")
+                srv = item_region(item)
                 channel = str(get_code_field(item, "channel", "") or "").strip()
                 rewards = str(get_code_field(item, "rewards", "") or "").strip() or "详见官方公告"
                 source_title = str(get_code_field(item, "source_title", "") or "").strip()
                 tags = [
                     str(t).strip()
-                    for t in (get_code_field(item, "tags", ()) or ())
+                    for t in display_code_tags(radar_data, item)
                     if str(t).strip()
                 ]
                 expire_at = _parse_optional_dt(get_code_field(item, "expire_at", None))
 
-                srv_text = _SERVER_LABELS.get(srv, srv)
-                srv_meta = f"{srv_text} · {channel}" if channel else srv_text
+                srv_text = REGION_NAMES.get(srv, srv)
+                srv_meta = srv_text
+                if channel and channel != srv_text:
+                    srv_meta += f" · {channel}"
                 tag_pills = "".join(
                     f'<span class="code-extra-tag">{html.escape(t, quote=True)}</span>'
                     for t in tags
@@ -2152,6 +2230,10 @@ def build_codes_card_html(
                     "</div>"
                 )
 
+            count_label = (
+                f"收录 {len(items)} 条" if gap and code_gap_notice(radar_data, gid, server)
+                else f"{len(items)} 个有效码"
+            )
             game_blocks.append(
                 '<div class="code-game-block">'
                 '<div class="sub-game-head">'
@@ -2166,7 +2248,7 @@ def build_codes_card_html(
                 "</div>"
                 '<div class="sub-game-badges">'
                 '<span class="code-badge has">'
-                f'<span class="badge-label">{len(items)} 个有效码</span>'
+                f'<span class="badge-label">{count_label}</span>'
                 "</span>"
                 "</div>"
                 "</div>"
@@ -2175,9 +2257,16 @@ def build_codes_card_html(
             )
         body_html = f'<div class="codes-feed">{"".join(game_blocks)}</div>'
     else:
+        empty_text = "当前暂无有效兑换码"
+        if server in SUBREGIONS:
+            empty_text = f"暂未收录可确认适用于{REGION_NAMES[server]}的兑换码"
+        elif _get_field(radar_data, "_snapshot_notice", ""):
+            empty_text = "当前仅有兼容数据，中文码暂无法确认"
+        elif gap:
+            empty_text = "暂无法确认是否有可用兑换码"
         body_html = (
             '<div class="empty-state">'
-            '<div class="empty-state-title">当前暂无有效兑换码</div>'
+            f'<div class="empty-state-title">{empty_text}</div>'
             '<div class="empty-state-desc">已自动过滤过期及往期历史兑换码</div>'
             "</div>"
         )
@@ -2209,7 +2298,7 @@ def build_codes_card_html(
       <div class="sw-top-badges">
         <span class="pill pill-version"><span class="badge-label">{version_badge}</span></span>
         <span class="pill pill-sub">
-          <span class="badge-label">共 {total_codes} 个有效码</span>
+          <span class="badge-label">{total_label}</span>
         </span>
       </div>
       <span class="pill pill-count">
@@ -2220,7 +2309,7 @@ def build_codes_card_html(
 
   <section>
     <div class="sw-sec-head">
-      <div class="sw-sec-title">有效兑换码清单（奖励高价值优先）</div>
+      <div class="sw-sec-title">{title}清单（奖励高价值优先）</div>
       <div class="sw-legend">共 {len(grouped)} 款游戏有码 · 纯码气泡可长按一键复制</div>
     </div>
     {body_html}
@@ -2253,8 +2342,8 @@ def _resolve_maint_by_game(
         for gid, gname, items in maint_by_game:
             selected: list[tuple[str, _MaintenanceBrief]] = []
             for item in items:
-                srv = str(_get_field(item, "server", "cn") or "cn")
-                if server is not None and srv != server:
+                srv = item_region(item)
+                if not matches_region(item, server):
                     continue
                 selected.append((srv, _to_maint_brief(item)))
             if selected:
@@ -2275,8 +2364,8 @@ def _resolve_maint_by_game(
         raw_maint = _get_field(gdata, "maintenance", ()) or ()
         selected = []
         for item in raw_maint:
-            srv = str(_get_field(item, "server", "cn") or "cn")
-            if server is not None and srv != server:
+            srv = item_region(item)
+            if not matches_region(item, server):
                 continue
             selected.append((srv, _to_maint_brief(item)))
         if not selected:
@@ -2338,7 +2427,7 @@ def build_maintenance_card_html(
     else:
         pose = "guide"
 
-    srv_label = _SERVER_LABELS.get(server or "", server or "") if server else "全部区服"
+    srv_label = REGION_NAMES.get(server or "", server or "") if server else "全部区服"
     title_text = title_override or (
         f"{grouped[0][1]} · 停服维护情报"
         if game_id is not None and len(grouped) == 1
@@ -2389,7 +2478,7 @@ def build_maintenance_card_html(
             rows_html: list[str] = []
             for srv, m in items:
                 safe_status = m.status if m.status in _STATUS_LABELS else "unknown"
-                srv_text = _SERVER_LABELS.get(srv, srv)
+                srv_text = REGION_NAMES.get(srv, srv)
                 clean_ver = m.version.lstrip("vV") if m.version else ""
                 ver_html = (
                     f'<span class="maint-ver-pill">v{html.escape(clean_ver, quote=True)}</span>'
@@ -2573,13 +2662,14 @@ def build_games_card_html(
             alias_str = " / ".join(all_aliases) if all_aliases else adapter.game_id
 
             servers = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
-            snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
             sub_set = {str(s).strip().lower() for s in (sub_map.get(adapter.game_id) or ())}
+            servers += tuple(s for s in SUBREGIONS if s in sub_set)
+            snapshot = _derive_game_status(adapter.game_id, servers, radar_data)
             is_subbed = bool(sub_set)
 
             server_chips: list[str] = []
             for srv in servers:
-                label = _SERVER_LABELS.get(srv, srv)
+                label = REGION_NAMES.get(srv, srv)
                 srv_info = snapshot.servers.get(srv)
                 srv_status = srv_info.status if srv_info else "unknown"
                 safe_srv_status = srv_status if srv_status in _STATUS_LABELS else "unknown"
@@ -2599,12 +2689,8 @@ def build_games_card_html(
                     "</span>"
                 )
 
-            code_badge_html = (
-                '<span class="code-badge has">'
-                f'<span class="badge-label">{snapshot.total_active_codes} 码</span>'
-                "</span>"
-                if snapshot.total_active_codes > 0
-                else '<span class="code-badge none"><span class="badge-label">暂无</span></span>'
+            code_badge_html = _inventory_badge(
+                radar_data, adapter.game_id, snapshot.total_active_codes,
             )
             sub_tag_html = (
                 '<span class="sw-sub-pill"><span class="badge-label">已订阅</span></span>'
@@ -2745,6 +2831,15 @@ def build_help_text(
     ver_label = _format_version_badge(version)
     lines: list[str] = [
         f"📡 游戏前瞻与维护雷达 ({ver_label}) 指令说明：",
+        "• /radar 今日 [游戏] [区服] — 看新码、临期和维护。可加 全部 或 第2页",
+        "• /radar 临期 7天 [游戏] — 仅列明确截止的码，可选 1 至 30 天",
+        "• /radar 临期 7天 未领 — 只看还没标记的临期码",
+        "• /radar 查码 兑换码 — 核对来源、区服、平台和截止时间",
+        "• /radar 已领 兑换码 [游戏] [区服] — 个人标记，用 /radar 撤销 加兑换码取消",
+        "• /radar 已领列表 [游戏] [区服] — 回看当前快照能匹配的标记，私聊可简写为 /radar 已领",
+        "• /radar 未领 [游戏] — 未标记清单。建议在私聊查看，删除记录用 /radar 已领 清空 确认",
+        "• /radar 维护历史 [游戏] — 查看已结束提醒的维护和补偿",
+        "• 分页时在清单指令末尾加 第2页。精确查日服可用 /维护 蔚蓝档案 日服",
         "• /兑换码 [游戏] [国服|国际服] [text] — 卡片与纯码（同 /radar codes、/radar 兑换码）",
         "• /维护 [游戏] [国服|国际服] [text] — 维护时间与倒计时（同 /radar maint、/radar 维护）",
         "• /radar status [游戏] [区服] — 查看维护与兑换码总览（可简写为 /radar [游戏] [区服]）",
@@ -2752,8 +2847,11 @@ def build_help_text(
         "• /radar maint [游戏] [区服] — 同 /维护",
         "• /radar games [dark|light|text] — 查看支持的游戏卡片、简称与区服",
         "• /radar sub [游戏[区服] ...] — 批量订阅推送（如：/radar sub 鸣潮 原神全服）",
-        "• /radar unsub [游戏[区服] ...] — 退订指定游戏/区服（留空清空）",
+        "• /radar unsub [游戏[区服] ...] — 退订指定游戏/区服（群聊留空需本人确认）",
         "• /radar subs [dark|light|text] — 查看当前会话订阅看板（带 text 输出纯文本）",
+        "• /radar 推送设置 — 选择内容、免打扰时段、日报与临期提醒",
+        "• /radar doctor — 查看快照、异常来源和本会话投递情况（管理员）",
+        "• /radar doctor 云端 — 额外核对项目最近的 GitHub 更新任务（管理员）",
         "• /radar refresh — 强制立即刷新数据（管理员）",
         "• /radar help [dark|light|text] — 显示帮助卡片（支持切换深/浅色，带 text 输出纯文本）",
         "",
@@ -2761,7 +2859,7 @@ def build_help_text(
     ]
     for adapter in adapter_list:
         srvs = tuple(getattr(adapter, "supported_servers", ("cn", "global")))
-        srv_text = "/".join(_SERVER_LABELS.get(s, s) for s in srvs)
+        srv_text = "/".join(REGION_NAMES.get(s, s) for s in srvs)
         aliases = _extract_display_aliases(adapter)
         alias_str = "/".join(aliases)
         lines.append(
@@ -2769,3 +2867,63 @@ def build_help_text(
         )
     lines.append("\n💡 也支持直接用自然语言向机器人提问（LLM Tool）。")
     return "\n".join(lines)
+
+
+def build_today_card_html(
+    briefing: Any, *, radar_data: Any, now: datetime,
+    data_source: str = "", checked_at: datetime | None = None,
+    theme: str | None = None, assets_dir: Path | None = None,
+) -> str:
+    """One screen of actionable changes. Input is a read-only, duck-typed briefing."""
+    esc = html.escape
+    resolved = resolve_card_theme(theme, now=now)
+    logo = load_logo_data_uri(assets_dir)
+    meta = _format_data_meta(radar_data, data_source, checked_at=checked_at)
+    body = []
+    if briefing.notice and not _get_field(radar_data, "_snapshot_notice", ""):
+        body.append(f'<p class="more">{esc(briefing.notice)}</p>')
+    for row in briefing.rows:
+        icon = load_game_icon_data_uri(row.game_id, row.title, assets_dir=assets_dir)
+        status = row.kind if row.kind in _STATUS_LABELS else "unknown"
+        token = f'<code>{esc(row.code)}</code>' if row.code else ""
+        body.append(
+            f'<article><img src="{icon}" width="45" height="45" alt="">'
+            f'<div><h2>{esc(row.title)}</h2>{token}<p>{esc(row.detail)}</p></div>'
+            f'<span class="sw-badge status-{status}">'
+            f'<span class="badge-label">{esc(row.label)}</span></span></article>'
+        )
+    if briefing.page_note:
+        body.append(f'<p class="more">{esc(briefing.page_note)}</p>')
+    css = """
+      body { padding: 28px 32px; }
+      header time { font: 700 16px var(--font-mono); color: var(--ink-2); }
+      h1 { font-size: 21px; line-height: 1.45; margin: 20px 0 8px; }
+      article { display: grid; grid-template-columns: 45px minmax(0, 1fr) auto;
+        gap: 16px; padding: 16px 0; align-items: start; border-bottom: 1px solid var(--line); }
+      article img { border-radius: 9px; background: var(--icon-bg);
+        border: 1px solid var(--icon-border); }
+      article h2 { font-size: 18px; font-weight: 750; line-height: 1.4; }
+      article p, .more { margin-top: 4px; color: var(--ink-2); font-size: 16px; }
+      article div, header div, footer { overflow-wrap: anywhere; }
+      article code { display: block; font: 700 17px var(--font-mono);
+        color: var(--code-accent); margin-top: 5px; }
+      article .sw-badge { font-size: 15px; padding: 7px 10px; white-space: nowrap; }
+      footer { color: var(--muted); font-size: 14px; margin-top: 18px; }
+      footer b { color: var(--code-accent); display: block; font-size: 16px; margin-bottom: 6px; }
+    """
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" class="theme-{resolved}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=860, initial-scale=1">
+<title>今日雷达</title><style>{_build_shared_card_css()}{css}</style></head>
+<body>
+  <header class="sw-header">
+    <div class="sw-brand">
+      <img class="sw-logo" src="{logo}" width="54" height="54" alt="">
+      <div><div class="sw-title">今日雷达</div>
+      <div class="sw-sub">{esc(briefing.scope)} · 北京时间</div></div>
+    </div>
+    <time>{now:%Y-%m-%d %H:%M}</time>
+  </header>
+  <main><h1>{esc(briefing.headline)}</h1>{''.join(body)}</main>
+  <footer><b>{esc(briefing.hint)}</b>{esc(meta)}</footer>
+</body></html>"""

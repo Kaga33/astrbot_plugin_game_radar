@@ -1,13 +1,19 @@
 from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import respx
 
 from src.adapters import nikke, pgr
+from src.briefing import code_page, expiring, lookup, today
 from src.config import CN_TZ
-from src.merger import ScrapeResult, merge
-from src.models import ManualOverride
+from src.merger import ScrapeResult, merge, run_adapter
+from src.models import EXPIRY_CONFLICT, ManualCode, ManualOverride, RadarData
+from src.render_card import build_codes_card_html
+from src.render_readme import render_dashboard
+from src.scheduler import finish, plan
+from src.service import SubscriptionStore, format_codes_message
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=CN_TZ)
 
@@ -158,6 +164,237 @@ async def test_nikke_reissue_needs_a_new_dated_source_and_expiry_is_per_server()
             assert instance.expired_code_keys == {("ARCHIVE123", "cn"), ("EXPIRED1", "global")}
 
 
+async def _dual_listing(
+    gamekee, prydwen, *, code="TIMEDGIFT", benefit_day="", card_day="", metadata_end="",
+):
+    benefits = [
+        {"serverName": "国际服", "code": code, "expiresAt": gamekee, "date": benefit_day},
+        {"serverName": "国服", "code": code, "expiresAt": "2026-12-31T16:00:00Z"},
+    ]
+    with respx.mock() as mock:
+        if gamekee:
+            mock.get(nikke.GAMEKEE_URL).respond(json={"config": {"benefits": benefits}})
+        if prydwen:
+            card = _card(code, f'data-expires-at="{prydwen}"')
+            if card_day:
+                meta = (
+                    f'"code":"{code}","addedAt":"{card_day}",'
+                    f'"validUntil":"{metadata_end or prydwen}",'
+                    '"expiryTimezone":"Asia/Tokyo","isManuallyExpired":false,"isHidden":false'
+                )
+                card += "<script>" + meta.replace('"', r'\"') + "</script>"
+            mock.get(nikke.NIKKE_PRYDWEN).respond(text=_page(card))
+        mock.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            adapter = nikke.NikkeAdapter(client, None, NOW)
+            adapter.fetch_maintenance = AsyncMock(return_value=[])
+            gid, result = await run_adapter(adapter)
+    assert result.codes is not None
+    return {gid: result}
+
+
+def _merge_nikke(history, batch, *, now=NOW, manual=None):
+    return merge(history, batch, manual or ManualOverride(), [nikke.NikkeAdapter], now)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_same_release_after_earliest_deadline_has_no_countdown_or_alert(tmp_path, reverse):
+    early, late = "2026-12-19T15:59:00Z", "2026-12-20T15:59:00Z"
+    active_only = await _dual_listing(late, None) if reverse else await _dual_listing(None, late)
+    dated = _merge_nikke(None, active_only)
+    batch = await _dual_listing(
+        late if reverse else early, early if reverse else late,
+        benefit_day="2026-12-19", card_day="2026-12-19",
+    )
+    assert ("TIMEDGIFT", "global") in batch["nikke"].hold_undated_keys
+    earlier = dated.model_copy(deep=True)
+    prior = next(c for c in earlier.games["nikke"].codes if c.server == "global")
+    prior.expire_at = NOW - timedelta(minutes=5)
+    prior.first_seen_at = NOW - timedelta(hours=1)
+    for history in (None, dated, earlier):
+        held = _merge_nikke(history, batch)
+        row = next(c for c in held.games["nikke"].codes if c.server == "global")
+        assert row.status == "expired" and row.expire_at is None
+        assert EXPIRY_CONFLICT in row.tags and "来源冲突暂缓" in row.tags
+        assert not expiring(held, NOW, 1)
+        assert _merge_nikke(held, {}, now=NOW + timedelta(minutes=2)) == held
+        assert _merge_nikke(held, batch, now=NOW + timedelta(minutes=2)) == held
+        partial = _merge_nikke(held, active_only, now=NOW + timedelta(minutes=2))
+        assert not expiring(partial, NOW, 1)
+        saved = next(c for c in partial.games["nikke"].codes if c.server == "global")
+        assert saved.status == "expired" and saved.expire_at is None
+        assert "截止时间待核实" in lookup(partial, saved.code, NOW)
+        confirmed = _merge_nikke(held, await _dual_listing(late, late))
+        assert len(expiring(confirmed, NOW, 1)) == 1
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("user", {"nikke": ["global"]})
+    store.configure("user", "临期 1天", NOW)
+    assert not plan(store, dated, NOW)
+    assert not plan(store, held, NOW + timedelta(minutes=1))
+
+
+@pytest.mark.parametrize("benefit_day,card_day,metadata_end", [
+    ("2026-12-19", "2026-12-20", ""),
+    ("2026-12-19", "2026-12-19", "2026-12-31T15:59:00Z"),
+    ("2026-12-19", "", ""),
+    ("2026-12-00", "2026-12-00", ""),
+])
+async def test_old_issue_without_matching_card_evidence_does_not_block_new_deadline(
+    benefit_day, card_day, metadata_end,
+):
+    batch = await _dual_listing(
+        "2026-12-19T15:59:00Z", "2026-12-20T15:59:00Z",
+        benefit_day=benefit_day, card_day=card_day, metadata_end=metadata_end,
+    )
+    data = _merge_nikke(None, batch)
+    (row,) = expiring(data, NOW, 1)
+    assert row.server == "global" and row.expire_at == NOW.replace(hour=23, minute=59)
+    assert EXPIRY_CONFLICT not in row.tags
+
+
+@pytest.mark.parametrize("later", ["2026-12-20T16:59:00Z", "2027-01-20T14:59:00Z"])
+async def test_different_live_deadlines_do_not_create_expiry_alerts(tmp_path, later):
+    batch = await _dual_listing("2026-12-20T15:59:00Z", later)
+    data = _merge_nikke(None, batch)
+    rows = {c.server: c for c in data.games["nikke"].codes}
+    assert rows["cn"].expire_at == datetime(2027, 1, 1, tzinfo=CN_TZ)
+    row = rows["global"]
+    assert row.expire_at is None and row.status == "active" and EXPIRY_CONFLICT in row.tags
+    assert row.source_url == nikke.NIKKE_PRYDWEN and row.rewards
+    assert "global/期限待核实" in batch["nikke"].code_issues
+    assert "截止时间待核实" in lookup(data, row.code, NOW)
+    assert "来源期限不一致" in code_page(data, [row], "未领")[0]
+    assert "来源期限不一致" in today(data, NOW, "全部游戏").text(NOW)
+    assert not expiring(data, NOW, 1)
+    assert "| 来源不一致 |" in render_dashboard(data)
+    for output in (
+        render_dashboard(data), format_codes_message(data, "nikke", server="global"),
+        build_codes_card_html(radar_data=data, server="global", now=NOW),
+    ):
+        assert EXPIRY_CONFLICT in output and "12-20 23:59" not in output
+    reread = RadarData.model_validate_json(data.model_dump_json())
+    assert _merge_nikke(reread, {}, now=NOW + timedelta(minutes=5)) == data
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("user", {"nikke": ["global"]})
+    store.configure("user", "临期 1天", NOW)
+    assert not plan(store, data, NOW)
+    assert not plan(store, data, NOW + timedelta(minutes=1))
+
+
+async def test_deadline_dispute_survives_partial_checks_until_agreement_or_manual_source():
+    early = "2026-12-20T15:59:00Z"
+    late = "2027-01-20T14:59:00Z"
+    original = _merge_nikke(None, await _dual_listing(early, None))
+    batch = await _dual_listing(early, late)
+    disputed = _merge_nikke(original, batch)
+    assert _merge_nikke(disputed, batch) == disputed
+    notes = ManualOverride(codes=[ManualCode(
+        game_id="nikke", code="TIMEDGIFT", server="global", tags=["限额"], only_if_present=True,
+    )])
+    annotated = _merge_nikke(disputed, {}, manual=notes)
+    global_code = next(c for c in annotated.games["nikke"].codes if c.server == "global")
+    assert EXPIRY_CONFLICT in global_code.tags and "限额" in global_code.tags
+    for partial in (await _dual_listing(early, None), await _dual_listing(None, late)):
+        pending = _merge_nikke(disputed, partial)
+        row = next(c for c in pending.games["nikke"].codes if c.server == "global")
+        assert row.expire_at is None and EXPIRY_CONFLICT in row.tags
+    same_time = await _dual_listing(early, "2026-12-21T00:59:00+09:00")
+    manual = ManualOverride(codes=[ManualCode(
+        game_id="nikke", code="TIMEDGIFT", server="global", expire_at=early,
+        source_url="https://example.invalid/announcement", source_title="官方确认",
+    )])
+    for corrected in (
+        _merge_nikke(disputed, same_time),
+        _merge_nikke(disputed, batch, manual=manual),
+    ):
+        confirmed, = expiring(corrected, NOW, 1)
+        assert confirmed.expire_at == NOW.replace(hour=23, minute=59)
+        assert EXPIRY_CONFLICT not in confirmed.tags
+        assert not expiring(corrected, confirmed.expire_at, 1)
+
+
+async def test_conflict_cancels_a_pending_reminder_but_does_not_repeat_a_new_code(tmp_path):
+    early = "2026-12-20T15:59:00Z"
+    first = _merge_nikke(None, await _dual_listing(early, None))
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("user", {"nikke": ["global"]})
+    store.configure("user", "临期 1天", NOW)
+    assert not plan(store, first, NOW)
+    job, = plan(store, first, NOW + timedelta(minutes=1))
+    assert job.topic == "expiry"
+    finish(store, job, NOW + timedelta(minutes=1), refused=True)
+    assert store.delivery["user"].pending
+    newer = _merge_nikke(first, await _dual_listing(early, "2027-01-20T14:59:00Z"))
+    restarted = SubscriptionStore(tmp_path)
+    assert not plan(restarted, newer, NOW + timedelta(minutes=2))
+    assert not SubscriptionStore(tmp_path).delivery["user"].pending
+
+
+@pytest.mark.parametrize("minutes", [-1, 60])
+async def test_contradictory_community_dates_cannot_revive_explicitly_expired_history(minutes):
+    early = "2026-12-20T15:59:00Z"
+    history = _merge_nikke(None, await _dual_listing(early, None))
+    previous = next(c for c in history.games["nikke"].codes if c.server == "global")
+    previous.expire_at = NOW + timedelta(minutes=minutes)
+    previous.status = "expired"
+    result = _merge_nikke(history, await _dual_listing(early, "2027-01-20T14:59:00Z"))
+    row = next(c for c in result.games["nikke"].codes if c.server == "global")
+    assert row.status == "expired" and row.expire_at == previous.expire_at
+    assert not expiring(result, NOW, 1)
+
+
+async def test_old_archive_and_new_disagreement_cannot_resurrect_a_previous_issue():
+    batch = await _dual_listing("2026-12-20T15:59:00Z", "2027-01-20T14:59:00Z")
+    history = _merge_nikke(None, batch)
+    old = await _dual_listing("2026-12-01T15:59:00Z", "2027-01-20T14:59:00Z")
+    held = _merge_nikke(history, old)
+    row = next(c for c in held.games["nikke"].codes if c.server == "global")
+    assert row.status == "expired" and "来源冲突暂缓" in row.tags
+    assert _merge_nikke(held, {}) == held
+
+
+async def test_partial_recovery_cannot_reverse_an_unresolved_expiry_withdrawal():
+    early = "2026-12-20T15:59:00Z"
+    late = "2027-01-20T14:59:00Z"
+    active = await _dual_listing(early, late)
+    history = _merge_nikke(None, active)
+    old = await _dual_listing("2026-12-01T15:59:00Z", late)
+    held = _merge_nikke(history, old)
+    for batch in (await _dual_listing(None, late), await _dual_listing(early, None), {}):
+        held = _merge_nikke(RadarData.model_validate_json(held.model_dump_json()), batch)
+        row = next(c for c in held.games["nikke"].codes if c.server == "global")
+        assert row.status == "expired" and "来源冲突暂缓" in row.tags
+        assert row.expire_at is None and EXPIRY_CONFLICT in row.tags
+        assert not expiring(held, NOW, 1)
+    # Both sources list it again. They agree on availability, not yet the deadline.
+    visible = _merge_nikke(held, active)
+    row = next(c for c in visible.games["nikke"].codes if c.server == "global")
+    assert row.status == "active" and row.expire_at is None and EXPIRY_CONFLICT in row.tags
+    manual = ManualOverride(codes=[ManualCode(
+        game_id="nikke", server="global", code=row.code, expire_at=early,
+        source_title="官方确认", source_url="https://example.invalid/announcement",
+    )])
+    for confirmed in (
+        _merge_nikke(held, await _dual_listing(early, early)),
+        _merge_nikke(held, {}, manual=manual),
+    ):
+        restored, = expiring(confirmed, NOW, 1)
+        assert restored.code == row.code and EXPIRY_CONFLICT not in restored.tags
+        assert _merge_nikke(confirmed, {}) == confirmed
+
+
+async def test_disagreement_also_withdraws_a_different_community_lists_countdown():
+    early = "2026-12-20T15:59:00Z"
+    previous = _merge_nikke(None, await _dual_listing(None, early))
+    original, = expiring(previous, NOW, 1)
+    original.source_url = nikke.NIKKE_GG_CODES_URL
+    disputed = _merge_nikke(previous, await _dual_listing(early, "2027-01-20T14:59:00Z"))
+    assert not expiring(disputed, NOW, 1)
+    row = next(c for c in disputed.games["nikke"].codes if c.server == "global")
+    assert row.expire_at is None and EXPIRY_CONFLICT in row.tags
+    assert row.first_seen_at == original.first_seen_at
+
+
 async def test_nikke_prydwen_scopes_require_current_explicit_global_list():
     cards = (
         _card("ACTIVE123")
@@ -284,3 +521,84 @@ async def test_gachafeed_is_a_supplement_not_a_retirement_list():
             assert "global/GachaFeed" in instance.source_issues
             assert not instance.get_succeeded_authoritative_code_scopes()
             assert feed.call_count == 2
+
+
+def test_new_year_deadlines_only_repair_listed_global_issues(tmp_path):
+    from src.models import GameData, RedeemCode
+    from src.service import RadarService
+
+    now = datetime(2026, 12, 28, 12, tzinfo=CN_TZ)
+    deadline = datetime(2027, 1, 27, 22, 59, tzinfo=CN_TZ)
+    expected = {f"{name}2027GIFT" for name in ("DOROTHY", "EDEN", "GODDESS", "MATIS", "COUNTERS")}
+    rows = [
+        RedeemCode(
+            game_id="nikke", server="global", code=code, first_seen_at=now - timedelta(days=1),
+            updated_at=now, expire_at=deadline + timedelta(hours=1),
+        )
+        for code in sorted(expected)
+    ]
+    cn = rows[0].model_copy(update={"server": "cn"})
+    raw = RadarData(generated_at=now, games={"nikke": GameData(name="妮姬", codes=[*rows, cn])})
+    svc = RadarService(tmp_path)
+
+    def read(data, at=now):
+        return _merge_nikke(data, {}, manual=svc._load_manual_safe(data, now=at), now=at)
+
+    store = SubscriptionStore(tmp_path)
+    store.subscribe_targets("user", {"nikke": ["global"]})
+    assert not plan(store, raw, now)
+    corrected = read(raw)
+    for row in corrected.games["nikke"].codes:
+        if row.server == "global":
+            assert row.expire_at == deadline and row.first_seen_at == rows[0].first_seen_at
+            assert row.source_url == "https://game.naver.com/lounge/nikke/board/detail/8632673"
+        else:
+            assert row == cn
+    assert read(corrected, now + timedelta(minutes=5)) == corrected
+    assert not plan(SubscriptionStore(tmp_path), corrected, now + timedelta(minutes=5))
+    assert {c.code for c in expiring(corrected, deadline - timedelta(seconds=1), 1)} == expected
+    assert all(c.status == "expired" for c in read(corrected, deadline).games["nikke"].codes
+               if c.server == "global")
+
+    disputed = rows[0].model_copy(update={
+        "status": "expired", "expire_at": None, "tags": [EXPIRY_CONFLICT, "来源冲突暂缓"],
+    })
+    raw.games["nikke"].codes = [disputed]
+    restored, = read(raw).games["nikke"].codes
+    assert restored.status == "active" and not restored.tags and restored.expire_at == deadline
+    assert not plan(SubscriptionStore(tmp_path), read(raw), now + timedelta(minutes=6))
+    fresh = SubscriptionStore(tmp_path / "first")
+    fresh.subscribe_targets("another", {"nikke": ["global"]})
+    assert not plan(fresh, raw, now)
+    new_job, = plan(fresh, read(raw), now + timedelta(minutes=1))
+    assert len(new_job.keys) == 1 and disputed.code in new_job.keys[0]
+    assert not plan(fresh, read(raw), now + timedelta(minutes=2))
+    for changes in (
+        {"tags": ["已归档"]}, {"tags": [*disputed.tags, "往期"]},
+        {"expire_at": now - timedelta(minutes=1)},
+    ):
+        raw.games["nikke"].codes = [disputed.model_copy(update=changes)]
+        assert read(raw).games["nikke"].codes[0].status == "expired"
+    raw.games["nikke"].codes.clear()
+    assert not read(raw).games["nikke"].codes
+    empty = _merge_nikke(None, {}, now=now, manual=svc._load_manual_safe(now=now))
+    assert expected.isdisjoint(c.code for c in empty.games["nikke"].codes)
+
+    raw.games["nikke"].codes = rows
+    svc._use_shipped_rules = False
+    assert read(raw).games["nikke"].codes[0].expire_at == deadline + timedelta(hours=1)
+
+
+async def test_dispute_diagnostics_follow_corrections_without_hiding_other_errors():
+    batch = await _dual_listing("2026-12-20T15:59:00Z", "2027-01-20T14:59:00Z")
+    result = batch["nikke"]
+    result.code_issues = ("global/期限待核实", "cn/Test")
+    game = _merge_nikke(None, batch).games["nikke"]
+    assert result.code_diagnostics(game) == result.code_issues
+    manual = ManualOverride(codes=[ManualCode(
+        game_id="nikke", code="TIMEDGIFT", server="global", expire_at="2026-12-20T15:59:00Z",
+        source_url="https://example.org/notice", only_if_present=True,
+    )])
+    fixed = _merge_nikke(None, batch, manual=manual).games["nikke"]
+    assert result.code_diagnostics(fixed) == ("global/来源期限不一已校正", "cn/Test")
+    assert result.code_issues == ("global/期限待核实", "cn/Test")
