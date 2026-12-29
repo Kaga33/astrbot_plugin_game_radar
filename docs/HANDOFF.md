@@ -2,6 +2,29 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.4.2 候选版国服码复核 · 2026-12-29（北京时间）
+
+[PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3) 以 v0.3.6 后的 `fe8d68e` 为基础，保留值班兔、插件图标与维护卡。[1027bdd](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/1027bdd2238eabed281f6b929553bd647edb9aa9) 接续 #2 截至 `bbdd668` 的改动，[621fad2](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/621fad21290043b7f4a5eb9f960170e5564ba487) 让今日卡只按当前页选图。[单独查看国服码的两个提交](https://github.com/Kaga33/astrbot_plugin_game_radar/compare/621fad21290043b7f4a5eb9f960170e5564ba487...e1c2844642c6920ce53a95806f9458522380ae1c)。审阅以 #3 为准，#2 原分支保留，不需要再次合入。本轮仅提交 PR，未合并、发版或改动线上数据。
+
+### 国服兑换码
+
+- [取数顺序与原帖](DATA_SOURCES.md#星铁和绝区零国服前瞻补查)记录米游社官号、网页与安卓工具栏、直播接口、TapTap 和 BWIKI 的适用范围。星铁短摘要确实会在第二条码中间截断。完整正文缺失时，即使另一篇官帖给出了期限，也不能发布摘要里的半条码。
+- 回放星铁 4.8 的 3 条码和绝区零 3.4 的 1 条码，均在官方截止时刻停止展示。绝区零 3.4 的活动与奖励响应实测可读，直播按钮用模拟样本回放。测试先由社区表补入，再取得官方奖励，随后移除并恢复直播入口。只在第一次提醒。取得官方信息后，按钮变化不再改写来源、奖励或时间戳。
+- 21:10 运行 `uv run python -m src.main --audit-hoyo-cn --snapshot <本地快照>`，两款游戏的 Gachage 国服清单均于 11 月 29 日核实。星铁与绝区零 BWIKI 的码表修订日期分别为 11 月 18 日、21 日。两页重合不能证明当前在架。未采用绝区零待核实的 `ZZZ888`。
+- 使用 [5cdd105](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/5cdd105b123b42fb9ab60bfa0f75c9dc3e05572b) 对照。星铁国服 5 条旧码的上次核实时间均为 12 月 20 日 19:06:17。无新增证据且使用默认保留期时，回放至 2027 年 1 月 3 日 19:06:17 仍显示 5 条，下一秒为 0 条。这只表示保留期结束，未推断游戏内的实际截止日。
+
+### 候选版验收
+
+| 范围 | 结果 |
+| --- | --- |
+| 代码检查 | [e1c2844](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/e1c2844642c6920ce53a95806f9458522380ae1c) 的 [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52530174668) 两个版本各通过 995 项。本机 Python 3.11、3.12 和最低依赖环境也各通过 995 项。锁文件、Ruff 和差异检查通过 |
+| 历史兼容 | 69 次数据提交中的 69 份兼容版、49 份完整版按原时刻和次日各回放一次，共 236 次。v0.2.8 可读兼容版，v0.3.6 可读全部。重复处理和人工规则再应用均未产生差异 |
+| 联网采集 | 21:11 采集 10 款游戏，144 次请求。带历史可见 54 条，兼容版 50 条，空缓存直采 49 条。差异是星铁国服的 5 条旧码。插件带历史直采与 CLI 一致，双快照和看板重复生成逐字节相同。旧快照过渡至本轮没有新增推送 |
+| 空缓存复查 | 21:25 单独运行 `--dry-run`，10 款游戏共 50 条，终末地比 21:11 多 1 条。原神和星铁官网新闻返回 503，各自其他来源继续读取。星铁与绝区零国服清单过旧，妮姬国际服部分期限仍使用已核对的更正值 |
+| 宿主和卡片 | 用 `git archive` 生成 934,568 字节的测试包，75 个文件与代码提交一致。AstrBot 3.5.20 与 4.30.5 共通过 38 个场景、56 个独立进程，包括 v0.3.6 和此前候选包的升级、同版覆盖及推送恢复。Chromium 离线检查 20 张深浅主题卡片，无外部请求、坏图或裁切 |
+
+使用本地模拟 OneBot，不向真实会话发送消息。没有登录游戏或试兑。已安装 0.4.2 候选包时需要覆盖安装，保留文件名 `astrbot_plugin_game_radar.zip`。AstrBot 3.x 从旧版更新后应完整重启宿主。
+
 ## v0.3.6 值班兔与维护卡 · 2026-12-29 15:07（北京时间）
 
 [v0.3.6 正式版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.3.6) 已于 15:03:43 发布，验收时为 GitHub 最新稳定版。[版本提交 565af47](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/565af471cd5f645c29daa68b68e466b269e3fa25) 通过 [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52469291624) 后创建附注标签 `v0.3.6`。远端标签对象 `354aae2` 指向该提交。提交正文、标签全文及 Release 正文与[更新记录](CHANGELOG.md)一致。验收记录单独提交，保留标签位置。
