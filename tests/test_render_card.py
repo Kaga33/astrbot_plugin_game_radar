@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.adapters.base import BaseGameAdapter
+from src.briefing import today
 from src.card_renderer import export_card_artifact
 from src.config import CN_TZ, ROOT_DIR, now_cn
 from src.main import main as cli_main
@@ -28,6 +29,7 @@ from src.render_card import (
     build_help_text,
     build_maintenance_card_html,
     build_subs_card_html,
+    build_today_card_html,
     get_project_version,
     load_game_icon_data_uri,
     load_logo_data_uri,
@@ -369,6 +371,34 @@ def test_maintenance_unconfirmed_delay_has_neutral_status(theme: str) -> None:
             assert "var(--status-unknown-text)" in style
         else:
             assert "var(--status-unknown-dot)" in style
+
+
+def test_today_bunny_only_uses_visible_rows_of_the_selected_page() -> None:
+    now = datetime(2026, 12, 1, 9, tzinfo=CN_TZ)
+    game = GameData(name="绝区零", codes=[
+        RedeemCode(game_id="zzz", code=f"FRESH{i}", first_seen_at=now, updated_at=now)
+        for i in range(6)
+    ], maintenance=[MaintenanceInfo(
+        game_id="zzz", title="维护", status="ongoing",
+        start_time=now - timedelta(hours=1), updated_at=now,
+    )])
+    data = RadarData(generated_at=now, games={"zzz": game})
+
+    def card(**kwargs) -> str:
+        report = today(data, now, "绝区零", **kwargs)
+        return build_today_card_html(report, radar_data=data, now=now)
+
+    _assert_bunny(card(), "maint")
+    _assert_bunny(card(page=2), "star")
+    game.maintenance[0].title = "维护延期"
+    game.maintenance[0].end_time_estimated = True
+    delayed = card()
+    _assert_bunny(delayed, "check")
+    assert "延期，开服时间未确认" in delayed
+    game.codes[0].expire_at = now + timedelta(hours=2)
+    _assert_bunny(card(maintenance=False), "soon")
+    game.codes.clear()
+    _assert_bunny(card(maintenance=False), "nap")
 
 
 def test_bunny_is_selected_from_displayed_maintenance_windows() -> None:

@@ -2877,7 +2877,16 @@ def build_today_card_html(
     """One screen of actionable changes. Input is a read-only, duck-typed briefing."""
     esc = html.escape
     resolved = resolve_card_theme(theme, now=now)
-    logo = load_logo_data_uri(assets_dir)
+    # The headline counts all pages. Only the visible rows determine the pose.
+    if any(row.kind == "ongoing" and not _get_field(row, "unresolved_delay", False)
+           for row in briefing.rows):
+        pose = "maint"
+    elif any(_get_field(row, "unresolved_delay", False) for row in briefing.rows):
+        pose = "check"
+    elif any(row.kind == "upcoming" for row in briefing.rows):
+        pose = "soon"
+    else:
+        pose = "star" if briefing.rows else "nap"
     meta = _format_data_meta(radar_data, data_source, checked_at=checked_at)
     body = []
     if briefing.notice and not _get_field(radar_data, "_snapshot_notice", ""):
@@ -2918,7 +2927,7 @@ def build_today_card_html(
 <body>
   <header class="sw-header">
     <div class="sw-brand">
-      <img class="sw-logo" src="{logo}" width="54" height="54" alt="">
+      {_render_logo_html(assets_dir, pose=pose)}
       <div><div class="sw-title">今日雷达</div>
       <div class="sw-sub">{esc(briefing.scope)} · 北京时间</div></div>
     </div>

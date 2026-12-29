@@ -390,6 +390,7 @@ class BriefRow:
     title: str
     detail: str
     code: str = ""
+    unresolved_delay: bool = False
 
 
 @dataclass(frozen=True)
@@ -458,6 +459,7 @@ def today(
             label = f"{int((seconds + 59) // 60)} 分钟后"
         rows.append(BriefRow(
             "ongoing" if ongoing else "upcoming", label, notice.game_id, name, detail,
+            unresolved_delay=notice.unresolved_delay,
         ))
 
     due = expiring(data, now, 7) if codes else []
