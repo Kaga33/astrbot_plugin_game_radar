@@ -12,6 +12,7 @@ from ..extractors import extract_codes, is_code_related, is_maintenance_title
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
+from . import _gachafeed
 from ._maintenance import build_english_maintenance
 from ._web_utils import (
     _REGION_ONLY_RE,
@@ -246,6 +247,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         self._en_cache: dict[int, list[tuple[int, int, str, datetime]]] = {}
         self._en_board_errors: dict[int, Exception] = {}
         self._en_partial_boards: set[int] = set()
+        self._coupon_rows: list[tuple[int, int, str, datetime]] | None = None
         self._en_error: Exception | None = None
         self._logged_errors: list[Exception] = []
         self._jp_cache: tuple[dict[str, Any], list[_Thread]] | None = None
@@ -305,7 +307,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
             if board_id in self._en_board_errors:
                 last_exc = self._en_board_errors[board_id]
                 self.note_issue(f"global/Nexon-{board_id}")
-                if is_http_status(last_exc, 403):
+                if is_http_status(last_exc, 403) or is_http_status(last_exc, 429):
                     break
                 continue
             if board_id in self._en_cache:
@@ -365,7 +367,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 issue = f"global/Nexon-{board_id}"
                 self.note_issue(issue)
                 self._en_board_errors[board_id] = exc
-                if is_http_status(exc, 403):
+                if is_http_status(exc, 403) or is_http_status(exc, 429):
                     if not ok_boards:
                         self._en_error = exc
                         raise
@@ -379,9 +381,48 @@ class BlueArchiveAdapter(BaseGameAdapter):
             raise last_exc
         return list(rows.values())
 
+    async def _coupon_index(self) -> list[tuple[int, int, str, datetime]]:
+        """Recover public forum thread IDs only. The original Nexon body is mandatory."""
+        feed = _gachafeed.game_feed(await _gachafeed.read_feed(self), self.game_id, self.now)
+        news = feed.get("news")
+        if not isinstance(news, list):
+            raise ValueError("GachaFeed 缺少 Nexon 公告索引")
+        found = {}
+        current = False
+        for item in news[:60]:
+            if (
+                not isinstance(item, dict) or item.get("game") != "bluearchive"
+                or item.get("source") != "site-news"
+            ):
+                continue
+            match = re.fullmatch(r"nexon:([1-9][0-9]{0,12})", str(item.get("id")))
+            published = _gachafeed.timestamp(item.get("publishedAt"))
+            if not match or not published:
+                continue
+            if not timedelta(0) <= self.now - published <= timedelta(days=30):
+                continue
+            tid = int(match[1])
+            for board in NEXON_BOARDS:
+                if item.get("url") != NEXON_WEB_URL.format(board_id=board, thread_id=tid):
+                    continue
+                current = True
+                title = str(item.get("title") or "").strip()
+                if len(title) <= 180 and _EN_SPECIAL_NOTICE.search(title):
+                    found[tid] = (board, tid, title, published)
+                break
+        if not current:
+            raise ValueError("GachaFeed 缺少可核实的近期 Nexon 英文公告")
+        return sorted(found.values(), key=lambda row: row[3], reverse=True)
+
     async def _get_en_threads(self, *, maintenance: bool) -> list[_Thread]:
         """Budget coupons and maintenance separately, so patch notes cannot crowd out codes."""
-        rows = await self._get_en_index(maintenance=maintenance)
+        try:
+            rows = await self._get_en_index(maintenance=maintenance)
+        except Exception:
+            if maintenance or self._en_error or not self._coupon_rows:
+                raise
+            rows = []
+        recovered = set()
         if maintenance:
             chosen = [row for row in rows if is_en_maintenance_title(row[2])]
             chosen.sort(key=lambda row: "maintenance" not in row[2].lower())
@@ -394,6 +435,16 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 ).search(row[2])
             ]
             chosen.sort(key=lambda row: not _EN_SPECIAL_NOTICE.search(row[2]))
+            # Never re-request a blocked board via a secondary listing.
+            restricted = any(
+                is_http_status(error, 403) or is_http_status(error, 429)
+                for error in self._en_board_errors.values()
+            )
+            if self._coupon_rows and not restricted:
+                indexed = {row[1] for row in rows}
+                supplemental = [r for r in self._coupon_rows if r[1] not in indexed][:2]
+                recovered = {r[1] for r in supplemental}
+                chosen.extend(supplemental)
         results: list[_Thread] = []
         last_exc: Exception | None = None
         for board_id, tid, title, published in chosen[:6]:
@@ -414,6 +465,14 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     or not detail["content"].strip()
                 ):
                     raise ValueError("Nexon 帖子不匹配或正文缺失")
+                if tid in recovered and (
+                    not all(detail.get(k) for k in (
+                        "threadId", "boardId", "communityId", "createDate",
+                    ))
+                    or detail.get("title") != title
+                    or _published_at(detail["createDate"], self.now) != published
+                ):
+                    raise ValueError("Nexon 官方正文无法确认转载索引")
                 url = NEXON_WEB_URL.format(board_id=board_id, thread_id=tid)
                 # Updated notices often retain obsolete times inside <s>...</s>.
                 html = _REMOVED.sub("", detail["content"])
@@ -421,7 +480,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
             except Exception as exc:
                 last_exc = exc
                 self.note_issue("global/Nexon-detail")
-                if is_http_status(exc, 403):
+                if is_http_status(exc, 403) or is_http_status(exc, 429):
                     self._en_error = exc
                     if results:
                         self._log_source_failure("detail", "global/Nexon-detail", exc=exc)
@@ -813,14 +872,29 @@ class BlueArchiveAdapter(BaseGameAdapter):
         succeeded = 0
         last_exc: Exception | None = None
 
+        self._coupon_rows = None
+        try:
+            self._coupon_rows = await self._coupon_index()
+        except Exception as exc:
+            _gachafeed.note_failure(self, exc)
+
+        english_ok = False
         for fetcher in (
             self._fetch_cn_codes,
             self._fetch_en_codes,
             self._fetch_jp_codes,
             self._fetch_pockettactics_codes,
         ):
+            if fetcher == self._fetch_pockettactics_codes and english_ok:
+                continue
             try:
                 items = await fetcher()
+                if fetcher == self._fetch_en_codes:
+                    english_ok = (
+                        self._coupon_rows is not None and not self._en_board_errors
+                        and not self._en_partial_boards
+                        and "global/Nexon-detail" not in self.source_issues
+                    )
                 for item in items:
                     key = (item.code, item.server)
                     if key not in seen:

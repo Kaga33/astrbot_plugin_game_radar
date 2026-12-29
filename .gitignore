@@ -23,3 +23,4 @@ Thumbs.db
 # Generated radar data snapshot (published on the `data` branch)
 data/latest.json
 data/latest_v2.json
+data/.latest_v2.json.maintenance.json

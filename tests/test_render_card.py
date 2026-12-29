@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.adapters.base import BaseGameAdapter
+from src.briefing import today
 from src.card_renderer import export_card_artifact
 from src.config import CN_TZ, ROOT_DIR, now_cn
 from src.main import main as cli_main
@@ -28,6 +29,7 @@ from src.render_card import (
     build_help_text,
     build_maintenance_card_html,
     build_subs_card_html,
+    build_today_card_html,
     get_project_version,
     load_game_icon_data_uri,
     load_logo_data_uri,
@@ -371,6 +373,34 @@ def test_maintenance_unconfirmed_delay_has_neutral_status(theme: str) -> None:
             assert "var(--status-unknown-dot)" in style
 
 
+def test_today_bunny_only_uses_visible_rows_of_the_selected_page() -> None:
+    now = datetime(2026, 12, 1, 9, tzinfo=CN_TZ)
+    game = GameData(name="绝区零", codes=[
+        RedeemCode(game_id="zzz", code=f"FRESH{i}", first_seen_at=now, updated_at=now)
+        for i in range(6)
+    ], maintenance=[MaintenanceInfo(
+        game_id="zzz", title="维护", status="ongoing",
+        start_time=now - timedelta(hours=1), updated_at=now,
+    )])
+    data = RadarData(generated_at=now, games={"zzz": game})
+
+    def card(**kwargs) -> str:
+        report = today(data, now, "绝区零", **kwargs)
+        return build_today_card_html(report, radar_data=data, now=now)
+
+    _assert_bunny(card(), "maint")
+    _assert_bunny(card(page=2), "star")
+    game.maintenance[0].title = "维护延期"
+    game.maintenance[0].end_time_estimated = True
+    delayed = card()
+    _assert_bunny(delayed, "check")
+    assert "延期，开服时间未确认" in delayed
+    game.codes[0].expire_at = now + timedelta(hours=2)
+    _assert_bunny(card(maintenance=False), "soon")
+    game.codes.clear()
+    _assert_bunny(card(maintenance=False), "nap")
+
+
 def test_bunny_is_selected_from_displayed_maintenance_windows() -> None:
     now = datetime(2026, 12, 1, 9, tzinfo=CN_TZ)
     schedule = {"server": "cn", "status": "upcoming", "start_time": now + timedelta(hours=1)}
@@ -686,6 +716,18 @@ def test_build_codes_maint_and_games_cards_html_and_filtering(
     assert "绝区零" in games_out.read_text(encoding="utf-8")
 
 
+def test_new_commands_are_discoverable_in_both_help_formats():
+    from src.render_card import build_help_card_html, build_help_text
+
+    for output in (build_help_card_html(), build_help_text()):
+        for command in (
+            "今日", "临期", "临期 7天 未领", "查码", "已领", "已领列表", "撤销", "未领",
+            "维护历史", "推送设置", "doctor",
+        ):
+            assert "/radar " + command in output
+        assert "日服" in output and "第2页" in output and "确认" in output
+
+
 def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypatch):
     now = datetime(2026, 12, 22, 12, tzinfo=CN_TZ)
     records = []
@@ -705,7 +747,7 @@ def test_cli_maintenance_card_keeps_a_window_for_each_region(tmp_path, monkeypat
     full.write_text(data.model_dump_json(), encoding="utf-8")
     monkeypatch.setattr("src.main.LATEST_PATH", tmp_path / "latest.json")
     target = tmp_path / "maint.html"
-    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案"]
+    args = ["--export-maint-html", str(target), "--game", "蔚蓝档案", "--card-time", "snapshot"]
     assert cli_main(args) == 0
     html = target.read_text(encoding="utf-8")
     assert "日服" in html and "国际服更早维护" not in html

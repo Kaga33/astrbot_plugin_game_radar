@@ -450,7 +450,9 @@ async def test_malformed_remote_does_not_prevent_startup_or_block_healthy_mirror
     now = now_cn()
     with respx.mock() as mock:
         mock.get(DEFAULT_DATA_URL.replace("latest.json", "latest_v2.json")).respond(
-            json=RadarData(generated_at=now).model_dump(mode="json")
+            json=RadarData(
+                generated_at=now, games={"zzz": GameData(name="绝区零")}
+            ).model_dump(mode="json")
         )
         result, source = await service.get_data()
     assert source == "remote" and result.games
@@ -478,6 +480,28 @@ async def test_remote_failure_hides_config_and_validation_details(tmp_path, monk
     assert "ValidationError" in diagnostic
     for token in ("fake-pass", "fake-key", "example.invalid", "private-response"):
         assert token not in diagnostic
+
+
+@pytest.mark.parametrize("damaged", [
+    b'{"targets":{"secret-session":', b'\xff', b'[]', b'{"targets":[]}',
+    b'{"schema_version":3,"targets":{}}', b'{"targets":{"secret-session":{"zzz":["other"]}}}',
+    b'{"targets":{"old":["zzz"]},"delivery":[]}',
+])
+def test_unreadable_or_newer_subscription_format_is_never_overwritten(tmp_path, damaged):
+    path = tmp_path / "subscriptions.json"
+    path.write_bytes(damaged)
+    store = SubscriptionStore(tmp_path)
+    assert store.read_error and "secret-session" not in store.delivery_summary("user")
+    assert not store.targets and not store.initialized
+    with pytest.raises(OSError):
+        store.subscribe_targets("user", {"zzz": ["cn"]})
+    store.save_receipts()
+    assert not store.targets and path.read_bytes() == damaged
+    path.write_text('{"targets":{"old":["zzz"]}}')
+    repaired = SubscriptionStore(tmp_path)
+    assert not repaired.read_error
+    repaired.subscribe_targets("user", {"zzz": ["cn"]})
+    assert set(SubscriptionStore(tmp_path).list_targets()) == {"old", "user"}
 
 
 @pytest.mark.parametrize("broken", [True, 123, "bad", {"bad": "value"}, [None], None])
@@ -599,7 +623,7 @@ def test_resolve_server_and_parse_game_and_server() -> None:
     assert resolve_server("国服") == "cn"
     assert resolve_server("CN") == "cn"
     assert resolve_server("国际服") == "global"
-    assert resolve_server("日服") == "global"
+    assert resolve_server("日服") == "jp"
     with pytest.raises(ValueError, match="未识别的区服"):
         resolve_server("火星服")
 

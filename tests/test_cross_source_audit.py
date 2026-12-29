@@ -242,5 +242,6 @@ async def test_nte_undated_cross_check_is_not_a_full_backup_scrape():
     assert check.call_count == 1
     assert res.authoritative_code_scopes == {(nte.NTE_PRYDWEN_CODES_URL, "global")}
     assert res.hold_undated_keys == {("OLDEXPIRE", "global")}
+    assert res.corroborated_keys == {("COMEBACK", "global")}
     data = merge(None, {"nte": res}, ManualOverride(), [nte.NTEAdapter], NOW)
     assert [c.code for c in data.games["nte"].codes] == ["COMEBACK"]

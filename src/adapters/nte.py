@@ -983,9 +983,11 @@ class NTEAdapter(BaseGameAdapter):
             # An entirely undated list warrants an archive cross-check. Do not
             # add backup-only codes or treat it as a full replacement listing.
             try:
-                _, archived = await self._fetch_ntebuild_codes()
-                self.hold_undated_keys.update(
-                    (item.code, "global") for item in agg_codes if item.code in archived
+                current, archived = await self._fetch_ntebuild_codes()
+                self.cross_check_listing(
+                    NTE_PRYDWEN_CODES_URL, "global",
+                    (c.code for c in current if c.server == "global" and is_valid_active_code(c)),
+                    {item.code for item in agg_codes if item.code in archived},
                 )
             except Exception as exc:
                 self._log_source_error("NTEBuild/check", exc, allow_403_info=True)

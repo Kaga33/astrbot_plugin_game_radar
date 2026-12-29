@@ -1,12 +1,12 @@
 {
   "fetch_mode": {
-    "description": "数据获取模式（auto=优先拉取仓库 latest.json 失败再直连官方接口；direct=每次直连官方接口；remote=仅拉取远程仓库 JSON）",
+    "description": "auto 优先读远程快照，失败后直连。direct 直连游戏来源。remote 只读远程快照，不额外检查闪断。远程优先读完整版，失败后尝试兼容版",
     "type": "string",
     "options": ["auto", "direct", "remote"],
     "default": "auto"
   },
   "data_url": {
-    "description": "远程仓库 latest.json 地址（remote 与 auto 模式下使用，支持逗号分隔多个候选地址；默认地址失败时会自动回退 jsDelivr 镜像）",
+    "description": "填写远程 latest.json 地址，插件先尝试同目录的 latest_v2.json。可用逗号分隔多个候选，默认仓库还会尝试 jsDelivr 镜像",
     "type": "string",
     "default": "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
   },
@@ -21,9 +21,24 @@
     "default": false
   },
   "push_interval_minutes": {
-    "description": "定时推送检查间隔（分钟，最低 5 分钟）",
+    "description": "远程或直连数据的刷新间隔（分钟，最低 5 分钟）。已知维护、免打扰、补发与定时提醒约每分钟按本地时间检查",
     "type": "int",
     "default": 30
+  },
+  "enable_ak_watch": {
+    "description": "允许直连明日方舟国服公告，每 15 分钟补查闪断。仅开启推送且有对应订阅时生效，remote 模式始终关闭",
+    "type": "bool",
+    "default": false
+  },
+  "enable_ak_global_watch": {
+    "description": "允许每 15 分钟从 GachaFeed 补查明日方舟国际服官号的短维护。仅开启推送且订阅对应维护时生效，remote 模式始终关闭。转载可能延迟",
+    "type": "bool",
+    "default": false
+  },
+  "group_admin_only": {
+    "description": "仅允许 AstrBot 管理员在群聊中更改订阅和推送设置，私聊不受影响",
+    "type": "bool",
+    "default": false
   },
   "default_games": {
     "description": "执行 /radar sub 不指定游戏时默认订阅全服的游戏 ID 列表（可选：wuthering_waves、zzz、genshin、hsr、pgr、nikke、blue_archive、arknights、endfield、nte）",
