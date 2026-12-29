@@ -2,9 +2,26 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## PR #3 合并前复审 · 2026-12-30（北京时间）
+
+[PR #2](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/2) 已于 03:48 关闭，未合并，原分支保留。当前改动集中在 [PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3)。以 `fe8d68e` 为主分支基线，复现 `83df72e` 的七类问题后，在 [54e38c7](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/54e38c782c4c0654d7647c3168bc435717a6b3b0) 和 [575ae73](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/575ae73b44c74c2222468d62145662e49d87295d) 修复并补充回归。复审通过后按 PR 最新提交核对 [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3/checks)。合并状态和最终提交以 PR 页面为准。版本沿用候选版 0.4.2，本轮不打标签或发布 Release。
+
+- 星铁国服在官方截止时停止展示。同版本官网部分列表与官号完整速览按码合并，截断的摘要不补码。绝区零保留官帖搜索、动态、详情中的直播入口，有冲突或尚未揭晓时也核对历史社区记录。
+- 直采切回远程后，同期的个人标记、延迟发送、拒收补发和临期提醒继续匹配。双快照按发布内容交叉核对，防止旧镜像导致补发丢失。
+- 方舟国际服按同帖同服和维护窗口撤回。直采与短维护补查都拒绝迟到的旧稿，后续确认的修订仍可提醒。妮姬校时不再使已归档记录因单一旧卡复活。详见[数据源与快照约定](DATA_SOURCES.md)。
+
+| 复核范围 | 结果 |
+| --- | --- |
+| 回归测试 | Windows Python 3.11、3.12 各通过 1,132 项，各有 1 项符号链接测试因系统权限跳过。Ubuntu / WSL Python 3.14 全部 1,133 项通过。对比原 PR 的 995 项，增加 138 项。原审查及补充的 63 项独立回放均通过。Ruff、锁文件、工作流语法和差异检查通过 |
+| 历史回读 | 截至 [ca9caea](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/ca9caead60beb43115d47d7fe316bda72cfc80bd) 的 70 份兼容版、50 份完整版，按原时刻和次日共回放 240 次，重复合并和看板均一致。v0.2.8 可读兼容版，v0.3.6 可读两版。50 对双文件正反向交叉核对 5,000 次，阻止 2,448 次旧版本回退 |
+| 采集与发布模拟 | 04:16 用 `ca9caea` 副本运行联网 `--dry-run`，10 款游戏，原文件未改。复用该批响应在临时目录生成双快照和看板，重复写入无差异。带历史直采、命令行和插件回读均为 54 条分服可见码，兼容版 50 条。模拟订阅仅出现妮姬国服进入维护的提醒，重载未重复 |
+| 安装与升级 | `7d0f004` 导出包 942,855 字节，75 个文件逐项比对通过。AstrBot 3.5.20 和 4.30.5 分别验证全新安装、从 v0.3.6 升级、从 `83df72e` 升级和同版覆盖。使用本地 OneBot 模拟接口，未向真实会话投递 |
+
+空缓存直采为 48 条。星铁和绝区零国服的 Gachage 核实日期过旧，星铁国服 5 条历史码仍按原保留期处理。Nexon 和 Pocket Tactics 返回 403，蔚蓝档案国际服 1 条有截止时间的历史码仅在带历史时可见。另有原神国际服 1 条无期限码因来源冲突暂缓，未推断实际失效日期。HoYoLAB 返回 403，方舟 Tumblr 连接超时。未登录游戏、试兑或手动触发线上数据更新。公告撤回缓存依赖 Actions 缓存可用性，公开文件仍仅有两份快照和看板。
+
 ## v0.4.2 候选版国服码复核 · 2026-12-29（北京时间）
 
-[PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3) 以 v0.3.6 后的 `fe8d68e` 为基础，保留值班兔、插件图标与维护卡。[1027bdd](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/1027bdd2238eabed281f6b929553bd647edb9aa9) 接续 #2 截至 `bbdd668` 的改动，[621fad2](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/621fad21290043b7f4a5eb9f960170e5564ba487) 让今日卡只按当前页选图。[单独查看国服码的两个提交](https://github.com/Kaga33/astrbot_plugin_game_radar/compare/621fad21290043b7f4a5eb9f960170e5564ba487...e1c2844642c6920ce53a95806f9458522380ae1c)。审阅以 #3 为准，#2 原分支保留，不需要再次合入。本轮仅提交 PR，未合并、发版或改动线上数据。
+[PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3) 以 v0.3.6 后的 `fe8d68e` 为基础，保留值班兔、插件图标与维护卡。[1027bdd](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/1027bdd2238eabed281f6b929553bd647edb9aa9) 接续 #2 截至 `bbdd668` 的改动，[621fad2](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/621fad21290043b7f4a5eb9f960170e5564ba487) 让今日卡只按当前页选图。[单独查看国服码的两个提交](https://github.com/Kaga33/astrbot_plugin_game_radar/compare/621fad21290043b7f4a5eb9f960170e5564ba487...e1c2844642c6920ce53a95806f9458522380ae1c)。审阅以 #3 为准，#2 原分支保留，不需要再次合入。12 月 29 日仅提交 PR，当日未合并、发版或改动线上数据。
 
 ### 国服兑换码
 
