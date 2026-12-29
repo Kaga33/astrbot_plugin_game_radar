@@ -2,16 +2,20 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
-## v0.3.6 值班兔与维护卡 · 2026-12-29（发布准备）
+## v0.3.6 值班兔与维护卡 · 2026-12-29 15:07（北京时间）
 
-基于 `main` 的 `b26d21a` 接入已确认的 A3 捧星兔。主标已按原稿重绘为 `assets/logo.svg`，同步导出两份 256 × 256 透明 PNG。其余七个动作位于 `assets/bunny/`。经授权同步三个版本字段至 0.3.6，更新说明见[更新记录](CHANGELOG.md)。
+[v0.3.6 正式版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.3.6) 已于 15:03:43 发布，验收时为 GitHub 最新稳定版。[版本提交 565af47](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/565af471cd5f645c29daa68b68e466b269e3fa25) 通过 [GitHub CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52469291624) 后创建附注标签 `v0.3.6`。远端标签对象 `354aae2` 指向该提交。提交正文、标签全文及 Release 正文与[更新记录](CHANGELOG.md)一致。验收记录单独提交，保留标签位置。
+
+主标按 A3 捧星兔重绘为 `assets/logo.svg`，同步导出两份 256 × 256 透明 PNG。其余七个动作位于 `assets/bunny/`。
 
 - 五类卡片共用 `src/render_card.py` 的图标渲染。兑换码用捧星兔，帮助和游戏清单分别用手册兔和玩家兔。订阅看板无订阅时打盹，有订阅时按推送开关选择竖耳兔或手册兔。无有效码、无维护记录和订阅确认沿用纯文字回复。
 - 维护卡只看本次展示的记录。常规维护中、延期且开服时间未确认、即将维护、其余记录依次对应安全帽、放大镜、闹钟、手册。各服状态与时间仍按明细显示。移除默认副标题，保留显式传入的自定义内容，时区移至“维护时段与倒计时（北京时间）”。
-- `uv lock --check`、Ruff 和差异检查通过。Windows 本地 Python 3.11、3.12 各通过 565 项，各因权限跳过 1 项既有游戏图标符号链接测试。另用目录联接确认场景图目录指向资源目录外时回退到主标。
-- 以模拟数据验证 14 种结果和深浅主题。Chromium、Firefox、WebKit 均通过离线预览检查。按发行规则生成的本地试装包共 60 个文件、853,554 字节，逐文件比对通过。解包后仅用标准库可生成五类卡片和全部八个动作，模拟 AstrBot 群聊、私聊及定时推送通过。
+- `uv lock --check`、Ruff 和差异检查通过。Windows 本地 Python 3.11、3.12 各通过 565 项，各因权限跳过 1 项游戏图标符号链接测试。GitHub CI 两版均通过全部 566 项。Chromium、Firefox、WebKit 离线预览覆盖 14 种模拟结果和深浅主题。
+- [公开安装包](https://github.com/Kaga33/astrbot_plugin_game_radar/archive/refs/tags/v0.3.6.zip) 为 854,398 字节，60 个文件与版本提交逐字节一致。解包后仅用标准库就能生成全部八个动作。模拟 AstrBot 群聊、私聊和定时推送通过，未写入插件目录。独立 CLI 使用现有数据导出五类卡片的深浅主题，Chromium 离线加载全部通过。
 
-本次仅发布值班兔和维护卡调整，未改动适配器、数据快照、订阅逻辑或依赖。以上为本地验证结果，待核对版本提交的 CI、附注标签、GitHub Release 和公开安装包。未验证真实 AstrBot / QQ 投递或真机显示。
+本次未改动抓取、订阅逻辑或依赖，未手动触发数据发布。只读核对 [08:40 的定时任务](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52418846151) 从 `b26d21a` 生成的[数据提交 14fe631](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/14fe6310f4941ee69b03ff5d5aa139add36d8a66)。完整快照有 54 条可见码，兼容快照有 50 条，与完整快照按旧版规则过滤后的结果一致。重建看板与线上文件逐字节一致。公开包首次读取 GitHub Raw 超时后自动切换 jsDelivr，返回的完整快照与该数据提交一致。模拟宿主经真实指令入口查询 10 款游戏、20 个区服，共 80 次，中英文结果逐对一致。未向真实会话发送消息，未验证真机显示或实际兑换。
+
+[PR #2](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/2) 的 `bbdd668` 未纳入本次发布。与 `565af47` 隔离试合并时，三个版本文件、更新记录和交接文档有冲突。未改动该分支。
 
 ## v0.3.5 线上验收 · 2026-12-25 00:52（北京时间）
 
