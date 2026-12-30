@@ -844,7 +844,8 @@ def test_a_raffle_or_private_prize_cannot_supply_a_public_expiry():
 
 
 @pytest.mark.parametrize("headline", ["4.8版本前瞻节目速览", "4.8版本「示例」前瞻特别节目回顾长图"])
-async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
+@pytest.mark.parametrize("via_menu", [False, True], ids=["discussion", "version-preview"])
+async def test_hsr_recovers_a_link_from_discussion_then_menu(sample, headline, via_menu):
     recap = sample["hsr"]
     recap["post"]["subject"] = headline
     recap["post"]["structured_content"] = json.dumps([
@@ -863,6 +864,12 @@ async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
     foreign["post"]["structured_content"] = foreign["post"]["structured_content"].replace(
         KEY, "ea202601010000000002",
     ).replace("hkrpg", "nap")
+    discussions = [foreign] if via_menu else [foreign, club]
+    button = sample["tools"]["data"]["list"][0]["navigators"][1]
+    button.update(
+        name="4.8前瞻", web_path=_miyolive.WEB.format(act_id=KEY) + "&game_biz=hkrpg",
+        online_ts=str(int(HSR_NOW.timestamp())), offline_ts=str(int(HSR_END.timestamp())),
+    )
     sample["index"]["data"].update(game="hkrpg", live={
         "title": "星铁4.8前瞻", "start": "2026-12-11 19:00:00",
         "end": "2026-12-11 20:32:00", "code_ver": "v48",
@@ -872,8 +879,9 @@ async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
         _main_sources(router)
         search = router.get(_miyolive.SEARCH).mock(side_effect=[
             httpx.Response(200, json=_search(recap)),
-            httpx.Response(200, json=_search(foreign, club)),
+            httpx.Response(200, json=_search(*discussions)),
         ])
+        menu = router.post(_miyolive.TOOLS).respond(200, json=sample["tools"])
         index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
         router.get(_miyolive.REFRESH).respond(200, json={"retcode": 0, "data": batch})
         router.route().respond(403)
@@ -882,8 +890,11 @@ async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
     assert [req.request.url.params["keyword"] for req in search.calls] == [
         "版本前瞻节目速览", "前瞻讨论",
     ]
+    assert menu.call_count == int(via_menu)
+    if via_menu:
+        assert json.loads(menu.calls[0].request.content) == {"game_id": 6, "types": [4]}
     assert index.calls[0].request.headers["x-rpc-act_id"] == KEY
-    assert (code.code, code.expire_at) == ("STAR001", HSR_END)
+    assert (code.code, code.server, code.expire_at) == ("STAR001", "cn", HSR_END)
 
 
 @pytest.mark.parametrize("delta,visible", [(-1, True), (0, False), (1, False)])
