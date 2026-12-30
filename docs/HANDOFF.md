@@ -2,6 +2,12 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## 星铁社区备源与线上对照 · 2026-12-31（北京时间）
+
+- [定时任务 #104](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52808536257) 于 02:02 使用 [main 的 3e307d9](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/3e307d9bb90c4fb46c1d65fb0cb1c38f2f1ffbbf) 更新至 [data 的 12e2d77](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/12e2d777cce7ee7473a1132fc0cf28304ad2486e)。两份快照各 52 条，看板重建一致。任务成功，绝区零 3.5 只收到国际服码。
+- 07:01 以该线上快照为历史，候选版在隔离目录实抓 10 款游戏。两份快照各 53 条，插件双版本回读及模拟订阅只新增绝区零国服 1 条。按相同响应重复运行，两份快照和看板逐字节一致。星铁、原神官网有过 HTTP 503。星铁的 5 条无期限国服码仅由历史保留，冷启动未用过旧清单补录。
+- 星铁使用 4.4 至 4.8 的 7 篇官帖和两份分服清单的历史提交，模拟官方没有直播入口。[回放与来源](DATA_SOURCES.md#星铁和绝区零国服前瞻补查)记录了 4.7 中文码与 4.8 截止时间分歧。合并测试覆盖官方部分揭晓、按钮下线、两表更正和断网。全程未登录或试兑，未修改线上快照。
+
 ## 绝区零 3.5 国服前瞻实测 · 2026-12-31（北京时间）
 
 - 01:12 核对网页和安卓工具栏。两个入口都叫“3.5前瞻”，指向同一场[官方直播](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612281150098986)。v0.4.2 在两端都漏掉了这个按钮。[官帖](https://www.miyoushe.com/zzz/article/80616500)和[官网](https://zzz.mihoyo.com/news/168563)给出的截止时间均为 2027 年 1 月 1 日 23:59:59，早于按钮下线一秒。见[核对规则](DATA_SOURCES.md#星铁和绝区零国服前瞻补查)。

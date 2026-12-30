@@ -97,6 +97,14 @@
 | 绝区零[3.4 直播](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202611191659397698)与[BWIKI](https://wiki.biligame.com/zzz/兑换码) | 12 月 29 日仍可从直播接口读到一条已过期的码。官网期限与国服表精确到秒一致 | 官方直播有入口时优先核对该场。仅在找不到入口时，允许 4 天内修订的国服表按同版本前瞻、国服、菲林奖励、相同明确期限补入。排除备注和受限码 |
 | 绝区零[3.5 官帖](https://www.miyoushe.com/zzz/article/80616500)、[官网总览](https://zzz.mihoyo.com/news/168563)与[直播活动](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612281150098986) | 网页和安卓工具栏的“3.5前瞻”均指向同一活动，公开接口返回 1 条含 300 菲林的奖励。官帖和官网均写明 2027 年 1 月 1 日 23:59:59 截止 | 直播结束时刻只用于核对奖励公布时间。按钮于 1 月 2 日 00:00:00 下线，不能据此多展示一秒 |
 
+**星铁的两份社区清单**　官帖已确认唯一版本和未来 4 天内的兑换期限，且没有官方明文和有效直播入口时，才考虑补查。官号搜索、前瞻讨论和工具栏须正常返回。已找到入口但活动退场、受限或未揭晓时，不读取清单。只访问公开 JSON，不运行上游程序。
+
+1. 先读三月七助手的 `server=cn` 和 `expires_at`。只取精确匹配官方截止时间的三条码。清单不可用或尚未更新时停止。远期占位日期不代表常驻，不能延长已收录码的期限。
+2. 再读 StarRailCopilot 的 `codes.CN` 和逐码期限。要求两边各有三条不同的码，大小写归一后集合相同。拒绝跨服重复、占位、受限或时间有歧义的记录。两处可能参考同一场直播，不能代替实兑。来源标为社区，不估算单条奖励。
+3. 官号或直播一旦给出具体码，保留官方链接与逐码奖励。入口随后消失时，已有的同服同截止时间官方记录依然优先。社区两表发生分歧时隐藏该批社区记录，临时网络故障沿用已有期限。不改变其他活动、人工规则或整服清单的状态。
+
+**历史核对**　以官帖发布时间与两份清单的提交时间中最晚者为起点，模拟查不到直播入口。4.4、4.5、4.6、4.7 可匹配到各三条。[4.7 官帖](https://www.miyoushe.com/sr/article/79216492)的期限与[三月七助手](https://github.com/moesnow/March7thAssistant/blob/8af6c6ad56f9628908138a2c8f2b4d8d4a28b5d2/assets/config/redemption_codes.json)、[StarRailCopilot](https://github.com/LmeSzinc/StarRailCopilot/blob/f144d97641fc78cee5452c011e89709c8dedd1b6/dev_tools/exchange_code/codes.json)一致，三条中文码只进入完整快照。4.8 的[一份清单](https://github.com/LmeSzinc/StarRailCopilot/blob/db46e8a9c3588c7b9d9b15a94ba2ce606bb90440/dev_tools/exchange_code/codes.json)早于官方截止，另一份[修订过日期](https://github.com/moesnow/March7thAssistant/commit/04c290e57a0f4931cd80a62f647f959956597f78)。此时拒绝社区补录。提供完整官号速览后，4.6 和 4.8 均直接收录官号的三条码，无需请求这两份清单。
+
 **逐码核对**　官网或直播只列出一部分时，合并同版本官号速览中的其余完整码。详情重复截断的摘要时，空白或仅含图片的结构化数据不能证明码值完整。到达官方截止时刻后，即使原帖从列表消失，也不允许同服同码的 Gachage 记录把已知截止时间推迟。
 
 **直播入口**　汇总同一官帖在动态、搜索、详情和官网中的有效活动链接，保留图片上的链接。区分未找到入口、多个编号冲突和已找到活动但尚未公布奖励。绝区零只允许第一种情况补查 BWIKI。已找到活动或入口冲突时，对同截止时刻的国服 BWIKI 前瞻记录和 Gachage 的 300 菲林记录逐码核对，包括历史缓存。部分揭晓只确认对应码，原有官方证据、其他奖励和其他区服不受影响。
@@ -160,6 +168,8 @@
 | 米游社帖子详情 / 前瞻接口 | 同原神（`gids=6`） | 详情 `retcode=1034` | 官号前瞻速览可取结构化正文。4.8 直播活动已退场。 |
 | HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=6&page_size={page_size}&type={type}` + `getPostFull` | ✅ `200 OK` | 使用 `x-rpc-language: zh-cn`，识别国际服维护及带括号时区的兑换期限。 |
 | Prydwen 国际服兑换码（补充权威源） | `GET https://www.prydwen.gg/star-rail/codes` | ✅ `200 OK` | 补充国际服日常/版本福利码与过期归档态（下架自动退役）；同码严格以 HoYoLAB 官方记录优先。 |
+| 三月七助手分服清单 | [GET redemption_codes.json](https://raw.githubusercontent.com/moesnow/March7thAssistant/main/assets/config/redemption_codes.json) | 200 | 星铁前瞻第一份社区对照，忽略无关活动和远期日期 |
+| StarRailCopilot 分服清单 | [GET codes.json](https://raw.githubusercontent.com/LmeSzinc/StarRailCopilot/master/dev_tools/exchange_code/codes.json) | 200 | 仅在第一份有完整国服候选时交叉核对，忽略国际服 |
 | Gachage 分服清单 | `GET https://gachage.win/zh/hsr/codes/` | 200 | 国服最近核实于 11 月 29 日，12 月 29 日停止续期。同一字面码在两服分别核对。 |
 
 ---
