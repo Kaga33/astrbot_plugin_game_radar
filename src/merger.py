@@ -394,6 +394,7 @@ def merge(
         scrape_res = scraped.get(gid)
         scraped_keys: set[tuple[str, ServerRegion]] | None = None
         dated_active_keys: set[tuple[str, ServerRegion]] = set()
+        confirmed_fallbacks: set[tuple[str, ServerRegion]] = set()
         disputed_listings: set[tuple[str, ServerRegion]] = set()
         scraped_expired_keys: set[tuple[str, ServerRegion]] = set()
         listed_urls: dict[tuple[str, ServerRegion], set[str]] = {}
@@ -404,8 +405,16 @@ def merge(
             for listed_code, listed_server, url in scrape_res.listed_codes:
                 key = (listed_code, listed_server)
                 listed_urls.setdefault(key, set()).add(url)
+            # If the button disappears after a partial reveal, a community list
+            # cannot supply the other slots for that same game, region and cutoff.
+            primary_windows = {
+                (row.server, row.expire_at) for row in hist_codes_map.values()
+                if _is_dated_issue(row, now) and adapter_cls.is_primary_preview(row)
+            } if dated_fallbacks else set()
             candidates = []
             for c in scrape_res.codes:
+                if c.source_url in dated_fallbacks and (c.server, c.expire_at) in primary_windows:
+                    continue
                 saved = hist_codes_map.get((c.code, c.server))
                 if (
                     saved and saved.expire_at and is_valid_active_code(c)
@@ -445,6 +454,11 @@ def merge(
                         # replace a confirmed reissue. A verified hold can
                         # record the disagreement without reactivating it.
                         continue
+                    if (
+                        item.source_url in dated_fallbacks and item.expire_at
+                        and item.expire_at == scrape_res.official_preview_deadline
+                    ):
+                        confirmed_fallbacks.add(code_key)
                     listed_urls.setdefault(code_key, set()).add(item.source_url)
                     if EXPIRY_CONFLICT in item.tags:
                         disputed_listings.add(code_key)
@@ -577,11 +591,11 @@ def merge(
         final_codes: list[RedeemCode] = []
         for code_key, item in code_map.items():
             code_str, server_val = code_key
-            # A cached fallback cannot fill an unrevealed slot. Check after
-            # merging so that a confirmed row keeps its original first-seen time.
+            # Do not keep an unrevealed or superseded community code alongside
+            # this batch. A confirmed row retains its original first-seen time.
             if (
                 scrape_res and scrape_res.official_preview_deadline
-                and code_key not in manual_keys
+                and code_key not in manual_keys and code_key not in confirmed_fallbacks
                 and adapter_cls.is_community_preview(item, scrape_res.official_preview_deadline)
             ):
                 continue

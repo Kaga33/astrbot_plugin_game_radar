@@ -137,6 +137,11 @@ class BaseGameAdapter(ABC):
         return False
 
     @classmethod
+    def is_primary_preview(cls, row: RedeemCode) -> bool:
+        """Whether a first-party record reserves this preview's redemption window."""
+        return False
+
+    @classmethod
     def is_community_preview(cls, row: RedeemCode, deadline: datetime) -> bool:
         """Identify a fallback for a specific official reveal, including a cached row."""
         return False
