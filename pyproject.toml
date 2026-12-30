@@ -1,6 +1,6 @@
 [project]
 name = "game-pulse-radar"
-version = "0.4.2"
+version = "0.4.3"
 description = "追踪 10 款热门二游的兑换码和停服维护，支持今日摘要、分服提醒、个人已领和 AI 查询"
 readme = "README.md"
 requires-python = ">=3.11"
