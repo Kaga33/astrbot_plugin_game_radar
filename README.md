@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-30 10:48:53 +0800`（东八区）
+> 最后更新：`2026-12-30 18:30:08 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -90,6 +90,7 @@
 | `KHTQ9H12ZRJO` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `QYJWFB784MFL` | 国际服 (global) [在架] | Primogem ×60, Adventurer’s Experience ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `TSARITSASCALLTOARMS` | 国际服 (global) [在架] | Primogem ×40, Mora ×20,000, Hero’s Wit ×3 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
+| `TSARITSA` | 国际服 (global) | Primogem ×30, Hero’s Wit ×2, Mora ×20,000 | 2027-01-31 00:00 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XIABBB` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XDGELU` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |
 | `GS73XOQOTQ` | 国际服 (global) [在架] | Mora ×30,000, Hero’s Wit ×3, Mystic Enhancement Ore ×5 | 未公布 | [Prydwen 原神 Codes](https://www.prydwen.gg/genshin-impact/codes) |

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-30T10:48:53+08:00",
+  "generated_at": "2026-12-30T18:30:08+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -410,6 +410,20 @@
     "genshin": {
       "name": "原神",
       "codes": [
+        {
+          "code": "TSARITSA",
+          "game_id": "genshin",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Primogem ×30, Hero’s Wit ×2, Mora ×20,000",
+          "source_title": "Prydwen 原神 Codes",
+          "source_url": "https://www.prydwen.gg/genshin-impact/codes",
+          "expire_at": "2027-01-31T00:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-30T18:30:08+08:00",
+          "updated_at": "2026-12-30T18:30:08+08:00"
+        },
         {
           "code": "IVYY41SS212I",
           "game_id": "genshin",
