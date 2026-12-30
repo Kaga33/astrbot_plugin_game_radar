@@ -100,6 +100,24 @@ def test_card_escapes_text_and_restricts_external_links():
     assert "example.org" not in briefing.lookup(data, "FRESH", NOW)
 
 
+def test_lookup_keeps_only_the_official_miyolive_event_id():
+    data = sample()
+    row = data.games["zzz"].codes[0]
+    page = "https://webstatic.mihoyo.com/bbs/event/live/index.html"
+    key = "act_id=ea202601010000000001"
+    row.source_url = f"{page}?token=private&{key}&id=123#secret"
+    text = briefing.lookup(data, "FRESH", NOW)
+    assert f"{page}?{key}" in text.splitlines()
+    assert all(part not in text for part in ("private", "id=123", "secret"))
+    for raw in (
+        f"{page}?{key}&{key}", f"{page}?{key}&act_id=", f"{page}?{key}x",
+        f"{page}?act_id=private", f"{page}/other?{key}",
+        f"https://example.org/bbs/event/live/index.html?{key}",
+    ):
+        row.source_url = raw
+        assert "act_id=" not in briefing.lookup(data, "FRESH", NOW)
+
+
 def test_expiry_tiebreaks_and_conservative_limits():
     data = sample()
     data.games["zzz"].codes.append(code("XTRA", expiry=NOW + DAY, rewards="菲林×100"))

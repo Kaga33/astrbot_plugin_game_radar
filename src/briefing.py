@@ -39,6 +39,10 @@ from .source_audit import past_deadlines
 _DAY = timedelta(days=1)
 _PAGE_RE = re.compile(r"(?:第(\d{1,5})页|page\s*(\d{1,5}))", re.I)
 _DAYS_RE = re.compile(r"(\d{1,3})(?:天|d)?", re.I)
+_PUBLIC_IDS = {
+    ("nikke-en.com", "/newsdetail.html"): ("content_id", r"[a-f0-9]{36}"),
+    ("webstatic.mihoyo.com", "/bbs/event/live/index.html"): ("act_id", r"ea[0-9]{18}"),
+}
 
 
 def split_page(raw: str) -> tuple[str, int | None]:
@@ -164,13 +168,14 @@ def _public_link(raw: str) -> str:
             return ""
         if any(c.isspace() for c in raw) or len(raw) > 512:
             return ""
-        keys = {"board", "thread", "id", "post_id", "article_id", "articleId"}
-        query = [(k, v) for k, v in parse_qsl(parts.query) if k in keys and v.isdigit()]
-        if parts.netloc == "nikke-en.com" and parts.path == "/newsdetail.html":
-            ids = [v for k, v in parse_qsl(parts.query) if k == "content_id"]
-            query = [("content_id", ids[0])] if (
-                len(ids) == 1 and re.fullmatch("[a-f0-9]{36}", ids[0])
-            ) else []
+        params = parse_qsl(parts.query, keep_blank_values=True)
+        if rule := _PUBLIC_IDS.get((parts.netloc, parts.path)):
+            key, pattern = rule
+            ids = [v for k, v in params if k == key]
+            query = [(key, ids[0])] if len(ids) == 1 and re.fullmatch(pattern, ids[0]) else []
+        else:
+            keys = {"board", "thread", "id", "post_id", "article_id", "articleId"}
+            query = [(k, v) for k, v in params if k in keys and v.isdigit()]
         return urlunsplit(("https", parts.netloc, parts.path, urlencode(query), ""))
     except ValueError:
         return ""
