@@ -2,6 +2,14 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## 绝区零 3.5 国服前瞻实测 · 2026-12-31（北京时间）
+
+- 01:12 核对网页和安卓工具栏。两个入口都叫“3.5前瞻”，指向同一场[官方直播](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612281150098986)。v0.4.2 在两端都漏掉了这个按钮。[官帖](https://www.miyoushe.com/zzz/article/80616500)和[官网](https://zzz.mihoyo.com/news/168563)给出的截止时间均为 2027 年 1 月 1 日 23:59:59，早于按钮下线一秒。见[核对规则](DATA_SOURCES.md#星铁和绝区零国服前瞻补查)。
+- 按相同的公开响应回放，修复前漏收，修复后两端都能读到 1 条含 300 菲林的国服码。按钮 12 月 30 日 20:34:00 上线前不读取，截止前一秒仍展示，截止时移除。单独遇到过工具栏和奖励接口 HTTP 503。只读直播请求最多重试一次，工具栏失败仍停止。
+- 01:18 以线上 [dacc234](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/dacc234814a2a7408f68d65c77c4b278ec2e4207) 为历史在本地实抓 10 款游戏。两份快照当时各有 53 条分服可见码。看板重建一致，插件分别读回两版。模拟订阅只向绝区零国服、国际服各发出对应的 1 条新码，切换快照不重发。
+- 01:23 只读核对。星铁最近一篇可核对的 4.8 速览已截止。同类按钮在星铁只做了模拟验证。两款游戏的 Gachage 国服清单最近核实于 11 月 29 日，星铁、绝区零 BWIKI 分别停留在 11 月 18 日、21 日。星铁的 5 条历史无期限记录未续期。未采用待核实的常驻码。
+- v0.4.3 为候选版本。以上为本地和公开接口验证，没有登录游戏、试兑、向真实群发送消息或发布线上快照。
+
 ## v0.4.2 今日雷达、分服提醒与投递诊断 · 2026-12-30（北京时间）
 
 [v0.4.2 正式版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.4.2) 于 04:46:05 发布，验收时为 GitHub 最新稳定版。[PR #3](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/3) 已于 04:24 合并。发布前仅补充[后台刷新回归测试](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/6936b8fb05cc1623a2f876e8085b41570c2d09f0)并整理[更新记录](CHANGELOG.md)，运行文件与合并提交一致。[版本提交 612b08c](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/612b08c51727f31e593b02f0dba2194eadb2bbec) 通过 [CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52609977186) 后创建附注标签 `v0.4.2`。已核对远端标签对象 `76fe8b4` 指向该提交，提交正文、标签说明和 Release 正文与更新记录一致。发布后另行提交交接，不移动标签。

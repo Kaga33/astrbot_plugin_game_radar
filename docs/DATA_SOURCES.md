@@ -85,9 +85,9 @@
 
 ## 星铁和绝区零国服前瞻补查
 
-以下时间均为北京时间。2026 年 12 月 29 日从公开页面和接口取样。用节目当日的时钟回放响应，未登录游戏或试兑。历史码不随插件分发。
+以下时间均为北京时间。2026 年 12 月 29 日从公开页面和接口取样，12 月 31 日在绝区零 3.5 兑换期内补测。历史响应按节目当日的时钟回放，未登录游戏或试兑。历史码不随插件分发。
 
-回放中核对了星铁 4.4 至 4.8 的 7 篇官帖和绝区零 1.4 至 3.4 的 18 篇情报总览。23 个版本均能读出兑换期限，截止前一秒与截止时的状态符合原文。只有星铁 4.6、4.8 的两篇速览在正文中各列出 3 条码。其余样本需要另找码值，单凭期限不会推送。
+12 月 29 日的回放核对了星铁 4.4 至 4.8 的 7 篇官帖和绝区零 1.4 至 3.4 的 18 篇情报总览。23 个版本均能读出兑换期限，截止前一秒与截止时的状态符合原文。只有星铁 4.6、4.8 的两篇速览在正文中各列出 3 条码。其余样本需要另找码值，单凭期限不会推送。
 
 | 核对项目 | 实测结果 | 收录规则 |
 | --- | --- | --- |
@@ -95,6 +95,7 @@
 | 星铁[米游社前瞻讨论](https://www.miyoushe.com/sr/article/80179611) | 运营账号 `80823548` 连续多期链接到官方直播。4.8 和 4.7 活动实测分别返回 `-500007`、`-500012` | 只取同版本且 `game_biz=hkrpg` 的活动链接。忽略抽奖正文，活动已退场时不再读码 |
 | 绝区零[情报总览](https://www.miyoushe.com/zzz/article/79679827)、[官网](https://zzz.mihoyo.com/news/167397)和[官号转载](https://www.taptap.cn/moment/872908705820052990) | 三处均为 3.4 版本、11 月 22 日 23:59:59 截止。抽查 1.4 至 3.4 的 18 份有版本号的总览，均可解析期限 | 总览主要提供期限。直播结束、活动报名截止、版本上线时间都不能当作兑换期限 |
 | 绝区零[3.4 直播](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202611191659397698)与[BWIKI](https://wiki.biligame.com/zzz/兑换码) | 12 月 29 日仍可从直播接口读到一条已过期的码。官网期限与国服表精确到秒一致 | 官方直播有入口时优先核对该场。仅在找不到入口时，允许 4 天内修订的国服表按同版本前瞻、国服、菲林奖励、相同明确期限补入。排除备注和受限码 |
+| 绝区零[3.5 官帖](https://www.miyoushe.com/zzz/article/80616500)、[官网总览](https://zzz.mihoyo.com/news/168563)与[直播活动](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612281150098986) | 网页和安卓工具栏的“3.5前瞻”均指向同一活动，公开接口返回 1 条含 300 菲林的奖励。官帖和官网均写明 2027 年 1 月 1 日 23:59:59 截止 | 直播结束时刻只用于核对奖励公布时间。按钮于 1 月 2 日 00:00:00 下线，不能据此多展示一秒 |
 
 **逐码核对**　官网或直播只列出一部分时，合并同版本官号速览中的其余完整码。详情重复截断的摘要时，空白或仅含图片的结构化数据不能证明码值完整。到达官方截止时刻后，即使原帖从列表消失，也不允许同服同码的 Gachage 记录把已知截止时间推迟。
 
@@ -104,8 +105,8 @@
 
 1. 继续读官网和米游社官号。两边列表可用且没有近期节目时不额外查找。带日期的预告只在开播后 4 天内触发补查，预告中的抽奖内容不作为兑换码。近 7 天的节目或回顾、原列表不可用时也可补查。
 2. `GET https://bbs-api.miyoushe.com/post/wapi/searchPosts` 使用 `size=20`，星铁为 `gids=6` 和“版本前瞻节目速览”，绝区零为 `gids=8` 和“情报总览”。核对作者和帖子两个 UID、官方标记、游戏、时间、删除状态与结构化正文。详情受限即停止继续取详情。搜索遇到 403、429 或 `1034` 时，本轮该适配器停止后续米游社补查。需要期限时可读 TapTap 官号，核对应用 `224267` 或 `234493`、作者组织、原帖链接与日期。
-3. 补查只接受一个版本、一致的明确兑换期限、距离截止不超过 4 天的记录。优先采用官号明文。再查同版本直播入口，星铁可从讨论帖取链接。工具栏使用 `POST https://bbs-api.miyoushe.com/misc/wapi/getUniversalNavigators`，参数为相应的 `game_id` 和 `types=[4]`。只认在线有效期内、指向官方直播的入口。先读网页端（`x-rpc-client_type=4`），正常返回但找不到入口时再读安卓端（`2`）。请求失败或受限时停止。两款游戏实测网页端各 9 项，安卓端各 10 项，采样当日均没有在播按钮。3.4 回放中的按钮为模拟输入，活动和奖励响应来自实际接口。[公开的接口线索](https://github.com/abcdyxjf/astrbot_plugin_miyo_codes)。
-4. 从链接提取活动编号，仅请求固定的 `miyolive/index` 与 `refreshCode`。补查入口校验游戏标识 `hkrpg` 或 `nap`、节目标题、版本、开播时间与批次。跳过未公布和未到揭晓时间的奖励。入口互相矛盾、活动不匹配或明确暂无可领取奖励时，不能用社区表替代。
+3. 补查只接受一个版本、一致的明确兑换期限、距离截止不超过 4 天的记录。优先采用官号明文。再查同版本直播入口，星铁可从讨论帖取链接。工具栏使用 `POST https://bbs-api.miyoushe.com/misc/wapi/getUniversalNavigators`，参数为相应的 `game_id` 和 `types=[4]`。只认在线有效期内、指向官方直播的入口。先读网页端（`x-rpc-client_type=4`），正常返回但找不到入口时再读安卓端（`2`）。请求失败或受限时停止。除“直播兑换码”等明确标注外，接受名称完整匹配“版本号 + 前瞻”或“版本号 + 版本前瞻”的按钮。版本须与官帖一致，这类简写链接还须有唯一且匹配的 `game_biz`。3.4 回放用了模拟按钮，3.5 的按钮和奖励均实测可读。[公开的接口线索](https://github.com/abcdyxjf/astrbot_plugin_miyo_codes)。
+4. 从链接提取活动编号，仅请求固定的 `miyolive/index` 与 `refreshCode`。这两次只读请求各自在传输故障或 HTTP 5xx 时最多重试一次。工具栏请求、403、429 和业务错误均不重试。补查入口校验游戏标识 `hkrpg` 或 `nap`、节目标题、版本、开播时间与批次。跳过未公布和未到揭晓时间的奖励。入口互相矛盾、活动不匹配或明确暂无可领取奖励时，不能用社区表替代。
 5. 上述补查只补入有明确期限的国服码，不声明整服清单成功，不触发下架、续期或解除人工暂缓。若直播按钮先于兑换截止时间下线，同服同码且截止时间相同的 BWIKI 记录不会覆盖已有的官方来源和奖励。Gachage 引用了 BWIKI，重合条目只作对照。BWIKI 修订时间不能证明某条码仍可兑换。星铁 BWIKI 的[4.8 直播总结](https://wiki.biligame.com/sr/4.8版本「来自胶卷的旅客」前瞻直播总结)与官号截止时间不符，未采用。
 
 `uv run python -m src.main --audit-hoyo-cn` 只读两个游戏的米游社、Gachage 和 BWIKI。它查看近 60 天的搜索结果，按国服面板核实日期判断是否满 30 天。有本地快照时按当前时间对照，也可用 `--snapshot` 指定。返回 0 表示读取完成，清单过旧或没有可用码仍可能返回 0。部分来源读取失败时保留其余核对结果并返回 1。该命令不改写快照或发送消息。
@@ -121,7 +122,7 @@
 | 米游社官方资讯列表 | `GET https://bbs-api.miyoushe.com/painter/wapi/getNewsList?gids=8&page_size={page_size}&type={type}`（需带 `Referer: https://www.miyoushe.com/`） | ✅ `200 OK` | 注意旧路径 `/post/wapi/getNewsList` 返回 404，正确路径为 `/painter/wapi/getNewsList`。 |
 | 米游社官号帖子列表 | `GET https://bbs-api.miyoushe.com/post/wapi/userPost?uid=152039148&size=20` | ✅ `200 OK` | UID `152039148` 为国服官方号，包含前瞻特别节目预告、情报总览（含兑换码失效日期）等帖子。 |
 | 米游社帖子详情 | `GET https://bbs-api.miyoushe.com/post/wapi/getPostFull?post_id={pid}` | 200，`retcode=1034` | 本次业务受限，未取得详情。列表与官网新闻分别处理。 |
-| 米游社前瞻直播接口 | `GET https://api-takumi.mihoyo.com/event/miyolive/index` + `https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode`（头带 `x-rpc-act_id`） | 3.4 实测 200 | 可读取结构化兑换码和奖励。旧活动仍可能返回已过期的码。 |
+| 米游社前瞻直播接口 | `GET https://api-takumi.mihoyo.com/event/miyolive/index` + `https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode`（头带 `x-rpc-act_id`） | 3.4、3.5 实测 200 | 可读取结构化兑换码和奖励。3.5 的奖励接口也曾短暂返回 503。旧活动仍可能返回已过期的码。 |
 | HoYoLAB 国际服资讯 | `GET https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=8&page_size={page_size}&type={type}` + `getPostFull` | ✅ `200 OK` | 使用 `x-rpc-language: zh-cn`，从 `structured_content` 或正文提取国际服维护及兑换码。 |
 | Prydwen 国际服兑换码（补充权威源） | `GET https://www.prydwen.gg/zenless/codes` | ✅ `200 OK` | 补充国际服日常/版本福利码与过期归档态（下架自动退役）；同码严格以 HoYoLAB 官方记录优先。 |
 | Gachage 分服清单 | `GET https://gachage.win/zh/zzz/codes/` | 200 | 国服最近核实于 11 月 29 日，12 月 29 日停止续期。待核实的 `ZZZ888` 未采用。国际服另核对归档记录。 |
