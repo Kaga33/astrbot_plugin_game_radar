@@ -28,6 +28,8 @@ WEB = "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id={act_id}"
 _LINK = re.compile(r'https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?[^"<>\\\s]+')
 _BIZ = {"hsr": "hkrpg", "zzz": "nap", "genshin": "hk4e"}
 _NAMES = {"hsr": r"星穹铁道|星铁|崩铁", "zzz": "绝区零", "genshin": "原神"}
+_VERSION = re.compile(r"(?<![\d.])(\d+\.\d+)(?![\d.])")
+_PREVIEW_BUTTON = re.compile(r"[vV]?\s*[0-9]+\.[0-9]+\s*(?:版本\s*)?前瞻")
 _LIMITED = re.compile(r"国际服|海外服|外服|限量|先到先得|抽奖|私信|专属码|邀请码|往期")
 _PLACEHOLDER = re.compile(
     r"未公布|暂未|未开放|未开启|未开始|敬请|敬待|暂无|待(?:直播)?(?:公布|揭晓)|"
@@ -69,7 +71,7 @@ def program_version(title: str) -> str | None:
         title, re.I,
     ):
         return None
-    versions = set(re.findall(r"(?<![\d.])(\d+\.\d+)(?![\d.])", title))
+    versions = set(_VERSION.findall(title))
     return next(iter(versions)) if len(versions) == 1 else None
 
 
@@ -231,7 +233,7 @@ def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset
 
 
 async def navigator(
-    client: httpx.AsyncClient, game: str, gids: str, now: datetime,
+    client: httpx.AsyncClient, game: str, gids: str, version: str, now: datetime,
 ) -> str | None:
     """The two public menus have different entries. Stop on any error or challenge."""
     for client_type in ("4", "2"):  # Web, then Android only on a successful miss.
@@ -239,12 +241,12 @@ async def navigator(
             client, "POST", TOOLS, json={"game_id": int(gids), "types": [4]},
             headers={**HEADERS, "x-rpc-client_type": client_type}, max_retries=0,
         )
-        if key := _navigator_key(response, game, now):
+        if key := _navigator_key(response, game, version, now):
             return key
     return None
 
 
-def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
+def _navigator_key(response: Any, game: str, version: str, now: datetime) -> str | None:
     groups = _data(response).get("list")
     if not isinstance(groups, list):
         raise ValueError("米游社工具栏列表缺失")
@@ -260,7 +262,13 @@ def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
         for row in tools:
             if not isinstance(row, dict) or row.get("is_online") is not True:
                 continue
-            if not re.search(r"(?:直播|前瞻)(?:兑换|兑)?码", str(row.get("name") or "")):
+            name = unicodedata.normalize("NFKC", str(row.get("name") or "")).strip()
+            # Both ZZZ menus used “3.5前瞻”. Without a code label, require a
+            # version in the button name and an explicit game in the link.
+            preview = bool(_PREVIEW_BUTTON.fullmatch(name))
+            if not preview and not re.search(r"(?:直播|前瞻)(?:兑换|兑)?码", name):
+                continue
+            if _LIMITED.search(name) or any(v != version for v in _VERSION.findall(name)):
                 continue
             start, end = row.get("online_ts"), row.get("offline_ts")
             if not all(re.fullmatch(r"[0-9]{10}", str(t)) for t in (start, end)):
@@ -268,7 +276,7 @@ def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
             if not int(start) <= now.timestamp() < int(end):
                 continue
             for field in ("web_path", "app_path"):
-                if key := _link_id(row.get(field), game):
+                if key := _link_id(row.get(field), game, require_biz=preview):
                     keys.add(key)
     if len(keys) > 1:
         raise ConflictingEvents("米游社直播入口不一致")
@@ -399,7 +407,9 @@ async def read_live(
 ) -> Live | None:
     """A portal link is only a hint. Verify the actual event before loading rewards."""
     headers = {"x-rpc-act_id": key}
-    response = await request_json(client, "GET", INDEX, headers=headers, max_retries=0)
+    # Retry a transient transport/5xx failure once per read. The toolbar POST,
+    # access restrictions and application-level failures are never retried.
+    response = await request_json(client, "GET", INDEX, headers=headers, max_retries=1)
     if isinstance(response, dict) and response.get("retcode") in (-500007, -500012):
         return None  # A retired event, not a current empty inventory.
     data = _data(response, legacy=not discovered)
@@ -429,7 +439,7 @@ async def read_live(
     if not isinstance(code_ver, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", code_ver):
         raise ValueError("直播兑换码批次无效")
     response = await request_json(
-        client, "GET", REFRESH, headers=headers, max_retries=0,
+        client, "GET", REFRESH, headers=headers, max_retries=1,
         params={"version": code_ver, "time": str(int(now.timestamp()))},
     )
     entries = _data(response, legacy=not discovered).get("code_list")

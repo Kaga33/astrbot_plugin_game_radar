@@ -396,7 +396,34 @@ async def test_recap_requires_complete_current_official_identity(sample, change)
             assert not await _miyolive.recaps(client, "6", "288909600", "sr", HSR_NOW)
 
 
-async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sample, tmp_path):
+@pytest.mark.parametrize("versioned", [False, True], ids=["code-button", "version-preview"])
+async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(
+    sample, tmp_path, versioned,
+):
+    now, deadline = ZZZ_NOW, ZZZ_END
+    if versioned:
+        # 3.5: both menus omitted 码. The button stayed up one second past redemption.
+        now = datetime(2026, 12, 31, 1, tzinfo=CN_TZ)
+        deadline = datetime(2027, 1, 1, 23, 59, 59, tzinfo=CN_TZ)
+        sample["zzz"]["post"].update(
+            subject="情报总览丨《绝区零》3.5 版本「示例」",
+            created_at=int(datetime(2026, 12, 30, 20, 30, 10, tzinfo=CN_TZ).timestamp()),
+            structured_content=json.dumps([
+                {"insert": "本次特别节目中的兑换码将于2027年1月1日 23:59:59失效。"},
+            ]),
+        )
+        button = sample["tools"]["data"]["list"][0]["navigators"][1]
+        button.update(
+            name="3.5前瞻", app_path=button["web_path"],
+            online_ts="1798634040", offline_ts="1798819200",
+        )
+        sample["index"]["data"]["live"].update(
+            title="《绝区零》3.5版本前瞻特别节目", start="2026-12-30 20:24:49",
+            end="2026-12-30 20:24:51", code_ver="sample35",
+        )
+        sample["refresh"]["data"]["code_list"][0].update(
+            code="samplezzz001", to_get_time="1798633490",
+        )
     with respx.mock(assert_all_called=False) as router:
         _main_sources(router)
         router.get(_miyolive.SEARCH).respond(200, json=_search(sample["zzz"]))
@@ -406,7 +433,7 @@ async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sam
         wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE)
         router.route().respond(403)
         async with httpx.AsyncClient() as client:
-            _, result = await run_adapter(ZZZAdapter(client, None, ZZZ_NOW))
+            _, result = await run_adapter(ZZZAdapter(client, None, now))
     assert not wiki.calls
     assert tools.call_count == index.call_count == refresh.call_count == 1
     assert json.loads(tools.calls[0].request.content) == {"game_id": 8, "types": [4]}
@@ -415,11 +442,12 @@ async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sam
         assert "cookie" not in route.calls[0].request.headers
     for route in (index, refresh):
         assert route.calls[0].request.headers["x-rpc-act_id"] == KEY
-    assert refresh.calls[0].request.url.params["version"] == "sample34"
+    batch = "sample35" if versioned else "sample34"
+    assert refresh.calls[0].request.url.params["version"] == batch
     (code,) = result.codes
     assert code.rewards == "菲林*300\n丁尼*30000"
     assert code.source_url == _miyolive.WEB.format(act_id=KEY)
-    _check_delivery(ZZZAdapter, result, ZZZ_NOW, ZZZ_END, {"SAMPLEZZZ001"}, tmp_path)
+    _check_delivery(ZZZAdapter, result, now, deadline, {"SAMPLEZZZ001"}, tmp_path)
 
 
 @pytest.mark.parametrize("state", ["empty", "released", "mismatch", "same_id", "separate_link"])
@@ -598,18 +626,20 @@ async def test_conflicting_publisher_links_never_fall_through_to_wiki(sample, so
     assert not result.codes and "cn/前瞻入口不一" in result.code_issues
 
 
-async def test_mobile_menu_can_fill_a_missing_web_button(sample):
+@pytest.mark.parametrize("name", ["直播兑换码", "3.4前瞻"])
+async def test_mobile_menu_can_fill_a_missing_web_button(sample, name):
     web = deepcopy(sample["tools"])
     web["data"]["list"][0]["navigators"].pop()
     mobile = sample["tools"]
     row = mobile["data"]["list"][0]["navigators"][1]
+    row["name"] = name
     row["app_path"] = row.pop("web_path")
     with respx.mock() as router:
         nav = router.post(_miyolive.TOOLS).mock(side_effect=[
             httpx.Response(200, json=web), httpx.Response(200, json=mobile),
         ])
         async with httpx.AsyncClient() as client:
-            assert await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW) == KEY
+            assert await _miyolive.navigator(client, "zzz", "8", "3.4", ZZZ_NOW) == KEY
     assert [c.request.headers["x-rpc-client_type"] for c in nav.calls] == ["4", "2"]
     assert all(json.loads(c.request.content) == {"game_id": 8, "types": [4]} for c in nav.calls)
 
@@ -683,7 +713,7 @@ async def test_toolbar_does_not_retry_a_restriction_or_failed_response(status):
             nav.respond(status)
         async with httpx.AsyncClient() as client:
             with pytest.raises((ValueError, httpx.HTTPStatusError)):
-                await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW)
+                await _miyolive.navigator(client, "zzz", "8", "3.4", ZZZ_NOW)
     assert nav.call_count == 1
 
 
@@ -694,13 +724,33 @@ async def test_toolbar_does_not_retry_a_restriction_or_failed_response(status):
     {"web_path": _miyolive.WEB.format(act_id=KEY) + "&act_id=" + KEY},
     {"web_path": _miyolive.WEB.format(act_id=KEY) + "#game_biz=nap"},
     {"web_path": _miyolive.WEB.format(act_id="not-a-real-id")},
+    {"name": "前瞻"}, {"name": "3.40前瞻"}, {"name": "13.4前瞻"}, {"name": "3.4前瞻抽奖"},
+    {"name": "3.3直播兑换码"}, {"name": "3.3/3.4前瞻码"}, {"name": "国际服3.4前瞻码"},
+    {"name": "3.4前瞻", "web_path": _miyolive.WEB.format(act_id=KEY)},
+    {"name": "3.4前瞻", "web_path": _miyolive.WEB.format(act_id=KEY) + "&game_biz=hkrpg"},
+    {
+        "name": "3.4前瞻",
+        "web_path": _miyolive.WEB.format(act_id=KEY) + "&game_biz=nap&game_biz=nap",
+    },
 ])
 async def test_navigator_rejects_unrelated_inactive_or_malformed_entries(sample, change):
     sample["tools"]["data"]["list"][0]["navigators"][1].update(change)
     with respx.mock() as router:
         router.post(_miyolive.TOOLS).respond(200, json=sample["tools"])
         async with httpx.AsyncClient() as client:
-            assert not await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW)
+            assert not await _miyolive.navigator(client, "zzz", "8", "3.4", ZZZ_NOW)
+
+
+@pytest.mark.parametrize("game,version,name,suffix", [
+    ("hsr", "4.8", "4.8前瞻", "&game_biz=hkrpg"),
+    ("zzz", "3.4", " Ｖ３．４ 版本前瞻 ", "&game_biz=nap"),
+    ("zzz", "3.4", "3.4前瞻码", ""),
+    ("zzz", "3.4", "直播兑换码", ""),
+])
+def test_navigator_matches_program_and_game(sample, game, version, name, suffix):
+    button = sample["tools"]["data"]["list"][0]["navigators"][1]
+    button.update(name=name, web_path=_miyolive.WEB.format(act_id=KEY) + suffix)
+    assert _miyolive._navigator_key(sample["tools"], game, version, ZZZ_NOW) == KEY
 
 
 @pytest.mark.parametrize("change", [
@@ -719,6 +769,39 @@ async def test_bad_live_event_never_triggers_refresh(sample, change):
             with pytest.raises(ValueError):
                 await _miyolive.read_live(client, "zzz", KEY, "3.4", ZZZ_NOW, discovered=True)
         assert len(router.calls) == 1
+
+
+async def test_live_reads_recover_from_a_timeout_and_a_temporary_outage(sample):
+    with respx.mock() as router:
+        index = router.get(_miyolive.INDEX).mock(side_effect=[
+            httpx.ReadTimeout, httpx.Response(200, json=sample["index"]),
+        ])
+        refresh = router.get(_miyolive.REFRESH).mock(side_effect=[
+            httpx.Response(503), httpx.Response(200, json=sample["refresh"]),
+        ])
+        async with httpx.AsyncClient() as client:
+            live = await _miyolive.read_live(client, "zzz", KEY, "3.4", ZZZ_NOW, discovered=True)
+    assert live.codes == [("SAMPLEZZZ001", "菲林*300\n丁尼*30000", None)]
+    assert index.call_count == refresh.call_count == 2
+    assert all(c.request.headers["x-rpc-act_id"] == KEY for c in router.calls)
+    assert refresh.calls[0].request.url == refresh.calls[1].request.url
+
+
+@pytest.mark.parametrize("endpoint", [_miyolive.INDEX, _miyolive.REFRESH])
+@pytest.mark.parametrize("status", [403, 429, 1034, 503])
+async def test_live_reads_stop_on_restriction_or_after_one_retry(sample, endpoint, status):
+    with respx.mock() as router:
+        if endpoint == _miyolive.REFRESH:
+            router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        route = router.get(endpoint)
+        if status == 1034:
+            route.respond(200, json={"retcode": status})
+        else:
+            route.respond(status)
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(_miyolive.Restricted if status == 1034 else httpx.HTTPStatusError):
+                await _miyolive.read_live(client, "zzz", KEY, "3.4", ZZZ_NOW, discovered=True)
+    assert route.call_count == (2 if status == 503 else 1)
 
 
 @pytest.mark.parametrize("offset,count", [(-1, 0), (0, 1), (1, 1)])
@@ -948,6 +1031,7 @@ async def test_official_hold_or_disagreement_cannot_be_overridden_by_the_wiki(sa
         sample["index"]["data"]["game"] = "hkrpg"
     elif state == "multiple_links":
         nav = sample["tools"]["data"]["list"][0]["navigators"][1]
+        nav["name"] = "3.4前瞻"
         nav["app_path"] = nav["web_path"].replace(KEY, "ea202601010000000003")
     else:
         other = deepcopy(posts[0])

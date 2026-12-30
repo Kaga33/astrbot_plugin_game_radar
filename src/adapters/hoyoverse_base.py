@@ -864,7 +864,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if not key and not self._program_blocked:
             try:
                 key = await _miyolive.navigator(
-                    self.client, self.game_id, self.miyoushe_gids, self.now,
+                    self.client, self.game_id, self.miyoushe_gids, version, self.now,
                 )
             except Exception as exc:
                 self._program_issue("米游社直播入口", exc)
