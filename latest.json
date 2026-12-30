@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-30T18:30:08+08:00",
+  "generated_at": "2026-12-31T02:02:17+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -121,19 +121,6 @@
           "compensation": "至纯源石*5",
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/6239",
-          "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "game_id": "arknights",
-          "server": "global",
-          "version": null,
-          "title": "国际服停服维护（官号公告转载）",
-          "start_time": "2026-11-30T23:00:00+08:00",
-          "end_time": "2026-11-30T23:10:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "",
-          "status": "completed",
-          "source_url": "https://arknights-global-news.tumblr.com/post/834584706410479616",
           "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
@@ -2905,6 +2892,20 @@
     "zzz": {
       "name": "绝区零",
       "codes": [
+        {
+          "code": "WITHCECILIA",
+          "game_id": "zzz",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Polychrome ×300, Denny ×30,000, Senior Investigator Log ×2, W-Engine Energy Module ×3",
+          "source_title": "Prydwen 绝区零 Codes",
+          "source_url": "https://www.prydwen.gg/zenless/codes",
+          "expire_at": "2027-01-01T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2026-12-31T02:02:17+08:00",
+          "updated_at": "2026-12-31T02:02:17+08:00"
+        },
         {
           "code": "SEASUNBRINGER",
           "game_id": "zzz",

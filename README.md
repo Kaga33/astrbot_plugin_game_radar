@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-30 18:30:08 +0800`（东八区）
+> 最后更新：`2026-12-31 02:02:17 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -25,7 +25,6 @@
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/835531549698097152) | 2026-12-10 23:00 | 2026-12-10 23:10 | 🟢 已完成 | - |
 | - | [国服] [\[明日方舟\]12月09日16:00闪断更新公告](https://ak.hypergryph.com/news/5194) | 2026-12-09 16:00 | 2026-12-09 16:10 | 🟢 已完成 | 合成玉\*200 |
 | - | [国服] [\[明日方舟\]12月02日06:00版本更新停机维护公告](https://ak.hypergryph.com/news/6239) | 2026-12-02 06:00 | 2026-12-02 12:00 | 🟢 已完成 | 至纯源石\*5 |
-| - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/834584706410479616) | 2026-11-30 23:00 | 2026-11-30 23:10 | 🟢 已完成 | - |
 
 #### 有效兑换码
 
@@ -145,10 +144,6 @@
 | `COUNTERS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Burst Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `MATIS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Skill Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `DOROTHY2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Growth Set: 24H ×1 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
-| `与娜由塔共聚胜机` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `庆典此刻有妮有我` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `相伴一载半有妮更精彩` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
-| `莲华绽放同赴战场` | 国服 (cn) | - | 2026-12-31 00:00 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 
 ### 异环 (`nte`)
 
@@ -209,6 +204,7 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
+| `WITHCECILIA` | 国际服 (global) | Polychrome ×300, Denny ×30,000, Senior Investigator Log ×2, W-Engine Energy Module ×3 | 2027-01-01 23:59 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `RETURN2ZZZ` | 国际服 (global) [在架] | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZZZ34SUNBRINGER` | 国际服 (global) [在架] | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZENLESSGIFT` | 国际服 (global) [在架] | Polychrome ×50, Official Investigator Log ×2, W-Engine Power Supply ×3, Bangboo Algorithm Module ×1 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
