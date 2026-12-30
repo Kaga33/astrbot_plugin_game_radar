@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-30 04:32:06 +0800`（东八区）
+> 最后更新：`2026-12-30 10:48:53 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -37,7 +37,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
-| - | [国际服] [\[日服\] メンテナンス](https://prod-notice.bluearchiveyostar.com/prod/1094/3768/index260312451.html) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟢 已完成 | - |
+| - | [国际服] [\[日服\] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟢 已完成 | - |
 | - | [国际服] [(Updated on 12/22) 12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 13:30 | 🟢 已完成 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | 青辉石×480 |
 | - | [国际服] [12/15(Tue) Temporary Maintenance](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3605024) | 2026-12-15 14:00 | 2026-12-15 17:00 | 🟢 已完成 | 360 Pyroxene, 1 Total Assault Ticket |
@@ -132,7 +132,7 @@
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [Update on December 31](https://nikke-en.com/newsdetail.html?content_id=ea2f0c6fa36baa4266a9b74a17d3aeb97417) | 2026-12-31 10:00 | 2026-12-31 17:00 | 🟡 即将开始 | - |
-| - | [国服] [《胜利女神：新的希望》12月30日活动更新公告](https://www.taptap.cn/moment/886647238078498492) | 2026-12-29 23:59 | 2026-12-30 07:00 | 🔴 维护中 | - |
+| - | [国服] [《胜利女神：新的希望》12月30日活动更新公告](https://www.taptap.cn/moment/886647238078498492) | 2026-12-29 23:59 | 2026-12-30 07:00 | 🟢 已完成 | - |
 | - | [国际服] [December 3 Patch Notes](https://nikke.gg/december-3-patch-notes/) | 2026-12-03 10:00 | 2026-12-03 17:00 | 🟢 已完成 | - |
 
 #### 有效兑换码
