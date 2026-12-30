@@ -1,6 +1,7 @@
 """The two CN inventories may share an upstream. An audit must never renew codes."""
 
 import json
+from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -78,9 +79,47 @@ def test_freshness_last_official_cutoff_and_pending_rows_are_reported_separately
     assert "其中本地可见 1 条，未展示 0 条" in report
     assert "本地可见 1 条，其中无期限 1 条" in report
     assert "本地可见 0 条" in report
+    assert "同版本且同截止时间" not in report
     assert "GLOBAL1" not in report and "SAMPLEZZZ001" not in report
     assert "未试兑、续期、写入或推送" in report
     assert snapshot.read_bytes() == before and list(snapshot.parent.iterdir()) == [snapshot]
+
+
+def test_audit_matches_an_open_program_by_server_version_deadline_and_code(snapshot, capsys):
+    end = datetime(2026, 12, 30, tzinfo=CN_TZ)
+    posts = [deepcopy(PROGRAM[game]) for game in ("hsr", "zzz")]
+    for row, previous in zip(posts, ("2026年12月14日 00:00:00", "11月22日 23:59:59"), strict=True):
+        post = row["post"]
+        post["created_at"] = int((NOW - timedelta(days=1)).timestamp())
+        post["structured_content"] = post["structured_content"].replace(
+            previous, "2026年12月30日 00:00:00",
+        )
+    data = RadarData.model_validate_json(snapshot.read_bytes())
+    for token, region, version, deadline in [
+        ("SAMPLEHSR101", "cn", "4.8", end),
+        ("SAMPLEHSR102", "global", "4.8", end),
+        ("SAMPLEHSR103", "cn", "4.8", end + timedelta(seconds=1)),
+        ("OLDSHOW", "cn", "4.7", end),
+    ]:
+        data.games["hsr"].codes.append(RedeemCode(
+            game_id="hsr", server=region, code=token, expire_at=deadline,
+            source_title=f"星铁{version}前瞻", first_seen_at=NOW, updated_at=NOW,
+        ))
+    snapshot.write_text(data.model_dump_json(), encoding="utf-8")
+    before = snapshot.read_bytes()
+    with respx.mock() as router:
+        _routes(router).respond(200, json={"retcode": 0, "data": {"posts": posts}})
+        assert main(["--audit-hoyo-cn", "--snapshot", str(snapshot)]) == 0
+        assert len(router.calls) == 6
+    report = capsys.readouterr().out
+    assert "同版本且同截止时间的国服码 1 条" in report
+    assert "官帖列出 3 条明文码，其中匹配 1 条" in report
+    assert "同版本且同截止时间的国服码 0 条" in report
+    assert "SAMPLEHSR" not in report and snapshot.read_bytes() == before
+    with respx.mock() as router:
+        _routes(router).respond(200, json={"retcode": 0, "data": {"posts": posts}})
+        assert main(["--audit-hoyo-cn"]) == 0
+    assert "同版本且同截止时间" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("page", [

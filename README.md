@@ -291,7 +291,7 @@ uv run python -m src.main --audit-genshin --snapshot data/latest_v2.json
 
 # 查看星铁、绝区零国服最近一次前瞻的期限和两份社区清单的日期
 uv run python -m src.main --audit-hoyo-cn
-# 也可以指定快照，对照当前时间仍能看到的国服码
+# 在兑换期内，用快照核对本地同版本、同截止时间的国服码数量
 uv run python -m src.main --audit-hoyo-cn --snapshot data/latest_v2.json
 ```
 
