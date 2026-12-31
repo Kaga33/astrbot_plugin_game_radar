@@ -19,7 +19,7 @@ from ..extractors import (
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
-from . import _bwiki, _gachafeed, _gachage, _miyolive, _taptap
+from . import _bwiki, _gachafeed, _gachage, _hsr_preview, _miyolive, _taptap
 from ._miyolive import Article as _CNArticle
 from ._miyolive import program_version as _program_version
 from ._web_utils import (
@@ -31,7 +31,7 @@ from ._web_utils import (
     request_text,
     strip_style_script_html,
 )
-from .base import BaseGameAdapter
+from .base import BaseGameAdapter, PreviewCutoff
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
@@ -271,7 +271,7 @@ def _repeats_truncated_recap(original: dict, detail: dict) -> bool:
     codes = {code for code, _, _ in _miyolive.recap_codes(body)}
     return any(
         token.start() < len(short) < token.end() and token[0].upper() in codes
-        for token in re.finditer(r"[A-Za-z0-9]+", full)
+        for token in re.finditer(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", full)
     )
 
 
@@ -322,18 +322,20 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
     livestream_default_title: ClassVar[str] = "前瞻特别节目"
 
     @classmethod
-    def keep_primary_deadline(cls, previous: RedeemCode, incoming: RedeemCode) -> bool:
-        # The post can disappear from a rolling list before redemption closes.
-        # Gachage has no evidence of a new issue. A new official post still wins.
+    def is_primary_preview(cls, row: RedeemCode) -> bool:
         return (
-            cls.game_id in _PROGRAM_APPS and incoming.server == "cn"
-            and incoming.source_url == cls.cn_codes_url
-            and bool(_program_version(previous.source_title))
-            and previous.source_url.startswith((
+            cls.game_id in _PROGRAM_APPS and row.server == "cn"
+            and bool(_program_version(row.source_title))
+            and row.source_url.startswith((
                 f"https://www.miyoushe.com/{cls.miyoushe_board_slug}/article/",
                 cls.official_site_url, MIYOLIVE_WEB_URL.partition("{")[0],
             ))
         )
+
+    @classmethod
+    def keep_primary_deadline(cls, previous: RedeemCode, incoming: RedeemCode) -> bool:
+        # Gachage has no evidence of a new issue. A new official post still wins.
+        return incoming.source_url == cls.cn_codes_url and cls.is_primary_preview(previous)
 
     def __init__(
         self,
@@ -780,9 +782,12 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 for dates in deadlines.values() for d in dates
             )
         )
-        if not self._program_blocked and (
-            not deadlines or self.game_id == "hsr" and not recaps or needs_link
-        ):
+        # An image recap can reveal only one code. Still check for a fuller
+        # publisher summary before settling on that partial list.
+        needs_summary = self.game_id == "hsr" and not any(
+            "版本前瞻节目速览" in article.title for article in recaps
+        )
+        if not self._program_blocked and (not deadlines or needs_summary or needs_link):
             try:
                 fetched = await _miyolive.recaps(
                     self.client, self.miyoushe_gids, self.miyoushe_official_uid,
@@ -817,6 +822,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             self.note_issue("cn/前瞻期限不一")
             return [], None
         deadline = next(iter(dates), None)
+        if self.game_id == "hsr" and deadline and deadline <= self.now + timedelta(days=4):
+            self.preview_cutoff = PreviewCutoff(version, deadline)
         # A partial website or live response cannot replace the rest of a recap.
         # Keep explicit expired rows too, so a later community date cannot revive
         # them. The aggregate reward in the heading says nothing about each code.
@@ -846,34 +853,59 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             for row in live:
                 recovered[row.code] = row
             return list(recovered.values()), deadline
-        if recovered or not deadline or not self.now < deadline <= self.now + timedelta(days=4):
-            return list(recovered.values()), deadline if key else None
-        if any(
+        if not deadline or not self.now < deadline <= self.now + timedelta(days=4):
+            return list(recovered.values()), None
+        if recovered or any(
             row.server == "cn" and row.expire_at and row.expire_at > self.now
             and _program_version(row.source_title) == version
             for row in codes.values()
         ):
-            return [], deadline if key else None
+            reserved = deadline if key or self.game_id == "hsr" else None
+            return list(recovered.values()), reserved
         if not key and self.game_id == "hsr" and search_available and not self._program_blocked:
             try:
                 key = await _miyolive.hsr_discussion(self.client, version, self.now)
             except Exception as exc:
                 self._program_issue("米游社前瞻讨论", exc)
+                search_available = False
                 if isinstance(exc, _miyolive.ConflictingEvents):
                     return [], deadline
         if not key and not self._program_blocked:
             try:
                 key = await _miyolive.navigator(
-                    self.client, self.game_id, self.miyoushe_gids, self.now,
+                    self.client, self.game_id, self.miyoushe_gids, version, self.now,
                 )
             except Exception as exc:
                 self._program_issue("米游社直播入口", exc)
+                search_available = False
                 if isinstance(exc, _miyolive.ConflictingEvents):
                     return [], deadline
         if key:
             # A community row cannot override a missing reveal or mismatched event.
             live = await self._live_codes(key, version, deadline=deadline)
             return live, deadline
+        if self.preview_cutoff and search_available and not self._program_blocked:
+            try:
+                batch = await _hsr_preview.preview(
+                    self.client, self.now, deadline,
+                    other_deadlines=self.preview_cutoff.other_deadlines,
+                )
+                # These feeds have no reward text to send to the language model.
+                fallback = [
+                    RedeemCode(
+                        game_id=self.game_id, code=code, server="cn", channel="前瞻直播",
+                        source_title=f"星铁 {version} 前瞻 · 三月七助手与 StarRailCopilot（社区）",
+                        source_url=_hsr_preview.SOURCE, expire_at=deadline,
+                        first_seen_at=self.now, updated_at=self.now,
+                    )
+                    for code in batch
+                ]
+                # Reserve this one cutoff only when both lists confirmed a full batch.
+                return fallback, deadline if fallback else None
+            except Exception as exc:
+                self._program_issue("星铁前瞻清单", exc)
+                if isinstance(exc, _hsr_preview.Disagreement):
+                    return [], deadline
         if self.game_id == "zzz":
             try:
                 rows = await _bwiki.zzz_preview(self.client, self.now, version, deadline)
@@ -1048,7 +1080,7 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                     lists_available=articles is not None and bool(posts),
                 )
                 if (
-                    self.game_id == "zzz" and official_deadline
+                    official_deadline
                     and self.now < official_deadline <= self.now + timedelta(days=4)
                 ):
                     self.official_preview_deadline = official_deadline
@@ -1189,7 +1221,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if self.cn_codes_url:
             try:
                 additional = await self._cn_community_codes()
+                cutoff = self.preview_cutoff
                 for item in additional:
+                    if (
+                        cutoff and item.code in cutoff.other_deadlines
+                        and self.is_community_preview(item, cutoff.deadline)
+                    ):
+                        self.note_issue("cn/星铁前瞻清单")
+                        continue
                     # A partial reveal confirms only the individual codes already
                     # in codes_by_key. Gachage also cites BWIKI for this event.
                     if (

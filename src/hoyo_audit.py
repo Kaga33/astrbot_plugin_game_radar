@@ -8,15 +8,17 @@ import httpx
 
 from .adapters import _bwiki, _gachage, _miyolive
 from .adapters._web_utils import request_text
-from .adapters.hoyoverse_base import _program_deadlines
+from .adapters.hoyoverse_base import _cms_code_text, _program_deadlines
 from .adapters.hsr import HSRAdapter
 from .adapters.zzz import ZZZAdapter
 from .code_ranking import is_valid_active_code
 from .http_client import build_client, is_http_status
-from .models import RadarData
+from .models import EXPIRY_CONFLICT, RadarData, RedeemCode
 
 
-def _recap_status(posts: list[_miyolive.Article], now: datetime) -> str:
+def _recap_status(
+    posts: list[_miyolive.Article], now: datetime, current: list[RedeemCode] | None,
+) -> str:
     if not posts:
         return "近 60 天未检索到可核对的官号前瞻原帖"
     latest = max(posts, key=lambda a: a.published)
@@ -27,6 +29,22 @@ def _recap_status(posts: list[_miyolive.Article], now: datetime) -> str:
         deadline = next(iter(dates))
         state = "已截止" if deadline <= now else "尚未截止"
         status = f"兑换截止 {deadline:%Y-%m-%d %H:%M:%S}（{state}）"
+        if deadline > now and current is not None:
+            matching = {
+                row.code for row in current
+                if row.expire_at == deadline and EXPIRY_CONFLICT not in row.tags
+                and _miyolive.program_version(row.source_title) == version
+            }
+            status += f"\n本地同版本且同截止时间的国服码 {len(matching)} 条"
+            # A recap may supply only the deadline. Never infer how many codes
+            # should exist from a reward total, an image or a search excerpt.
+            listed = {
+                code for post in posts
+                if _miyolive.program_version(post.title) == version
+                for code, _, _ in _miyolive.recap_codes(_cms_code_text(post))
+            }
+            if listed:
+                status += f"。官帖列出 {len(listed)} 条明文码，其中匹配 {len(listed & matching)} 条"
     return f"官号 {version} 前瞻 · {status}\n{latest.url}"
 
 
@@ -70,6 +88,7 @@ async def audit_hoyo_cn(data: RadarData | None, now: datetime) -> tuple[str, boo
             game = cls.game_id
             lines.append(f"\n【{cls.display_name}】")
             local = None
+            current = None
             if data and game in data.games:
                 current = [
                     row for row in data.games[game].codes if row.server == "cn"
@@ -91,7 +110,7 @@ async def audit_hoyo_cn(data: RadarData | None, now: datetime) -> tuple[str, boo
                             client, cls.miyoushe_gids, cls.miyoushe_official_uid,
                             cls.miyoushe_board_slug, now, history=True,
                         )
-                        lines.append(_recap_status(posts, now))
+                        lines.append(_recap_status(posts, now, current))
                     elif source == "Gachage":
                         page = await request_text(client, "GET", cls.cn_codes_url, max_retries=0)
                         panel = _gachage.inspect_panel(page, "国服", now)

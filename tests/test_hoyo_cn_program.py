@@ -9,7 +9,7 @@ import httpx
 import pytest
 import respx
 
-from src.adapters import _bwiki, _miyolive
+from src.adapters import _bwiki, _hsr_preview, _miyolive
 from src.adapters import hoyoverse_base as hoyo
 from src.adapters.hsr import HSRAdapter
 from src.adapters.zzz import ZZZAdapter
@@ -125,6 +125,75 @@ async def test_search_recovers_full_official_recap_when_detail_restricted(sample
     )
 
 
+@pytest.mark.parametrize("source", ["search", "publisher"])
+@pytest.mark.parametrize(("title", "token"), [
+    ("4.8版本「示例」前瞻特别节目回顾长图", "SAMPLEHSR100"),
+    ("4.8版本「示例」前瞻特别节目回顾长图", "示例列车一"),
+    ("4.8版本前瞻节目速览", "示例列车一"),
+])
+async def test_partial_publisher_body_prevents_community_fill(sample, source, title, token):
+    row = sample["hsr"]
+    row["post"].update(
+        subject=title, content="前瞻兑换码：SAMPLEHS",
+        structured_content=json.dumps([
+            {"insert": f"本次前瞻特别节目兑换码（星琼*100）：\n{token}\n"},
+            {"insert": "*兑换码将于2026年12月14日 00:00:00失效。"},
+        ]),
+    )
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, *([row] if source == "publisher" else []))
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(_miyolive.SEARCH).respond(
+            200, json=_search(row) if source == "search" else _search(),
+        )
+        community = router.get(_hsr_preview.MARCH).respond(200, json=[])
+        router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            gid, result = await run_adapter(HSRAdapter(client, None, HSR_NOW))
+    assert not community.calls and result.official_preview_deadline == HSR_END
+    (code,) = result.codes
+    assert (code.code, code.expire_at, code.rewards) == (token, HSR_END, "")
+    assert code.source_url == "https://www.miyoushe.com/sr/article/10010"
+    data = merge(None, {gid: result}, ManualOverride(), [HSRAdapter], HSR_NOW)
+    assert build_codes_forward_bundle(data, gid, server="cn").pure_codes_text == token
+    legacy = filter_legacy_compatible_data(data)
+    assert [c.code for c in legacy.games[gid].codes] == ([token] if token.isascii() else [])
+
+
+def test_recap_chinese_phrases_require_explicit_evidence():
+    heading = "本次前瞻特别节目兑换码（星琼*300）：\n"
+    deadline = "\n*兑换码将于2026年12月14日 00:00:00失效。"
+    assert not _miyolive.recap_codes("兑换码：\n更多精彩内容" + deadline)
+    assert not _miyolive.recap_codes(heading + "示例列车")
+    assert _miyolive.recap_codes("兑换码：「示例列车一」") == [("示例列车一", "", None)]
+    for text in ("稍后公布", "敬请期待", "请查看下图", "一人一码", "前往游戏内", "奖励详情"):
+        assert not _miyolive.recap_codes(heading + text + deadline)
+    body = heading + "示例列车一\n示例列车二\n待直播公布" + deadline
+    assert [row[0] for row in _miyolive.recap_codes(body)] == ["示例列车一", "示例列车二"]
+
+
+async def test_long_image_excerpt_cannot_borrow_a_code_from_another_post(sample):
+    row = sample["hsr"]
+    row["post"].update(
+        subject="4.8版本「示例」前瞻特别节目回顾长图",
+        content="本次前瞻特别节目兑换码（星琼*300）：\nSAMPLEHS", structured_content="[]",
+    )
+    dated = deepcopy(row)
+    dated["post"].update(
+        post_id="10011", content="", structured_content=json.dumps([{
+            "insert": "兑换码将于2026年12月14日 00:00:00失效。",
+        }]),
+    )
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, row)
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"data": {"post": row}})
+        router.get(_miyolive.SEARCH).respond(200, json=_search(row, dated))
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            assert not await HSRAdapter(client, None, HSR_NOW).fetch_codes()
+
+
 @pytest.mark.parametrize("source", ["publisher", "search"])
 async def test_recap_cutoff_beats_later_community_date_on_cold_and_warm_reads(sample, source):
     code = "SAMPLEHSR101"
@@ -229,7 +298,9 @@ async def test_late_first_recap_expires_undated_live_history(sample):
     assert not build_codes_forward_bundle(updated, gid, server="cn")
 
 
-@pytest.mark.parametrize("source", ["website", "live", "short_recap", "website_and_live"])
+@pytest.mark.parametrize("source", [
+    "website", "live", "short_recap", "image_recap", "website_and_live",
+])
 async def test_complete_publisher_recap_fills_other_partial_official_results(sample, source):
     primary = deepcopy(sample["hsr"])
     with respx.mock(assert_all_called=False) as router:
@@ -243,13 +314,18 @@ async def test_complete_publisher_recap_fills_other_partial_official_results(sam
             router.get(_miyolive.REFRESH).respond(200, json={"retcode": 0, "data": {
                 "code_list": [{"title": "星琼×100", "code": "SAMPLEHSR101"}],
             }})
-        if source == "short_recap":
+        if source in {"short_recap", "image_recap"}:
             primary["post"].update(
                 post_id="10011", structured_content=json.dumps([{
                     "insert": "前瞻兑换码：SAMPLEHSR101\n兑换码将于12月14日 00:00:00失效。",
                 }]),
             )
-            _main_sources(router, primary, sample["hsr"])
+            if source == "image_recap":
+                primary["post"]["subject"] = "4.8版本「示例」前瞻特别节目回顾长图"
+                _main_sources(router, primary)
+                router.get(_miyolive.SEARCH).respond(200, json=_search(sample["hsr"]))
+            else:
+                _main_sources(router, primary, sample["hsr"])
         else:
             _main_sources(router, primary)
         if "website" in source:
@@ -396,7 +472,34 @@ async def test_recap_requires_complete_current_official_identity(sample, change)
             assert not await _miyolive.recaps(client, "6", "288909600", "sr", HSR_NOW)
 
 
-async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sample, tmp_path):
+@pytest.mark.parametrize("versioned", [False, True], ids=["code-button", "version-preview"])
+async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(
+    sample, tmp_path, versioned,
+):
+    now, deadline = ZZZ_NOW, ZZZ_END
+    if versioned:
+        # 3.5: both menus omitted 码. The button stayed up one second past redemption.
+        now = datetime(2026, 12, 31, 1, tzinfo=CN_TZ)
+        deadline = datetime(2027, 1, 1, 23, 59, 59, tzinfo=CN_TZ)
+        sample["zzz"]["post"].update(
+            subject="情报总览丨《绝区零》3.5 版本「示例」",
+            created_at=int(datetime(2026, 12, 30, 20, 30, 10, tzinfo=CN_TZ).timestamp()),
+            structured_content=json.dumps([
+                {"insert": "本次特别节目中的兑换码将于2027年1月1日 23:59:59失效。"},
+            ]),
+        )
+        button = sample["tools"]["data"]["list"][0]["navigators"][1]
+        button.update(
+            name="3.5前瞻", app_path=button["web_path"],
+            online_ts="1798634040", offline_ts="1798819200",
+        )
+        sample["index"]["data"]["live"].update(
+            title="《绝区零》3.5版本前瞻特别节目", start="2026-12-30 20:24:49",
+            end="2026-12-30 20:24:51", code_ver="sample35",
+        )
+        sample["refresh"]["data"]["code_list"][0].update(
+            code="samplezzz001", to_get_time="1798633490",
+        )
     with respx.mock(assert_all_called=False) as router:
         _main_sources(router)
         router.get(_miyolive.SEARCH).respond(200, json=_search(sample["zzz"]))
@@ -406,7 +509,7 @@ async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sam
         wiki = router.get(_bwiki.URLS["zzz"]).respond(200, text=TABLE)
         router.route().respond(403)
         async with httpx.AsyncClient() as client:
-            _, result = await run_adapter(ZZZAdapter(client, None, ZZZ_NOW))
+            _, result = await run_adapter(ZZZAdapter(client, None, now))
     assert not wiki.calls
     assert tools.call_count == index.call_count == refresh.call_count == 1
     assert json.loads(tools.calls[0].request.content) == {"game_id": 8, "types": [4]}
@@ -415,11 +518,12 @@ async def test_zzz_navigator_checks_public_game_and_reveal_before_publishing(sam
         assert "cookie" not in route.calls[0].request.headers
     for route in (index, refresh):
         assert route.calls[0].request.headers["x-rpc-act_id"] == KEY
-    assert refresh.calls[0].request.url.params["version"] == "sample34"
+    batch = "sample35" if versioned else "sample34"
+    assert refresh.calls[0].request.url.params["version"] == batch
     (code,) = result.codes
     assert code.rewards == "菲林*300\n丁尼*30000"
     assert code.source_url == _miyolive.WEB.format(act_id=KEY)
-    _check_delivery(ZZZAdapter, result, ZZZ_NOW, ZZZ_END, {"SAMPLEZZZ001"}, tmp_path)
+    _check_delivery(ZZZAdapter, result, now, deadline, {"SAMPLEZZZ001"}, tmp_path)
 
 
 @pytest.mark.parametrize("state", ["empty", "released", "mismatch", "same_id", "separate_link"])
@@ -598,18 +702,20 @@ async def test_conflicting_publisher_links_never_fall_through_to_wiki(sample, so
     assert not result.codes and "cn/前瞻入口不一" in result.code_issues
 
 
-async def test_mobile_menu_can_fill_a_missing_web_button(sample):
+@pytest.mark.parametrize("name", ["直播兑换码", "3.4前瞻"])
+async def test_mobile_menu_can_fill_a_missing_web_button(sample, name):
     web = deepcopy(sample["tools"])
     web["data"]["list"][0]["navigators"].pop()
     mobile = sample["tools"]
     row = mobile["data"]["list"][0]["navigators"][1]
+    row["name"] = name
     row["app_path"] = row.pop("web_path")
     with respx.mock() as router:
         nav = router.post(_miyolive.TOOLS).mock(side_effect=[
             httpx.Response(200, json=web), httpx.Response(200, json=mobile),
         ])
         async with httpx.AsyncClient() as client:
-            assert await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW) == KEY
+            assert await _miyolive.navigator(client, "zzz", "8", "3.4", ZZZ_NOW) == KEY
     assert [c.request.headers["x-rpc-client_type"] for c in nav.calls] == ["4", "2"]
     assert all(json.loads(c.request.content) == {"game_id": 8, "types": [4]} for c in nav.calls)
 
@@ -683,7 +789,7 @@ async def test_toolbar_does_not_retry_a_restriction_or_failed_response(status):
             nav.respond(status)
         async with httpx.AsyncClient() as client:
             with pytest.raises((ValueError, httpx.HTTPStatusError)):
-                await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW)
+                await _miyolive.navigator(client, "zzz", "8", "3.4", ZZZ_NOW)
     assert nav.call_count == 1
 
 
@@ -694,13 +800,33 @@ async def test_toolbar_does_not_retry_a_restriction_or_failed_response(status):
     {"web_path": _miyolive.WEB.format(act_id=KEY) + "&act_id=" + KEY},
     {"web_path": _miyolive.WEB.format(act_id=KEY) + "#game_biz=nap"},
     {"web_path": _miyolive.WEB.format(act_id="not-a-real-id")},
+    {"name": "前瞻"}, {"name": "3.40前瞻"}, {"name": "13.4前瞻"}, {"name": "3.4前瞻抽奖"},
+    {"name": "3.3直播兑换码"}, {"name": "3.3/3.4前瞻码"}, {"name": "国际服3.4前瞻码"},
+    {"name": "3.4前瞻", "web_path": _miyolive.WEB.format(act_id=KEY)},
+    {"name": "3.4前瞻", "web_path": _miyolive.WEB.format(act_id=KEY) + "&game_biz=hkrpg"},
+    {
+        "name": "3.4前瞻",
+        "web_path": _miyolive.WEB.format(act_id=KEY) + "&game_biz=nap&game_biz=nap",
+    },
 ])
 async def test_navigator_rejects_unrelated_inactive_or_malformed_entries(sample, change):
     sample["tools"]["data"]["list"][0]["navigators"][1].update(change)
     with respx.mock() as router:
         router.post(_miyolive.TOOLS).respond(200, json=sample["tools"])
         async with httpx.AsyncClient() as client:
-            assert not await _miyolive.navigator(client, "zzz", "8", ZZZ_NOW)
+            assert not await _miyolive.navigator(client, "zzz", "8", "3.4", ZZZ_NOW)
+
+
+@pytest.mark.parametrize("game,version,name,suffix", [
+    ("hsr", "4.8", "4.8前瞻", "&game_biz=hkrpg"),
+    ("zzz", "3.4", " Ｖ３．４ 版本前瞻 ", "&game_biz=nap"),
+    ("zzz", "3.4", "3.4前瞻码", ""),
+    ("zzz", "3.4", "直播兑换码", ""),
+])
+def test_navigator_matches_program_and_game(sample, game, version, name, suffix):
+    button = sample["tools"]["data"]["list"][0]["navigators"][1]
+    button.update(name=name, web_path=_miyolive.WEB.format(act_id=KEY) + suffix)
+    assert _miyolive._navigator_key(sample["tools"], game, version, ZZZ_NOW) == KEY
 
 
 @pytest.mark.parametrize("change", [
@@ -719,6 +845,39 @@ async def test_bad_live_event_never_triggers_refresh(sample, change):
             with pytest.raises(ValueError):
                 await _miyolive.read_live(client, "zzz", KEY, "3.4", ZZZ_NOW, discovered=True)
         assert len(router.calls) == 1
+
+
+async def test_live_reads_recover_from_a_timeout_and_a_temporary_outage(sample):
+    with respx.mock() as router:
+        index = router.get(_miyolive.INDEX).mock(side_effect=[
+            httpx.ReadTimeout, httpx.Response(200, json=sample["index"]),
+        ])
+        refresh = router.get(_miyolive.REFRESH).mock(side_effect=[
+            httpx.Response(503), httpx.Response(200, json=sample["refresh"]),
+        ])
+        async with httpx.AsyncClient() as client:
+            live = await _miyolive.read_live(client, "zzz", KEY, "3.4", ZZZ_NOW, discovered=True)
+    assert live.codes == [("SAMPLEZZZ001", "菲林*300\n丁尼*30000", None)]
+    assert index.call_count == refresh.call_count == 2
+    assert all(c.request.headers["x-rpc-act_id"] == KEY for c in router.calls)
+    assert refresh.calls[0].request.url == refresh.calls[1].request.url
+
+
+@pytest.mark.parametrize("endpoint", [_miyolive.INDEX, _miyolive.REFRESH])
+@pytest.mark.parametrize("status", [403, 429, 1034, 503])
+async def test_live_reads_stop_on_restriction_or_after_one_retry(sample, endpoint, status):
+    with respx.mock() as router:
+        if endpoint == _miyolive.REFRESH:
+            router.get(_miyolive.INDEX).respond(200, json=sample["index"])
+        route = router.get(endpoint)
+        if status == 1034:
+            route.respond(200, json={"retcode": status})
+        else:
+            route.respond(status)
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(_miyolive.Restricted if status == 1034 else httpx.HTTPStatusError):
+                await _miyolive.read_live(client, "zzz", KEY, "3.4", ZZZ_NOW, discovered=True)
+    assert route.call_count == (2 if status == 503 else 1)
 
 
 @pytest.mark.parametrize("offset,count", [(-1, 0), (0, 1), (1, 1)])
@@ -760,8 +919,67 @@ def test_a_raffle_or_private_prize_cannot_supply_a_public_expiry():
         assert not hoyo._program_deadlines([article])
 
 
+@pytest.mark.parametrize("location", ["content", "sentence", "html", "insert", "conflict"])
+async def test_discussion_links_stop_unrevealed_community_batch(sample, location):
+    row = sample["hsr"]
+    row["post"].update(
+        content="", structured_content=json.dumps([{
+            "insert": "本次节目兑换码将于2026年12月14日00:00失效。",
+        }]),
+    )
+    club = deepcopy(row)
+    link = _miyolive.WEB.format(act_id=KEY) + "&game_biz=hkrpg"
+    club["user"]["uid"] = "80823548"
+    club["post"].update(
+        uid="80823548", post_id="444", subject="4.8版本前瞻讨论活动开启",
+        content="" if location == "insert" else link,
+        structured_content=json.dumps([{"insert": link}]) if location == "insert" else "[]",
+    )
+    if location == "sentence":
+        club["post"]["content"] = f"前瞻入口：{link}。"
+    if location == "html":
+        club["post"]["content"] = f'<a href="{link}"><img alt="直播"/></a>'
+    if location == "conflict":
+        _add_live_link(club, "ea202601010000000002", "hkrpg")
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router)
+        router.get(_miyolive.SEARCH, params={"keyword": "版本前瞻节目速览"}).respond(
+            200, json=_search(row),
+        )
+        router.get(_miyolive.SEARCH, params={"keyword": "前瞻讨论"}).respond(
+            200, json=_search(club),
+        )
+        menu = router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        index = router.get(_miyolive.INDEX).respond(200, json={"retcode": 0, "data": {
+            "game": "hkrpg", "live": {
+                "title": "星铁4.8前瞻", "start": "2026-12-11 19:30:00", "code_ver": "v48",
+            },
+        }})
+        refresh = router.get(_miyolive.REFRESH).respond(
+            200, json={"retcode": 0, "data": {"code_list": []}},
+        )
+        community = router.get(_hsr_preview.MARCH).respond(200, json=[])
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(HSRAdapter(client, None, HSR_NOW))
+    assert not menu.calls and not community.calls and result.codes == []
+    assert result.official_preview_deadline == HSR_END
+    assert index.call_count == refresh.call_count == int(location != "conflict")
+    assert ("cn/米游社前瞻讨论" in result.code_issues) == (location == "conflict")
+
+
+def test_discussion_links_keep_strict_game_identity():
+    url = _miyolive.WEB.format(act_id=KEY)
+    for suffix in ("", "&game_biz=nap", "&game_biz=hkrpg&game_biz=hkrpg"):
+        post = {"content": url + suffix, "structured_content": json.dumps([{
+            "insert": url + suffix, "attributes": {"link": url + suffix},
+        }])}
+        assert not _miyolive.post_activities(post, "hsr", require_biz=True)
+
+
 @pytest.mark.parametrize("headline", ["4.8版本前瞻节目速览", "4.8版本「示例」前瞻特别节目回顾长图"])
-async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
+@pytest.mark.parametrize("via_menu", [False, True], ids=["discussion", "version-preview"])
+async def test_hsr_recovers_a_link_from_discussion_then_menu(sample, headline, via_menu):
     recap = sample["hsr"]
     recap["post"]["subject"] = headline
     recap["post"]["structured_content"] = json.dumps([
@@ -780,6 +998,12 @@ async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
     foreign["post"]["structured_content"] = foreign["post"]["structured_content"].replace(
         KEY, "ea202601010000000002",
     ).replace("hkrpg", "nap")
+    discussions = [foreign] if via_menu else [foreign, club]
+    button = sample["tools"]["data"]["list"][0]["navigators"][1]
+    button.update(
+        name="4.8前瞻", web_path=_miyolive.WEB.format(act_id=KEY) + "&game_biz=hkrpg",
+        online_ts=str(int(HSR_NOW.timestamp())), offline_ts=str(int(HSR_END.timestamp())),
+    )
     sample["index"]["data"].update(game="hkrpg", live={
         "title": "星铁4.8前瞻", "start": "2026-12-11 19:00:00",
         "end": "2026-12-11 20:32:00", "code_ver": "v48",
@@ -789,8 +1013,9 @@ async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
         _main_sources(router)
         search = router.get(_miyolive.SEARCH).mock(side_effect=[
             httpx.Response(200, json=_search(recap)),
-            httpx.Response(200, json=_search(foreign, club)),
+            httpx.Response(200, json=_search(*discussions)),
         ])
+        menu = router.post(_miyolive.TOOLS).respond(200, json=sample["tools"])
         index = router.get(_miyolive.INDEX).respond(200, json=sample["index"])
         router.get(_miyolive.REFRESH).respond(200, json={"retcode": 0, "data": batch})
         router.route().respond(403)
@@ -799,8 +1024,11 @@ async def test_hsr_operator_post_supplies_only_the_link(sample, headline):
     assert [req.request.url.params["keyword"] for req in search.calls] == [
         "版本前瞻节目速览", "前瞻讨论",
     ]
+    assert menu.call_count == int(via_menu)
+    if via_menu:
+        assert json.loads(menu.calls[0].request.content) == {"game_id": 6, "types": [4]}
     assert index.calls[0].request.headers["x-rpc-act_id"] == KEY
-    assert (code.code, code.expire_at) == ("STAR001", HSR_END)
+    assert (code.code, code.server, code.expire_at) == ("STAR001", "cn", HSR_END)
 
 
 @pytest.mark.parametrize("delta,visible", [(-1, True), (0, False), (1, False)])
@@ -948,6 +1176,7 @@ async def test_official_hold_or_disagreement_cannot_be_overridden_by_the_wiki(sa
         sample["index"]["data"]["game"] = "hkrpg"
     elif state == "multiple_links":
         nav = sample["tools"]["data"]["list"][0]["navigators"][1]
+        nav["name"] = "3.4前瞻"
         nav["app_path"] = nav["web_path"].replace(KEY, "ea202601010000000003")
     else:
         other = deepcopy(posts[0])

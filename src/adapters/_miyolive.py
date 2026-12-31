@@ -25,14 +25,23 @@ TOOLS = "https://bbs-api.miyoushe.com/misc/wapi/getUniversalNavigators"
 INDEX = "https://api-takumi.mihoyo.com/event/miyolive/index"
 REFRESH = "https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode"
 WEB = "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id={act_id}"
-_LINK = re.compile(r'https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?[^"<>\\\s]+')
+_LINK = re.compile(
+    r'https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?[^"<>\\\s，。！？、；「」【】（）]+'
+)
 _BIZ = {"hsr": "hkrpg", "zzz": "nap", "genshin": "hk4e"}
 _NAMES = {"hsr": r"星穹铁道|星铁|崩铁", "zzz": "绝区零", "genshin": "原神"}
+_VERSION = re.compile(r"(?<![\d.])(\d+\.\d+)(?![\d.])")
+_PREVIEW_BUTTON = re.compile(r"[vV]?\s*[0-9]+\.[0-9]+\s*(?:版本\s*)?前瞻")
 _LIMITED = re.compile(r"国际服|海外服|外服|限量|先到先得|抽奖|私信|专属码|邀请码|往期")
 _PLACEHOLDER = re.compile(
     r"未公布|暂未|未开放|未开启|未开始|敬请|敬待|暂无|待(?:直播)?(?:公布|揭晓)|"
     r"已(?:失效|过期|结束|领完)|^(?:待定中?|兑换码[一二三123]?|(?:\d{4}年)?\d{1,2}月\d{1,2}日|"
     r"PENDING|COMING(?:SOON)?|WAITING|UNRELEASED|TBD\d*|X{5,})$"
+)
+_RECAP_INSTRUCTION = re.compile(
+    r"请|领取|兑换|获取|登录|点击|查看|前往|图片|下图|长图|视频|详情|入口|"
+    r"奖励|有效期|截止|失效|公布|揭晓|稍后|待定|待补|敬候|未发放|未解锁|"
+    r"游戏内|直播间|活动页|专属|邀请码"
 )
 _SHOWTIME = re.compile(
     r"前瞻特别节目\s*,?\s*将于\s*(?:北京时间\s*)?(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日"
@@ -69,7 +78,7 @@ def program_version(title: str) -> str | None:
         title, re.I,
     ):
         return None
-    versions = set(re.findall(r"(?<![\d.])(\d+\.\d+)(?![\d.])", title))
+    versions = set(_VERSION.findall(title))
     return next(iter(versions)) if len(versions) == 1 else None
 
 
@@ -123,10 +132,28 @@ def recap_codes(body: str) -> list[tuple[str, str, None]]:
     )
     if not label:
         return []
+    lines = text[label.end():].strip().splitlines()
+    # Unquoted Chinese phrases also look like ordinary prose. Only a Star Rail
+    # reward heading with a bounded list ending at the redemption notice qualifies.
+    phrase_list = "星琼" in label[0] and any(
+        re.match(r"^[*※\s]*(?:本次|本期)?兑换码(?:将于|有效期|兑换期限)", line)
+        for line in lines[1:4]
+    )
     found: dict[str, None] = {}
-    for line in text[label.end():].strip().splitlines()[:3]:
+    for line in lines[:3]:
         code = line.strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{6,20}", code) or not is_revealed(code):
+        if not re.fullmatch(r"[A-Z0-9]{6,20}", code):
+            if code.startswith("「") and code.endswith("」"):
+                code = code[1:-1]
+            elif not phrase_list:
+                break
+            if (
+                not re.fullmatch(r"[\u4e00-\u9fff]{4,12}", code)
+                or _RECAP_INSTRUCTION.search(code) or _LIMITED.search(code)
+                or is_single_use_code_line(code)
+            ):
+                break
+        if not is_revealed(code):
             break
         found[code] = None
     return [(code, "", None) for code in found]
@@ -174,7 +201,9 @@ def structured_body(post: dict) -> str:
 
 
 def is_recap(title: str) -> bool:
-    return ("版本前瞻节目速览" in title or "情报总览" in title) and bool(program_version(title))
+    return (
+        "版本前瞻节目速览" in title or "情报总览" in title or title.endswith("前瞻特别节目回顾长图")
+    ) and bool(program_version(title))
 
 
 class _ArticleLinks(HTMLParser):
@@ -200,7 +229,9 @@ class _ArticleLinks(HTMLParser):
             self.urls.extend(_LINK.findall(data))
 
 
-def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset[str]:
+def post_activities(
+    post: dict, game: str, *, legacy: bool = False, require_biz: bool = False,
+) -> frozenset[str]:
     """Keep every verified link. Two conflicting IDs must never look like no link."""
     raw = str(post.get("content") or "").strip()
     if "<" in raw and "webstatic.mihoyo.com" in raw:
@@ -216,9 +247,9 @@ def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset
             urls.append(attr["link"])
         if isinstance(op.get("insert"), str):
             urls.extend(_LINK.findall(op["insert"]))
-    keys = {key for url in urls if (key := _link_id(url, game))}
+    keys = {key for url in urls if (key := _link_id(url, game, require_biz=require_biz))}
     # Only the original feed supports a bare event field or an older alphanumeric ID.
-    if legacy:
+    if legacy and not require_biz:
         if match := re.fullmatch(r"act_id=([A-Za-z0-9]{1,40})", raw):
             keys.add(match[1])
         for url in urls:
@@ -231,7 +262,7 @@ def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset
 
 
 async def navigator(
-    client: httpx.AsyncClient, game: str, gids: str, now: datetime,
+    client: httpx.AsyncClient, game: str, gids: str, version: str, now: datetime,
 ) -> str | None:
     """The two public menus have different entries. Stop on any error or challenge."""
     for client_type in ("4", "2"):  # Web, then Android only on a successful miss.
@@ -239,12 +270,12 @@ async def navigator(
             client, "POST", TOOLS, json={"game_id": int(gids), "types": [4]},
             headers={**HEADERS, "x-rpc-client_type": client_type}, max_retries=0,
         )
-        if key := _navigator_key(response, game, now):
+        if key := _navigator_key(response, game, version, now):
             return key
     return None
 
 
-def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
+def _navigator_key(response: Any, game: str, version: str, now: datetime) -> str | None:
     groups = _data(response).get("list")
     if not isinstance(groups, list):
         raise ValueError("米游社工具栏列表缺失")
@@ -260,7 +291,13 @@ def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
         for row in tools:
             if not isinstance(row, dict) or row.get("is_online") is not True:
                 continue
-            if not re.search(r"(?:直播|前瞻)(?:兑换|兑)?码", str(row.get("name") or "")):
+            name = unicodedata.normalize("NFKC", str(row.get("name") or "")).strip()
+            # Both ZZZ menus used “3.5前瞻”. Without a code label, require a
+            # version in the button name and an explicit game in the link.
+            preview = bool(_PREVIEW_BUTTON.fullmatch(name))
+            if not preview and not re.search(r"(?:直播|前瞻)(?:兑换|兑)?码", name):
+                continue
+            if _LIMITED.search(name) or any(v != version for v in _VERSION.findall(name)):
                 continue
             start, end = row.get("online_ts"), row.get("offline_ts")
             if not all(re.fullmatch(r"[0-9]{10}", str(t)) for t in (start, end)):
@@ -268,7 +305,7 @@ def _navigator_key(response: Any, game: str, now: datetime) -> str | None:
             if not int(start) <= now.timestamp() < int(end):
                 continue
             for field in ("web_path", "app_path"):
-                if key := _link_id(row.get(field), game):
+                if key := _link_id(row.get(field), game, require_biz=preview):
                     keys.add(key)
     if len(keys) > 1:
         raise ConflictingEvents("米游社直播入口不一致")
@@ -350,12 +387,7 @@ async def hsr_discussion(
     for post, _ in posts:
         if "前瞻讨论" not in post["subject"] or program_version(post["subject"]) != version:
             continue
-        for op in _ops(post):
-            attr = op.get("attributes")
-            if isinstance(attr, dict) and (key := _link_id(
-                attr.get("link"), "hsr", require_biz=True,
-            )):
-                keys.add(key)
+        keys.update(post_activities(post, "hsr", require_biz=True))
     if len(keys) > 1:
         raise ConflictingEvents("前瞻讨论入口不一致")
     return next(iter(keys), None)
@@ -399,7 +431,9 @@ async def read_live(
 ) -> Live | None:
     """A portal link is only a hint. Verify the actual event before loading rewards."""
     headers = {"x-rpc-act_id": key}
-    response = await request_json(client, "GET", INDEX, headers=headers, max_retries=0)
+    # Retry a transient transport/5xx failure once per read. The toolbar POST,
+    # access restrictions and application-level failures are never retried.
+    response = await request_json(client, "GET", INDEX, headers=headers, max_retries=1)
     if isinstance(response, dict) and response.get("retcode") in (-500007, -500012):
         return None  # A retired event, not a current empty inventory.
     data = _data(response, legacy=not discovered)
@@ -429,7 +463,7 @@ async def read_live(
     if not isinstance(code_ver, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", code_ver):
         raise ValueError("直播兑换码批次无效")
     response = await request_json(
-        client, "GET", REFRESH, headers=headers, max_retries=0,
+        client, "GET", REFRESH, headers=headers, max_retries=1,
         params={"version": code_ver, "time": str(int(now.timestamp()))},
     )
     entries = _data(response, legacy=not discovered).get("code_list")

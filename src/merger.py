@@ -8,7 +8,12 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .adapters.base import BaseGameAdapter, MaintenanceWithdrawal, compute_maintenance_status
+from .adapters.base import (
+    BaseGameAdapter,
+    MaintenanceWithdrawal,
+    PreviewCutoff,
+    compute_maintenance_status,
+)
 from .code_ranking import is_historical_code, is_valid_active_code
 from .config import (
     atomic_write_text,
@@ -80,6 +85,7 @@ class ScrapeResult:
     corroborated_keys: frozenset[tuple[str, ServerRegion]] = frozenset()
     cancelled_maintenance: tuple[MaintenanceWithdrawal, ...] = ()
     official_preview_deadline: datetime | None = None
+    preview_cutoff: PreviewCutoff | None = None
 
     def code_diagnostics(self, game: GameData | None) -> tuple[str, ...]:
         """Report unresolved disputes separately from source dates corrected at merge."""
@@ -114,6 +120,7 @@ async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
         result.agreed_deadlines = frozenset(adapter.agreed_deadlines)
         result.corroborated_keys = frozenset(adapter.corroborated_keys)
         result.official_preview_deadline = adapter.official_preview_deadline
+        result.preview_cutoff = adapter.preview_cutoff
         returned = {(c.code, c.server) for c in result.codes}
         result.official_issues = tuple(
             (item, posted) for item, posted in adapter.official_issues
@@ -243,6 +250,32 @@ def _is_dated_issue(item: RedeemCode, now: datetime) -> bool:
         is_valid_active_code(item) and item.expire_at is not None
         and item.expire_at > now
     )
+
+
+def _reconcile_preview(
+    adapter: type[BaseGameAdapter], result: ScrapeResult,
+    cached: dict[tuple[str, ServerRegion], RedeemCode],
+) -> datetime | None:
+    """Apply a shorter official deadline before checking for a matching batch."""
+    cutoff = result.preview_cutoff
+    reserved = result.official_preview_deadline
+    if not cutoff:
+        return reserved
+    for key, row in cached.items():
+        if adapter.preview_version(row) != cutoff.version:
+            continue
+        if row.expire_at and row.expire_at > cutoff.deadline:
+            # Keep the source, first-seen time and any previous withdrawal.
+            row = row.model_copy(update={"expire_at": cutoff.deadline})
+            cached[key] = row
+        if (
+            row.code in cutoff.other_deadlines and row.source_url in adapter.dated_fallback_sources
+            and row.expire_at == cutoff.deadline and is_valid_active_code(row)
+        ):
+            # Only a direct contradiction of the cached batch is a conflict.
+            # Stale unrelated rows and transport failures carry no such evidence.
+            reserved = cutoff.deadline
+    return reserved
 
 
 def _official_reissue(
@@ -394,19 +427,42 @@ def merge(
         scrape_res = scraped.get(gid)
         scraped_keys: set[tuple[str, ServerRegion]] | None = None
         dated_active_keys: set[tuple[str, ServerRegion]] = set()
+        confirmed_fallbacks: set[tuple[str, ServerRegion]] = set()
         disputed_listings: set[tuple[str, ServerRegion]] = set()
         scraped_expired_keys: set[tuple[str, ServerRegion]] = set()
         listed_urls: dict[tuple[str, ServerRegion], set[str]] = {}
         scraped_auth_scopes: frozenset[tuple[str, ServerRegion]] | None = None
+        reserved_deadline = None
         if scrape_res is not None and scrape_res.codes is not None:
+            reserved_deadline = _reconcile_preview(adapter_cls, scrape_res, code_map)
             scraped_keys = {(item.code, item.server) for item in scrape_res.codes}
             scraped_auth_scopes = scrape_res.authoritative_code_scopes
             for listed_code, listed_server, url in scrape_res.listed_codes:
                 key = (listed_code, listed_server)
                 listed_urls.setdefault(key, set()).add(url)
+            # If the button disappears after a partial reveal, a community list
+            # cannot supply the other slots for that same game, region and cutoff.
+            primary_windows = {
+                (row.server, row.expire_at) for row in code_map.values()
+                if _is_dated_issue(row, now) and adapter_cls.is_primary_preview(row)
+            } if dated_fallbacks else set()
+            # A single mirror cannot fill a fourth slot if the pair is offline.
+            # Withdrawn slots retain this protection until the official cutoff.
+            batch_windows = {
+                (row.server, row.expire_at) for row in code_map.values()
+                if row.expire_at and row.expire_at > now and adapter_cls.preview_version(row)
+            } if dated_fallbacks else set()
             candidates = []
             for c in scrape_res.codes:
-                saved = hist_codes_map.get((c.code, c.server))
+                if c.source_url in dated_fallbacks:
+                    if (c.server, c.expire_at) in primary_windows:
+                        continue
+                elif (
+                    c.expire_at and (c.server, c.expire_at) in batch_windows
+                    and adapter_cls.is_community_preview(c, c.expire_at)
+                ):
+                    continue
+                saved = code_map.get((c.code, c.server))
                 if (
                     saved and saved.expire_at and is_valid_active_code(c)
                     and adapter_cls.keep_primary_deadline(saved, c)
@@ -428,6 +484,10 @@ def merge(
                         item.source_url in dated_fallbacks and prev and prev.source_url
                         and prev.source_url not in dated_fallbacks
                         and prev.expire_at == item.expire_at and _is_dated_issue(prev, now)
+                        and not (
+                            adapter_cls.preview_version(item)
+                            and adapter_cls.is_community_preview(prev, item.expire_at)
+                        )
                     ):
                         # An event button can disappear before the exchange closes.
                         # Keep the primary link and rewards for this exact issue.
@@ -445,6 +505,11 @@ def merge(
                         # replace a confirmed reissue. A verified hold can
                         # record the disagreement without reactivating it.
                         continue
+                    if (
+                        item.source_url in dated_fallbacks and item.expire_at
+                        and item.expire_at == reserved_deadline
+                    ):
+                        confirmed_fallbacks.add(code_key)
                     listed_urls.setdefault(code_key, set()).add(item.source_url)
                     if EXPIRY_CONFLICT in item.tags:
                         disputed_listings.add(code_key)
@@ -577,12 +642,16 @@ def merge(
         final_codes: list[RedeemCode] = []
         for code_key, item in code_map.items():
             code_str, server_val = code_key
-            # A cached fallback cannot fill an unrevealed slot. Check after
-            # merging so that a confirmed row keeps its original first-seen time.
-            if (
-                scrape_res and scrape_res.official_preview_deadline
-                and code_key not in manual_keys
-                and adapter_cls.is_community_preview(item, scrape_res.official_preview_deadline)
+            # A replaced slot can outlive the correction on another mirror.
+            # Preserve the original identity and cutoff through snapshot reads
+            # so that a later copy alone cannot reintroduce the withdrawn code.
+            withdrawn_preview = (
+                reserved_deadline is not None and is_valid_active_code(item)
+                and code_key not in manual_keys and code_key not in confirmed_fallbacks
+                and adapter_cls.is_community_preview(item, reserved_deadline)
+            )
+            if withdrawn_preview and not (
+                item.source_url in dated_fallbacks and adapter_cls.preview_version(item)
             ):
                 continue
             scoped_key = f"{gid}:{server_val}:{code_str}".upper()
@@ -645,7 +714,7 @@ def merge(
                 and prev_hist is not None and prev_hist.source_url == item.source_url
                 and (not item.source_url.startswith(auth_sources) or auth_scope_covered)
             )
-            keep_expired_without_active_evidence = archived or pause or (
+            keep_expired_without_active_evidence = withdrawn_preview or archived or pause or (
                 was_hist_expired and not relisted
                 and code_key not in dated_active_keys and code_key not in corrected_holds
             )
