@@ -86,6 +86,8 @@ LEGACY_DATA_URL_MAP: dict[str, str] = {
     ),
 }
 REMOTE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+MIRROR_COMPARE_AGE = timedelta(minutes=90)
+MIRROR_BUDGET = 1.5
 REMOTE_FAIL_COOLDOWN = timedelta(minutes=10)
 FALLBACK_FAIL_COOLDOWN = timedelta(minutes=2)
 PUSH_KEY_RETENTION = timedelta(days=60)
@@ -160,6 +162,13 @@ def _snapshot_key(url: str) -> str:
     if _is_project_snapshot(url):
         return source_key(f"project/{snapshot_kind(url)}")
     return source_key(derive_jsdelivr_mirror(url) or url)
+
+
+def _public_project(urls: Sequence[str]) -> bool:
+    """Only unsigned project URLs have interchangeable publishers and clocks."""
+    return bool(urls) and all(
+        "?" not in url and "#" not in url and _is_project_snapshot(url) for url in urls
+    )
 
 
 def _parse_data_urls(raw: str) -> list[str]:
@@ -650,52 +659,79 @@ class RadarService:
             logger.warning("写入缓存 %s 失败：%s", self.cache_path, exc)
 
     async def _fetch_remote(self, now: datetime) -> RadarData:
-        errors: list[str] = []
-        behind = False
-        remote_data: RadarData | None = None
         candidate_urls = _expand_remote_fetch_urls(self.data_urls)
+        project_only = _public_project(candidate_urls)
         adapters = discover_adapters()
         known_games = {adapter.game_id for adapter in adapters}
-        async with build_client() as client:
-            for index, url in enumerate(candidate_urls, start=1):
-                try:
-                    raw = await request_json(
-                        client,
-                        "GET",
-                        url,
-                        max_retries=0,
-                        timeout=REMOTE_TIMEOUT,
-                    )
-                    candidate = RadarData.model_validate(raw)
-                    project = _is_project_snapshot(url)
-                    kind = snapshot_kind(url)
-                    meta = self.snapshot.accept(
-                        candidate, source=_snapshot_key(url), kind=kind, project=project,
-                        full_source=_snapshot_key(derive_v2_data_url(url) or url),
-                        known_games=known_games, now=now, issues=errors,
-                    )
-                    remote_data = candidate
-                    break
-                except Exception as exc:
-                    # URLs and validation errors can contain private config or response bodies.
-                    reason = (
-                        f"HTTP {exc.response.status_code}"
-                        if isinstance(exc, httpx.HTTPStatusError)
-                        else type(exc).__name__
-                    )
-                    if isinstance(exc, SnapshotRejected):
-                        reason = str(exc)
-                    if isinstance(exc, BehindDirect):
-                        behind = True
-                    logger.debug("远程快照候选 %d 读取失败：%s", index, reason)
-                    errors.append(f"候选 {index} ({reason})")
+        errors: dict[int, str] = {}
+        restricted: set[str] = set()
+        behind = False
+        candidates: dict[int, tuple[RadarData, SnapshotMeta]] = {}
 
-        if remote_data is None:
-            self.sync_errors = errors
+        async def read(index: int, *, compare: bool = False) -> None:
+            nonlocal behind
+            url = candidate_urls[index]
+            if project_only and urlsplit(url).netloc in restricted:
+                return
+            try:
+                async with asyncio.timeout(MIRROR_BUDGET if compare else None):
+                    raw = await request_json(
+                        client, "GET", url, max_retries=0, timeout=REMOTE_TIMEOUT,
+                    )
+                candidate = RadarData.model_validate(raw)
+                meta = self.snapshot.accept(
+                    candidate, source=_snapshot_key(url), kind=snapshot_kind(url),
+                    project=_is_project_snapshot(url),
+                    full_source=_snapshot_key(derive_v2_data_url(url) or url),
+                    known_games=known_games, now=now, issues=(),
+                )
+                candidates[index] = (candidate, meta)
+            except Exception as exc:
+                # Never expose configured URLs, validation input or response bodies.
+                reason = type(exc).__name__
+                if isinstance(exc, httpx.HTTPStatusError):
+                    status = exc.response.status_code
+                    reason = f"HTTP {status}"
+                    if status in (403, 429):
+                        restricted.add(urlsplit(url).netloc)
+                elif isinstance(exc, SnapshotRejected):
+                    reason = str(exc)
+                    behind |= isinstance(exc, BehindDirect)
+                errors[index] = reason
+                logger.debug("远程快照候选 %d 读取失败：%s", index + 1, reason)
+
+        async with build_client() as client:
+            for index in range(len(candidate_urls)):
+                await read(index)
+                if index not in candidates:
+                    continue
+                # An unchanged snapshot can be healthy. Keep it if no newer
+                # validated publication arrives within the extra time budget.
+                first, base = candidates[index]
+                if project_only and now - first.generated_at > MIRROR_COMPARE_AGE:
+                    await asyncio.gather(*(
+                        read(i, compare=True) for i in range(index + 1, len(candidate_urls))
+                    ))
+                    for i, (_, other) in list(candidates.items()):
+                        if not set(base.coverage).issubset(other.coverage):
+                            errors[i] = "项目快照缺少已收录游戏"
+                            del candidates[i]
+                break
+
+        issues = [f"候选 {i + 1} ({reason})" for i, reason in sorted(errors.items())]
+        if not candidates:
+            self.sync_errors = issues
             if behind:
                 raise BehindDirect("远程尚未更新")
-            raise RuntimeError("远程快照不可用：" + "、".join(errors))
+            raise RuntimeError("远程快照不可用：" + "、".join(issues))
 
+        # Never mix rows from independently cached files. On a tie prefer
+        # Chinese-code coverage, then configured order, not response speed.
+        winner = max(candidates, key=lambda i: (
+            candidates[i][0].generated_at, candidates[i][1].kind == "full", -i,
+        ))
+        remote_data, meta = candidates[winner]
+        meta.issues = issues
         self._remote_failed_at = None
         self._use_shipped_rules = meta.project
         data = merge(
