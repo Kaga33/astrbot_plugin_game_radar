@@ -19,7 +19,7 @@ from ..extractors import (
 from ..http_client import format_http_error, is_http_status, request_json
 from ..logger import logger
 from ..models import MaintenanceInfo, RedeemCode
-from . import _bwiki, _gachafeed, _gachage, _hsr_preview, _miyolive, _taptap
+from . import _bwiki, _gachafeed, _gachage, _hoyo_global, _hsr_preview, _miyolive, _taptap
 from ._miyolive import Article as _CNArticle
 from ._miyolive import program_version as _program_version
 from ._web_utils import (
@@ -1422,6 +1422,29 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             if not self.hoyolab.blocked:
                 logger.warning(
                     "[%s] HoYoLAB 维护读取失败：%s", self.game_id, format_http_error(exc)
+                )
+
+        # A blocked community feed need not imply that the game's public
+        # announcement service is down. Do not replace an existing global
+        # window, including a revised one recovered from a list excerpt.
+        if self.hoyolab.blocked or self.source_issues.intersection(
+            {"global/HoYoLAB", "global/HoYoLAB-detail"}
+        ):
+            try:
+                backup = await _hoyo_global.maintenance(self.client, self.game_id, self.now)
+                for info in backup:
+                    if any(
+                        old.server == "global" and old.version == info.version
+                        for old in results_by_key.values()
+                    ):
+                        continue
+                    results_by_key.setdefault("global:" + info.start_time.isoformat(), info)
+                source_success += 1
+            except Exception as exc:
+                last_exc = exc
+                self.note_issue("global/游戏内公告")
+                logger.info(
+                    "[%s] 国际服游戏内公告已跳过：%s", self.game_id, format_http_error(exc)
                 )
 
         if source_success == 0:

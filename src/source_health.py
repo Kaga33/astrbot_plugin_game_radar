@@ -13,6 +13,8 @@ from .config import atomic_write_text
 from .logger import logger
 from .merger import ScrapeResult
 from .models import OptionalCNDateTime
+from .project_mirrors import ProjectMirrors
+from .source_backoff import SourceBackoff
 
 _STATUS = {"+": "正常", "~": "部分", "-": "失败"}
 _INVENTORIES = {
@@ -61,6 +63,8 @@ class SourceHealth(BaseModel):
     feed: str
     stats: dict[str, SourceStats] = Field(default_factory=dict)
     selected: int | None = None
+    mirrors: ProjectMirrors = Field(default_factory=ProjectMirrors)
+    backoff: SourceBackoff = Field(default_factory=SourceBackoff)
     last_supplement: OptionalCNDateTime = None
     supplement_result: Literal["未完成", "已完成", "失败"] = "未完成"
     _dirty: bool = PrivateAttr(default=False)
@@ -87,6 +91,10 @@ class SourceHealth(BaseModel):
     def supplement(self, now: datetime, result: Literal["未完成", "已完成", "失败"]) -> None:
         self.last_supplement = now
         self.supplement_result = result
+        self._dirty = True
+
+    def limit_api(self, now: datetime) -> None:
+        self.mirrors.limited = now
         self._dirty = True
 
     def record(
@@ -120,6 +128,8 @@ class SourceHealth(BaseModel):
             except ValueError:
                 continue
         for name, (host, region, failures) in _INVENTORIES.items():
+            if self.backoff.inventory_skipped(gid, host):
+                continue
             success = any(h == host and (not region or region == s) for h, s in checked)
             failed = not failures.isdisjoint(result.code_issues)
             if success or failed:

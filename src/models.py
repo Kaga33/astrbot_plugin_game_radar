@@ -159,7 +159,10 @@ class MaintenanceInfo(StrictModel):
         return (
             self.end_time is not None
             and not self.end_time_estimated
-            and any(word in self.title for word in ("维护结束", "开服时间更新", "维护完成"))
+            and any(word in self.title for word in (
+                "维护结束", "开服时间更新", "维护完成",
+                "维护延长通知", "维护延长公告", "维护延期通知", "维护延期公告",
+            ))
         )
 
 

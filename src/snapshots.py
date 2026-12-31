@@ -39,7 +39,11 @@ class SnapshotRejected(ValueError):
     """Only raised with a fixed, safe diagnostic. Never include the requested URL."""
 
 
-class BehindDirect(SnapshotRejected):
+class PreferCache(SnapshotRejected):
+    """Keep an already checked local snapshot without advancing its sync clock."""
+
+
+class BehindDirect(PreferCache):
     """The default feed is still publishing its pre-fallback version."""
 
 
@@ -228,6 +232,13 @@ class SnapshotMeta(BaseModel):
         except (OSError, ValueError):
             pass
         return None
+
+    def matches_full_projection(self, legacy: RadarData) -> bool:
+        return bool(
+            self.kind == "full" and self.project and self.published_at
+            and legacy.generated_at <= self.published_at
+            and _legacy_digest(legacy) == self.project_legacy_digest
+        )
 
     def accept(
         self, data: RadarData, *, source: str, kind: SnapshotKind, project: bool,

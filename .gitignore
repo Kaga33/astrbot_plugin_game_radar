@@ -24,3 +24,4 @@ Thumbs.db
 data/latest.json
 data/latest_v2.json
 data/.latest_v2.json.maintenance.json
+data/.latest_v2.json.backoff.json

@@ -86,6 +86,7 @@ class ScrapeResult:
     cancelled_maintenance: tuple[MaintenanceWithdrawal, ...] = ()
     official_preview_deadline: datetime | None = None
     preview_cutoff: PreviewCutoff | None = None
+    withdrawn_reposts: tuple[RedeemCode, ...] = ()
 
     def code_diagnostics(self, game: GameData | None) -> tuple[str, ...]:
         """Report unresolved disputes separately from source dates corrected at merge."""
@@ -121,6 +122,7 @@ async def run_adapter(adapter: BaseGameAdapter) -> tuple[str, ScrapeResult]:
         result.corroborated_keys = frozenset(adapter.corroborated_keys)
         result.official_preview_deadline = adapter.official_preview_deadline
         result.preview_cutoff = adapter.preview_cutoff
+        result.withdrawn_reposts = tuple(getattr(adapter, "withdrawn_reposts", ()))
         returned = {(c.code, c.server) for c in result.codes}
         result.official_issues = tuple(
             (item, posted) for item, posted in adapter.official_issues
@@ -453,6 +455,7 @@ def merge(
                 if row.expire_at and row.expire_at > now and adapter_cls.preview_version(row)
             } if dated_fallbacks else set()
             candidates = []
+            repost_prefix = getattr(adapter_cls, "repost_title_prefix", "")
             for c in scrape_res.codes:
                 if c.source_url in dated_fallbacks:
                     if (c.server, c.expire_at) in primary_windows:
@@ -463,6 +466,12 @@ def merge(
                 ):
                     continue
                 saved = code_map.get((c.code, c.server))
+                if (
+                    saved and repost_prefix and c.source_title.startswith(repost_prefix)
+                    and (saved.expire_at is not None or saved.status == "expired")
+                ):
+                    # An indirect report cannot revise a deadline or reopen an archive.
+                    continue
                 if (
                     saved and saved.expire_at and is_valid_active_code(c)
                     and adapter_cls.keep_primary_deadline(saved, c)
@@ -545,6 +554,18 @@ def merge(
             # Archives may name a code originally supplied by a different source.
             # Never manufacture records from archives or override a new dated issue.
             scraped_expired_keys.update(scrape_res.expired_code_keys - dated_active_keys)
+            # Reposts can withdraw only their exact prior issue, never an original
+            # publication or a different region that happens to use the same code.
+            for withdrawn in scrape_res.withdrawn_reposts:
+                key = withdrawn.code, withdrawn.server
+                old = hist_codes_map.get(key)
+                if (
+                    old and repost_prefix and old.source_title.startswith(repost_prefix)
+                    and old.source_title == withdrawn.source_title
+                    and old.source_url == withdrawn.source_url
+                    and old.expire_at == withdrawn.expire_at and key not in dated_active_keys
+                ):
+                    scraped_expired_keys.add(key)
 
         manual_forced_status: dict[tuple[str, ServerRegion], str] = {}
         corrected_holds: set[tuple[str, ServerRegion]] = set()

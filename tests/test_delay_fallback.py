@@ -40,6 +40,7 @@ def remote(age=180, *, recovered=False):
 
 @pytest.fixture(autouse=True)
 def clock(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.project_mirrors.fetch", AsyncMock(side_effect=TimeoutError()))
     monkeypatch.setattr("src.service.now_cn", lambda: NOW)
     monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "empty")
     monkeypatch.setattr("src.service.request_json", AsyncMock(return_value=remote()))

@@ -37,6 +37,7 @@ class WorkflowCheck:
     available: bool = True
     ttl: timedelta = timedelta(minutes=10)
     delayed: bool = False
+    limited: bool = False
 
     def report(self) -> str:
         return "\n".join((
@@ -137,7 +138,7 @@ class UpstreamProbe:
                 ttl = timedelta(minutes=60 if limited else 10)
                 result = WorkflowCheck(
                     now, (f"查询受阻（HTTP {status}），{now + ttl:%m-%d %H:%M} 后可再查。",),
-                    available=False, ttl=ttl,
+                    available=False, ttl=ttl, limited=limited,
                 )
             except (httpx.HTTPError, TimeoutError, OSError, ValueError, KeyError,
                     TypeError, OverflowError):
