@@ -60,6 +60,15 @@ jobs:
           key: radar-maintenance-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-maintenance-v1-
 
+      # Keep only fixed site labels and retry clocks in the runner cache.
+      # A fresh key also records recovery when all sites have resumed.
+      - name: Remember source backoff between runs
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/.latest_v2.json.backoff.json
+          key: radar-backoff-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: radar-backoff-v1-
+
       - name: Run radar update
         run: |
           uv run --frozen --no-dev python -m src.main --readme-out _data_branch/README.md

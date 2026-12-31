@@ -285,9 +285,27 @@
 - **`latest.json`（旧版兼容快照）**：经 `filter_legacy_compatible_data()` 过滤，仅包含满足旧版严格 ASCII 规则（`^[A-Z0-9]{4,32}$`）的兑换码，其余字段与维护记录完全一致，确保未升级的旧版插件零校验报错。
 - **`latest_v2.json`（完整快照）**　包含全部合法兑换码，支持中文和中英数混合码。`data_url` 以 `/latest.json` 结尾时，插件优先尝试同目录的 `/latest_v2.json`。只读到兼容版时提示中文码暂时无法确认。
 
+### 国际服备用来源 · 2026-12-31
+
+HoYoLAB 被限制、列表或正文读取失败时，每款游戏额外请求一次对应的国际服游戏内公告。使用 `GET /common/{game}_global/announcement/api/getAnnContent`，`game_biz` 和 `bundle_id` 均为 `{game}_global`，其余参数为 `lang=zh-cn`、`platform=pc`、`level=60`、`uid=0` 及下表的 `game` 和 `region`。不需要用户账号。
+
+| 游戏 | 主机 | game | region | 已核对的版本公告与日期 |
+| --- | --- | --- | --- | --- |
+| 原神 | `sg-hk4e-api.hoyoverse.com` | hk4e | os_asia | 7.3 · 22090 · 12 月 16 日 |
+| 星铁 | `sg-hkrpg-api.hoyoverse.com` | hkrpg | prod_official_asia | 4.8 · 1498 · 12 月 23 日 |
+| 绝区零 | `sg-announcement-api.hoyoverse.com` | nap | prod_gf_jp | 3.4 · 1373 · 12 月 2 日 |
+
+三个样本的 `getAnnList` 时区字段均为 8，正文明确写有北京时间 06:00 开始、预计 5 小时和对应抽卡货币 300 的停服补偿。仅接受可识别的国际服版本公告、明确的 `t_gl` 或 UTC+8 时刻、单一时长和对应补偿。取消、热更、删除线、复合时长和延期文本不据此推算时间。已有同版本的国际服公告优先，原始预告不得覆盖同窗口已确认的延长或开服修订。此入口不提供兑换码或撤回证据。
+
+蔚蓝档案国际服的 Nexon 英文站受限或网络失败，且 Pocket Tactics 也失败时，可用 [GachaFeed 公告和清单](https://gachafeed.moe/api/feed?games=bluearchive) 交叉核对 [BlueArchive.gg 英文 RSS](https://bluearchive.gg/feed/)。仅接收英文 3028 板块的单码公告，核对原帖编号、链接、发布时间、标题、活动窗口、码、青辉石数量和明确的 UTC 兑换期限。GachaFeed 生成时间须在一天内，官帖不超过 30 天，转载和清单首次收录均须在原帖发布后一天内。实测样本为 [Nexon 3609682](https://forum.nexon.com/bluearchive-en/board_view?board=3028&thread=3609682) 和[英文转载](https://bluearchive.gg/christmas-celebration-special-coupon-notice/)，300 青辉石，截止北京时间 2026-12-31 22:59。
+
+这两处记录转述同一官帖。限服、删除线、存在举报或内容冲突时不新增。转载不能证明官方重发、修改已有期限、恢复已归档的码或作为整服退役依据。明确撤回只作用于来自同一转载、同服同码、链接标题和截止时间均相同的记录。缺项或读取失败不作撤回处理。维护公告仍用原有入口。
+
 ### 插件选取快照与判断云端延迟
 
-- 仅当所有地址都属于本项目的公开 `data` 分支且不带查询参数或片段时，才比较发布时间。首份可用快照超过 90 分钟没有内容变更时，在额外 1.5 秒内核对其余候选。继续检查结构、游戏覆盖、时间回退、直采保护期和旧兼容版的内容。选最新的整份，同一时间优先完整版，再按配置顺序选择。落选文件不更新本地发布时钟，也不参与拼接。
+- 仅当所有地址都属于本项目的公开 `data` 分支且不带查询参数或片段时，才比较发布时间。首份可用快照超过 90 分钟没有内容变更时，在额外 1.5 秒内核对其余分支地址。继续检查结构、游戏覆盖、时间回退、直采保护期和旧兼容版的内容。选最新的整份，同一时间优先完整版，再按配置顺序选择。落选文件不更新本地发布时钟，也不参与拼接。
+- 仍超过 90 分钟、最新候选只有兼容版或全部不可用时，另用至多 6 秒核对备用路径。通过 [GitHub Contents](https://docs.github.com/en/rest/repos/contents#get-repository-content) 的 `?ref=data` 和 `Accept: application/vnd.github.raw+json` 读取文件。另一条路径通过[分支引用](https://api.github.com/repos/Kaga33/astrbot_plugin_game_radar/git/ref/heads/data)核对 `refs/heads/data`、提交类型和 40 位小写十六进制提交号，替换项目 jsDelivr 地址的 `@data`。每次最多 2.5 秒，不跟随跳转。先核对完整版，同一路径已通过完整校验时跳过其兼容版。显式只配完整版时不额外请求兼容版。
+- 备用读取每 10 分钟最多一轮，GitHub API 的 403 和 429 与云端任务查询共享一小时退避。备用完整版仍在等待期且本轮只有内容相符、时间相同或更早的兼容版时，沿用完整缓存并按当前时间检查有效性，不刷新上次成功时钟。新版兼容快照仍可接管。
 - 对上述公开地址，单个文件返回 403 时，在取得首份可用快照前仍按顺序尝试其他候选，包括同主机的兼容版。已有可用快照后，跳过该主机的额外比对。遇到 429 时，本轮不再向该主机发起请求。未请求的候选不计入统计。
 - `/radar doctor 云端` 和 `--audit-upstream` 只读 [Update Radar 最近 8 条运行记录](https://api.github.com/repos/Kaga33/astrbot_plugin_game_radar/actions/workflows/update.yml/runs?branch=main&per_page=8)。定时间隔按定时事件创建时间计算，手动运行和其他工作流不参与。成功时间包括手动更新。成功只表示工作流完成，不能证明每个来源都已成功。
 - `enable_delay_fallback` 默认关闭。仅限上述公开源的 `auto` 模式。远程快照已有 90 分钟未变，且距离上次任务成功至少 90 分钟，才补查。最近 8 条均无成功时，至少需要 90 分钟的运行记录。近 10 分钟有任务正在启动或执行、查询出错或受限时跳过。正常远程读取失败后的原有直连逻辑不变。
@@ -296,6 +314,8 @@
 
 ### 本机来源统计
 
+- HoYoLAB、Nexon、Pocket Tactics、Tumblr、Nikke.gg、BlueArchive.gg 的公开直采遇 403 或 429 时暂停同站后续请求，连续两轮超时、网络错误或 5xx 也会退避。重试间隔为 30、60、120、240 分钟，受限时参考 `Retry-After`，最长 4 小时。成功后清零。未实际读取的清单不计作正常或失败，也不证明下架。
+- 插件将退避时间写入数据目录的 `source_health.json`。独立运行时在完整快照旁保存 `.latest_v2.json.backoff.json`，只含固定站点名、时间、连续失败轮次和原因类别。`--dry-run` 不写入。Actions 用独立缓存跨轮恢复，缓存丢失时重新探测。此文件不进入公开快照或 `data` 分支。
 - 插件数据目录的 `source_health.json` 单独保存检查时间、最近 20 次结果、连续失败次数、上次选用的镜像序号和补查时间。数据源配置按摘要隔离，不写入 URL、凭据、响应、码值或会话标识。文件损坏时重新计数，写入失败不阻止数据同步。公开快照和 GitHub 数据分支不保存本机统计。
 - `/radar doctor 来源` 只读本机统计。各镜像以通过校验为成功，并显示内容时间。游戏直采按兑换码和维护分开，部分成功单列。缓存命中、未访问的候选和未触发的备源都不计数。
 - `/radar doctor 来源 星铁` 等单游戏查询还显示清单明细。范围为 Gachage、Prydwen、Pocket Tactics、NTEBuild、Nikke.gg 和 Hayasa。仅使用适配器明确核实的清单范围或该清单的失败标记。同站同轮只记一次。单独核对冲突、读取新闻和展示来源链接均不算成功读取清单。

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -53,6 +57,21 @@ NEXON_BOARDS = (3217, 3218, 3219, _NEXON_SPECIAL_BOARD)
 BA_JP_NOTICE_INDEX_URL = "https://prod-noticeindex.bluearchiveyostar.com/prod/index.json"
 BA_JP_WEB_NEWS_URL = "https://api-web.bluearchive.jp/api/news/list"
 BA_POCKETTACTICS_CODES_URL = "https://www.pockettactics.com/blue-archive/codes"
+BA_GG_FEED = "https://bluearchive.gg/feed/"
+_RSS_LIMIT = 1_000_000
+_REPOST_REJECTED = re.compile(
+    r"\b(?:cancelled|canceled|revoked|removed|withdrawn|expired|invalid|closed|"
+    r"postponed|correction|updated|ineligible|unavailable|retracted|personal|"
+    r"only|exclusive(?:ly)?|ended|suspended|pre[ -]?register\w*|"
+    r"returning players?|new players?|JP|KR|TW|CN|Japan(?:ese)?|Korea(?:n)?|Taiwan)\b|"
+    r"\b(?:not work|doesn['’]t work|will not|won['’]t|not for|not eligible)\b|"
+    r"\b(?:no longer|cannot redeem|not (?:valid|available|redeemable))\b|日服|韩服|国服|台服",
+    re.I,
+)
+_COUPON_USE = re.compile(
+    r"^(?:- )?(?:You can )?Redeem the coupon (?:once per account )?until [^\n]{5,50}\(UTC\)\.?$",
+    re.I | re.M,
+)
 
 _UTC9 = timezone(timedelta(hours=9))
 _EN_CODE_HINT_RE = re.compile(
@@ -112,6 +131,27 @@ def _published_at(value: Any, default: datetime) -> datetime:
         return default
     timestamp = int(value)
     return datetime.fromtimestamp(timestamp / 1000 if timestamp >= 10**12 else timestamp, tz=CN_TZ)
+
+
+def _unavailable(exc: Exception) -> bool:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (403, 429) or exc.response.status_code >= 500
+    return isinstance(exc, (httpx.TransportError, TimeoutError))
+
+
+def _withdrawn(row: dict) -> bool:
+    return row.get("status") in ("expired", "cancelled", "withdrawn", "deleted") or any(
+        row.get(flag) is True
+        for flag in ("isDelete", "isDeleted", "deleted", "cancelled", "withdrawn")
+    )
+
+
+def _global_row(row: dict) -> bool:
+    # Unknown scoping metadata cannot establish a universal coupon.
+    return (
+        all(row.get(key, "global") == "global" for key in ("server", "region"))
+        and all(key not in row for key in ("servers", "regions", "serverOnly", "regionOnly"))
+    )
 
 
 def _nexon_expiry(
@@ -179,6 +219,93 @@ def _nexon_gift(text: str) -> str:
     return ", ".join(rewards)[:240]
 
 
+async def _coupon_rss(client: httpx.AsyncClient) -> list[ET.Element]:
+    """Read the news feed itself, never URLs supplied by either aggregator."""
+    body = bytearray()
+    async with (
+        asyncio.timeout(8),
+        client.stream("GET", BA_GG_FEED, follow_redirects=False, timeout=6) as response,
+    ):
+        response.raise_for_status()
+        async for chunk in response.aiter_bytes():
+            if len(body) + len(chunk) > _RSS_LIMIT:
+                raise ValueError("BlueArchive.gg RSS 过大")
+            body.extend(chunk)
+    raw = body.decode("utf-8-sig")
+    if "<!DOCTYPE" in raw or "<!ENTITY" in raw or "\x00" in raw:
+        raise ValueError("BlueArchive.gg RSS 含不支持的声明")
+    channel = ET.fromstring(raw).find("channel")
+    if (
+        channel is None or channel.findtext("title") != "BlueArchive.gg"
+        or channel.findtext("link") != "https://bluearchive.gg/"
+        or channel.findtext("language") != "en-US"
+    ):
+        raise ValueError("BlueArchive.gg 英文频道不匹配")
+    return channel.findall("item")
+
+
+def _confirmed_gift(
+    entry: ET.Element, tid: int, published: datetime, now: datetime, listing: list[dict],
+) -> tuple[str, str, datetime, bool] | None:
+    """Require the same English post, coupon, reward and UTC window in both feeds."""
+    try:
+        copied = parsedate_to_datetime(entry.findtext("pubDate") or "")
+    except (TypeError, ValueError, OverflowError):
+        return None
+    body = entry.findtext("{http://purl.org/rss/1.0/modules/content/}encoded") or ""
+    link = f"https://forum.nexon.com/bluearchive-en/board_view?thread={tid}"
+    top = re.match(r'<p class="news-source-top"[^>]*>\s*<a href="([^"]+)"', body.strip())
+    if (
+        not copied.tzinfo or not published <= copied <= min(now, published + timedelta(days=1))
+        or entry.findtext("{http://purl.org/dc/elements/1.1/}creator") != "Blue Archive"
+        or entry.findtext("category") != "News"
+        or not re.fullmatch(r"https://bluearchive\.gg/[a-z0-9-]+/", entry.findtext("link") or "")
+        or not top or top[1] != link
+        or f'<p class="dbs-source"><a href="{link}"' not in body
+        or len(body) > 40_000 or _REMOVED.search(body)
+        or re.search(r"line-through|<strike\b|<del\b|<s\b", unescape(body), re.I)
+    ):
+        return None
+    text = strip_style_script_html(body)
+    if (
+        _REPOST_REJECTED.search(text) or _REGION_ONLY_RE.search(text)
+        or is_single_use_code_line(text)
+    ):
+        return None
+    rows = _nexon_table_codes(body)
+    dates = re.findall(r"(?im)\bEvent Period\s*\n([^\n]+\(UTC\))", text)
+    if (
+        len(rows) != 1 or len(dates) != 1 or len(_EN_COUPON_END.findall(text)) != 1
+        or not _COUPON_USE.search(text)
+    ):
+        return None
+    start, end = parse_english_maintenance_range(dates[0], published)
+    if (
+        start != published or not end or not now < end <= published + timedelta(days=30)
+        or end != _nexon_expiry(text, published, coupon_only=True)
+    ):
+        return None
+    code = next(iter(rows))
+    matches = [r for r in listing if str(r.get("code", "")).strip().upper() == code]
+    if len(matches) != 1:
+        return None
+    row = matches[0]
+    first = _gachafeed.timestamp(row.get("firstSeenAt"))
+    reward = _nexon_gift(text)
+    if (
+        row.get("game") != "bluearchive" or row.get("code") != code
+        or not _global_row(row) or row.get("reports") != 0
+        or (not _withdrawn(row) and (row.get("status") != "active" or row.get("expiredReason")))
+        or not isinstance(row.get("sources"), list) or "nexon-forum" not in row["sources"]
+        or not first or not published <= first <= min(now, published + timedelta(days=1))
+        or _gachafeed.timestamp(row.get("expiresAt")) != end
+        or not re.fullmatch(r"Pyroxene x[1-9]\d{0,5}", reward)
+        or reward.replace(" x", " ×") != row.get("rewards")
+    ):
+        return None
+    return code, reward, end, _withdrawn(row)
+
+
 def _parse_jp_maintenance_range(text: str) -> tuple[datetime | None, datetime | None]:
     m = _JP_DT_RANGE_RE.search(text)
     # An undated maintenance heading may be followed by a short event window.
@@ -235,6 +362,8 @@ class BlueArchiveAdapter(BaseGameAdapter):
     icon_filename = "blue_archive.png"
     authoritative_code_sources = (BA_POCKETTACTICS_CODES_URL,)
 
+    repost_title_prefix = "[BlueArchive.gg 转载] "
+
     def __init__(
         self,
         client: httpx.AsyncClient,
@@ -248,6 +377,9 @@ class BlueArchiveAdapter(BaseGameAdapter):
         self._en_board_errors: dict[int, Exception] = {}
         self._en_partial_boards: set[int] = set()
         self._coupon_rows: list[tuple[int, int, str, datetime]] | None = None
+        self._coupon_feed: dict = {}
+        self._rejected_posts: set[int] = set()
+        self.withdrawn_reposts: list[RedeemCode] = []
         self._en_error: Exception | None = None
         self._logged_errors: list[Exception] = []
         self._jp_cache: tuple[dict[str, Any], list[_Thread]] | None = None
@@ -336,7 +468,11 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     raise ValueError("Nexon 公告列表结构缺失")
                 board_rows = []
                 for th in threads:
-                    if not isinstance(th, dict) or th.get("isDelete"):
+                    if not isinstance(th, dict):
+                        continue
+                    if th.get("isDelete"):
+                        if re.fullmatch(r"[0-9]{1,13}", str(th.get("threadId"))):
+                            self._rejected_posts.add(int(th["threadId"]))
                         continue
                     if str(th.get("communityId", _NEXON_EN_COMMUNITY)) != _NEXON_EN_COMMUNITY:
                         continue
@@ -382,7 +518,7 @@ class BlueArchiveAdapter(BaseGameAdapter):
         return list(rows.values())
 
     async def _coupon_index(self) -> list[tuple[int, int, str, datetime]]:
-        """Recover public forum thread IDs only. The original Nexon body is mandatory."""
+        """Recover public forum thread IDs. An index alone cannot supply any coupon."""
         feed = _gachafeed.game_feed(await _gachafeed.read_feed(self), self.game_id, self.now)
         news = feed.get("news")
         if not isinstance(news, list):
@@ -412,7 +548,62 @@ class BlueArchiveAdapter(BaseGameAdapter):
                 break
         if not current:
             raise ValueError("GachaFeed 缺少可核实的近期 Nexon 英文公告")
+        self._coupon_feed = feed
         return sorted(found.values(), key=lambda row: row[3], reverse=True)
+
+    async def _fetch_reposted_codes(self) -> list[RedeemCode]:
+        raw = self._coupon_feed.get("codes")
+        if not self._coupon_rows or not isinstance(raw, list) or len(raw) > 200:
+            return []
+        listing = [r for r in raw if isinstance(r, dict)]
+        if not any(
+            (row.get("status") == "active" or _withdrawn(row)) and row.get("reports") == 0
+            and (end := _gachafeed.timestamp(row.get("expiresAt"))) and end > self.now
+            for row in listing
+        ):
+            return []
+        news = self._coupon_feed["news"]
+        if len(news) > 200 or any(
+            isinstance(row, dict) and "coupon" in str(row.get("title")).lower()
+            and _REPOST_REJECTED.search(str(row.get("title"))) for row in news
+        ):
+            return []
+        entries = await _coupon_rss(self.client)
+        if any(
+            "coupon" in caption.lower() and _REPOST_REJECTED.search(caption)
+            for caption in (unescape(e.findtext("title") or "") for e in entries)
+        ):
+            return []
+        results = []
+        for board, tid, title, published in self._coupon_rows:
+            if (
+                board != _NEXON_SPECIAL_BOARD or "coupon" not in title.lower()
+                or _REGION_ONLY_RE.search(title) or is_single_use_code_line(title)
+                or tid in self._rejected_posts
+            ):
+                continue
+            indexed = [r for r in news if isinstance(r, dict) and r.get("id") == f"nexon:{tid}"]
+            if (
+                len(indexed) != 1 or not _global_row(indexed[0])
+                or (not _withdrawn(indexed[0]) and indexed[0].get("status") not in (None, "active"))
+            ):
+                continue
+            found = [e for e in entries if unescape(e.findtext("title") or "") == title]
+            if len(found) != 1:
+                continue
+            gift = _confirmed_gift(found[0], tid, published, self.now, listing)
+            if gift:
+                code, reward, end, expired = gift
+                records = await self.build_codes_from_text(
+                    title=f"{self.repost_title_prefix}{title}", text="", server="global",
+                    source_url=NEXON_WEB_URL.format(board_id=board, thread_id=tid),
+                    published_at=published, structured_codes=[(code, reward, end)],
+                )
+                if expired or _withdrawn(indexed[0]):
+                    self.withdrawn_reposts.extend(records)
+                else:
+                    results.extend(records)
+        return results
 
     async def _get_en_threads(self, *, maintenance: bool) -> list[_Thread]:
         """Budget coupons and maintenance separately, so patch notes cannot crowd out codes."""
@@ -442,7 +633,10 @@ class BlueArchiveAdapter(BaseGameAdapter):
             )
             if self._coupon_rows and not restricted:
                 indexed = {row[1] for row in rows}
-                supplemental = [r for r in self._coupon_rows if r[1] not in indexed][:2]
+                supplemental = [
+                    r for r in self._coupon_rows
+                    if r[1] not in indexed and r[1] not in self._rejected_posts
+                ][:2]
                 recovered = {r[1] for r in supplemental}
                 chosen.extend(supplemental)
         results: list[_Thread] = []
@@ -480,6 +674,9 @@ class BlueArchiveAdapter(BaseGameAdapter):
             except Exception as exc:
                 last_exc = exc
                 self.note_issue("global/Nexon-detail")
+                if not _unavailable(exc):
+                    # A later network error must not undo a 404 or rejected original.
+                    self._rejected_posts.add(tid)
                 if is_http_status(exc, 403) or is_http_status(exc, 429):
                     self._en_error = exc
                     if results:
@@ -873,22 +1070,31 @@ class BlueArchiveAdapter(BaseGameAdapter):
         last_exc: Exception | None = None
 
         self._coupon_rows = None
+        self._coupon_feed = {}
+        self.withdrawn_reposts.clear()
         try:
             self._coupon_rows = await self._coupon_index()
         except Exception as exc:
             _gachafeed.note_failure(self, exc)
 
         english_ok = False
+        forum_unavailable = backup_failed = False
         for fetcher in (
             self._fetch_cn_codes,
             self._fetch_en_codes,
             self._fetch_jp_codes,
             self._fetch_pockettactics_codes,
+            self._fetch_reposted_codes,
         ):
             if fetcher == self._fetch_pockettactics_codes and english_ok:
                 continue
+            if fetcher == self._fetch_reposted_codes and not (forum_unavailable and backup_failed):
+                continue
             try:
                 items = await fetcher()
+                if fetcher == self._fetch_reposted_codes and not (items or self.withdrawn_reposts):
+                    # A missing or conflicting repost is not a successful empty listing.
+                    continue
                 if fetcher == self._fetch_en_codes:
                     english_ok = (
                         self._coupon_rows is not None and not self._en_board_errors
@@ -907,9 +1113,14 @@ class BlueArchiveAdapter(BaseGameAdapter):
                     )
             except Exception as exc:
                 last_exc = exc
+                if fetcher == self._fetch_en_codes:
+                    forum_unavailable = _unavailable(exc)
+                if fetcher == self._fetch_pockettactics_codes:
+                    backup_failed = True
                 self._log_source_failure(
                     "code",
-                    fetcher.__name__,
+                    "global/BlueArchive.gg" if fetcher == self._fetch_reposted_codes
+                    else fetcher.__name__,
                     exc=exc,
                 )
 

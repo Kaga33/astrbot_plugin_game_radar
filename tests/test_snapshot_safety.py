@@ -36,6 +36,7 @@ NOW = datetime(2026, 12, 27, 12, tzinfo=CN_TZ)
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch, tmp_path):
+    monkeypatch.setattr("src.project_mirrors.fetch", AsyncMock(side_effect=TimeoutError()))
     monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "no_shipped.json")
     monkeypatch.setattr("src.service.now_cn", lambda: NOW)
 

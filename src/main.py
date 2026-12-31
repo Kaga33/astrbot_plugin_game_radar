@@ -44,6 +44,7 @@ from .service import (
     parse_game_and_server,
 )
 from .source_audit import audit_genshin
+from .source_backoff import SourceBackoff
 from .upstream import UpstreamProbe
 
 
@@ -98,11 +99,15 @@ async def run_radar(
     latest_path = output_path if output_path is not None else LATEST_PATH
     full_path = _resolve_full_snapshot_path(latest_path, full_out)
     state_path = full_path.with_name(f".{full_path.name}.maintenance.json")
+    backoff_path = full_path.with_name(f".{full_path.name}.backoff.json")
     if not dry_run:
-        snapshots = {latest_path.resolve(), full_path.resolve(), state_path.resolve()}
+        snapshots = {
+            latest_path.resolve(), full_path.resolve(),
+            state_path.resolve(), backoff_path.resolve(),
+        }
         reserved = {README_PATH.resolve(), MANUAL_PATH.resolve()}
-        if len(snapshots) != 3 or snapshots & reserved:
-            logger.error("请为两份快照、维护记录缓存、主 README 和人工规则指定不同路径")
+        if len(snapshots) != 4 or snapshots & reserved:
+            logger.error("请为两份快照、维护记录、来源退避、主 README 和人工规则指定不同路径")
             return 2
         if not no_readme and readme_out is not None:
             target = readme_out.resolve()
@@ -121,10 +126,21 @@ async def run_radar(
         logger.warning("维护记录缓存无法读取，保留原件并按快照核对：%s", state_path)
         observations = None
     previous = observations.model_copy(deep=True) if observations is not None else None
+    try:
+        backoff = SourceBackoff.model_validate_json(backoff_path.read_bytes())
+        prior = backoff.model_dump_json()
+    except FileNotFoundError:
+        backoff = SourceBackoff()
+        prior = backoff.model_dump_json()
+    except (OSError, ValueError):
+        logger.warning("来源退避记录无法读取，保留原件：%s", backoff_path)
+        backoff = SourceBackoff()
+        prior = None
     llm = LLMParser.from_env()
 
     scraped: dict[str, ScrapeResult] = {}
     async with build_client() as client:
+        client = backoff.wrap(client, now)
         instances = [cls(client=client, llm=llm, now=now) for cls in selected_adapters]
         prepare_collection(instances)
         results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
@@ -159,6 +175,11 @@ async def run_radar(
         json_changed = dump_json(legacy_merged, latest_path)
         if observations is not None and observations != previous:
             atomic_write_text(state_path, observations.model_dump_json(indent=2) + "\n")
+        if prior is not None and backoff.model_dump_json() != prior:
+            try:
+                atomic_write_text(backoff_path, backoff.model_dump_json(indent=2) + "\n")
+            except OSError:
+                logger.warning("未能保存来源退避记录，下一轮可能提前检查。")
         if no_readme:
             readme_status = "已跳过（--no-readme）"
         elif readme_out is not None:

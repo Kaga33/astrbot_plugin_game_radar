@@ -24,6 +24,7 @@ FULL, MIRROR = derive_v2_data_url(RAW), derive_v2_data_url(CDN)
 
 @pytest.fixture(autouse=True)
 def clock(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.project_mirrors.fetch", AsyncMock(side_effect=TimeoutError()))
     monkeypatch.setattr("src.service.now_cn", lambda: NOW)
     monkeypatch.setattr("src.service.MANUAL_PATH", tmp_path / "no-shipped.json")
 

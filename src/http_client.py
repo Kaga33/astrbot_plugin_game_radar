@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from .logger import logger
+from .source_backoff import SourcePaused
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -57,6 +58,8 @@ def url_for_log(raw: str) -> str:
 
 def format_http_error(exc: Exception) -> str:
     """Format HTTP/network exceptions as a concise single-line summary without MDN noise."""
+    if isinstance(exc, SourcePaused):
+        return str(exc)
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         reason = (exc.response.reason_phrase or "").strip()

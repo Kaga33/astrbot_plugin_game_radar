@@ -6,7 +6,7 @@
     "default": "auto"
   },
   "data_url": {
-    "description": "填写远程 latest.json 地址，插件先尝试同目录的 latest_v2.json。默认仓库内容超过 90 分钟未变时，限时比对其余镜像。自建源可用逗号分隔多个候选",
+    "description": "填写远程 latest.json 地址，插件先尝试同目录的 latest_v2.json。默认公开源内容超过 90 分钟未变、只有兼容版或读取失败时，可再试 GitHub API 和指定提交的镜像。自建源可用逗号分隔多个候选",
     "type": "string",
     "default": "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
   },

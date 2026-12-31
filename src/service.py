@@ -41,6 +41,7 @@ from .models import (
     RedeemCode,
     is_legacy_ascii_code,
 )
+from .project_mirrors import Backup
 from .regions import (
     PRECISE_FEEDS,
     REGION_NAMES,
@@ -56,6 +57,7 @@ from .regions import (
 from .snapshots import (
     KIND_LABELS,
     BehindDirect,
+    PreferCache,
     SnapshotMeta,
     SnapshotRejected,
     direct_code_gaps,
@@ -66,7 +68,7 @@ from .snapshots import (
 )
 from .source_audit import source_summary
 from .source_health import SourceHealth
-from .upstream import DELAY_AFTER, UpstreamProbe
+from .upstream import DELAY_AFTER, UpstreamProbe, WorkflowCheck
 
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
@@ -89,6 +91,7 @@ LEGACY_DATA_URL_MAP: dict[str, str] = {
 REMOTE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 MIRROR_COMPARE_AGE = timedelta(minutes=90)
 MIRROR_BUDGET = 1.5
+BACKUP_BUDGET = 6.0
 SUPPLEMENT_COOLDOWN = timedelta(hours=1)
 REMOTE_FAIL_COOLDOWN = timedelta(minutes=10)
 FALLBACK_FAIL_COOLDOWN = timedelta(minutes=2)
@@ -182,6 +185,24 @@ def _mirror_name(index: int, url: str) -> str:
         return f"{host} {KIND_LABELS[snapshot_kind(url)]}"
     except ValueError:
         return host
+
+
+def _project_backups(urls: Sequence[str]) -> dict[int, Backup]:
+    if not _public_project(urls):
+        return {}
+    # One slot per distinct format and transport, even with multiple raw refs.
+    originals = {}
+    for url in urls:
+        originals.setdefault(snapshot_kind(url), url)
+    paths = (Backup(url, pinned) for url in originals.values() for pinned in (False, True))
+    return dict(enumerate(paths, start=len(urls)))
+
+
+def _remote_labels(urls: Sequence[str]) -> dict[int, str]:
+    expanded = _expand_remote_fetch_urls(urls)
+    labels = {i: _mirror_name(i, url) for i, url in enumerate(expanded)}
+    labels.update({i: item.label for i, item in _project_backups(expanded).items()})
+    return labels
 
 
 def _parse_data_urls(raw: str) -> list[str]:
@@ -687,28 +708,58 @@ class RadarService:
         skip_comparison: set[str] = set()
         behind = False
         candidates: dict[int, tuple[RadarData, SnapshotMeta]] = {}
+        coverage: set[str] = set()
+        backups = _project_backups(candidate_urls)
+        mirrors = self.health.mirrors
+        sha: str | None = None
+        cooling = not mirrors.due(now)
 
-        async def read(index: int, *, compare: bool = False) -> None:
+        def rank(i: int) -> tuple[datetime, bool, int]:
+            data, meta = candidates[i]
+            return data.generated_at, meta.kind == "full", -i
+
+        def fresh_full() -> bool:
+            if not candidates:
+                return False
+            stamp, full, _ = rank(max(candidates, key=rank))
+            return full and now - stamp <= MIRROR_COMPARE_AGE
+
+        async def read(
+            index: int, *, compare: bool = False, deadline: float | None = None,
+        ) -> None:
             nonlocal behind
-            url = candidate_urls[index]
+            backup = backups.get(index)
+            url = backup.original if backup else candidate_urls[index]
+            target = backup.url(sha or "") if backup else url
             if project_only:
-                host = urlsplit(url).netloc
+                host = urlsplit(target).netloc
                 # A 403 can be path-specific. Keep normal fallback to other
                 # candidates, but skip optional comparisons on that host.
                 if host in rate_limited or (compare and host in skip_comparison):
                     return
             try:
-                async with asyncio.timeout(MIRROR_BUDGET if compare else None):
-                    raw = await request_json(
-                        client, "GET", url, max_retries=0, timeout=REMOTE_TIMEOUT,
-                    )
+                if backup:
+                    async with asyncio.timeout_at(deadline):
+                        raw = await mirrors.read(client, target, now)
+                else:
+                    async with asyncio.timeout(MIRROR_BUDGET if compare else None):
+                        raw = await request_json(
+                            client, "GET", url, max_retries=0, timeout=REMOTE_TIMEOUT,
+                        )
                 candidate = RadarData.model_validate(raw)
+                if backup and snapshot_kind(url) == "legacy" and any(
+                    not is_legacy_ascii_code(row.code)
+                    for game in candidate.games.values() for row in game.codes
+                ):
+                    raise SnapshotRejected("兼容快照含非兼容码")
                 meta = self.snapshot.accept(
                     candidate, source=_snapshot_key(url), kind=snapshot_kind(url),
                     project=_is_project_snapshot(url),
                     full_source=_snapshot_key(derive_v2_data_url(url) or url),
                     known_games=known_games, now=now, issues=(),
                 )
+                if not coverage.issubset(meta.coverage):
+                    raise SnapshotRejected("项目快照缺少已收录游戏")
                 candidates[index] = (candidate, meta)
             except Exception as exc:
                 # Never expose configured URLs, validation input or response bodies.
@@ -726,6 +777,36 @@ class RadarService:
                 errors[index] = reason
                 logger.debug("远程快照候选 %d 读取失败：%s", index + 1, reason)
 
+        async def compare_backups() -> None:
+            nonlocal sha
+            mirrors.checked = now
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + BACKUP_BUDGET
+            for i, backup in backups.items():
+                if fresh_full() or not mirrors.available(now) or loop.time() >= deadline:
+                    break
+                if snapshot_kind(backup.original) == "legacy" and any(
+                    meta.kind == "full" and backups[j].pinned == backup.pinned
+                    for j, (_, meta) in candidates.items() if j in backups
+                ):
+                    # The publisher derives the legacy file from the full file.
+                    continue
+                if backup.pinned:
+                    if "cdn.jsdelivr.net" in rate_limited | skip_comparison:
+                        continue
+                    if sha is None:
+                        try:
+                            async with asyncio.timeout_at(deadline):
+                                sha = await mirrors.commit(client, now)
+                        except Exception as exc:
+                            logger.debug("无法核对数据分支提交：%s", type(exc).__name__)
+                            sha = ""
+                    if not sha or loop.time() >= deadline:
+                        continue
+                await read(i, compare=True, deadline=deadline)
+                if candidates:
+                    coverage.update(candidates[max(candidates, key=rank)][1].coverage)
+
         async with build_client() as client:
             for index in range(len(candidate_urls)):
                 await read(index)
@@ -734,15 +815,16 @@ class RadarService:
                 # An unchanged snapshot can be healthy. Keep it if no newer
                 # validated publication arrives within the extra time budget.
                 first, base = candidates[index]
+                coverage.update(base.coverage)
                 if project_only and now - first.generated_at > MIRROR_COMPARE_AGE:
                     await asyncio.gather(*(
                         read(i, compare=True) for i in range(index + 1, len(candidate_urls))
                     ))
-                    for i, (_, other) in list(candidates.items()):
-                        if not set(base.coverage).issubset(other.coverage):
-                            errors[i] = "项目快照缺少已收录游戏"
-                            del candidates[i]
                 break
+            if backups and not fresh_full() and not cooling:
+                if candidates:
+                    coverage.update(candidates[max(candidates, key=rank)][1].coverage)
+                await compare_backups()
 
         issues = [f"候选 {i + 1} ({reason})" for i, reason in sorted(errors.items())]
         for i in errors:
@@ -759,10 +841,15 @@ class RadarService:
 
         # Never mix rows from independently cached files. On a tie prefer
         # Chinese-code coverage, then configured order, not response speed.
-        winner = max(candidates, key=lambda i: (
-            candidates[i][0].generated_at, candidates[i][1].kind == "full", -i,
-        ))
+        winner = max(candidates, key=rank)
         remote_data, meta = candidates[winner]
+        if (
+            cooling and self.health.selected in backups and meta.kind == "legacy"
+            and self.snapshot.matches_full_projection(remote_data)
+            and self._cached_data() is not None
+        ):
+            self.sync_errors = [*issues, "备用读取暂缓，兼容版内容未变，沿用完整缓存"]
+            raise PreferCache("继续使用完整缓存")
         self.health.selected = winner
         meta.issues = issues
         self._remote_failed_at = None
@@ -785,6 +872,7 @@ class RadarService:
         scraped: dict[str, ScrapeResult] = {}
 
         async with build_client() as client:
+            client = self.health.backoff.wrap(client, now)
             llm = None if supplemental else self.llm_parser
             instances = [cls(client=client, llm=llm, now=now) for cls in adapters]
             prepare_collection(instances)
@@ -913,24 +1001,38 @@ class RadarService:
                     )
         return data
 
+    async def _check_upstream(self, now: datetime) -> WorkflowCheck:
+        if not self.health.mirrors.available(now):
+            return WorkflowCheck(
+                now, ("GitHub API 访问受限，暂缓查询云端任务。",), available=False,
+            )
+        result = await self._upstream.check(now)
+        if result.limited:
+            self.health.limit_api(result.checked_at)
+            self.health.save(self.health_path)
+        return result
+
     async def upstream_report(self) -> str:
         if self.fetch_mode == "direct" or not _public_project(self.data_urls):
             return "当前为直连或自建数据源，未查询项目的 GitHub 更新任务。"
-        return (await self._upstream.check(now_cn())).report()
+        return (await self._check_upstream(now_cn())).report()
 
     def source_report(self, query: str = "") -> str:
         adapters = discover_adapters()
         game_id = resolve_game_id(query, adapters)
         labels = {}
         if not game_id:
-            for i, url in enumerate(_expand_remote_fetch_urls(self.data_urls)):
-                labels[f"remote/{i}"] = _mirror_name(i, url)
+            for i, label in _remote_labels(self.data_urls).items():
+                labels[f"remote/{i}"] = label
         for cls in adapters:
             if game_id and game_id != cls.game_id:
                 continue
             labels[f"{cls.game_id}/codes"] = f"{cls.display_name} 兑换码"
             labels[f"{cls.game_id}/maintenance"] = f"{cls.display_name} 维护"
-        return self.health.report(labels, game=game_id)
+        report = self.health.report(labels, game=game_id)
+        if not game_id:
+            return "\n".join([report, *self.health.backoff.report(now_cn())])
+        return report
 
     def diagnostics(self, *, upstream: str = "") -> list[str]:
         """Safe to show in a group. No configured URLs, exception bodies or session IDs."""
@@ -943,9 +1045,10 @@ class RadarService:
             f"内容变更 {_fmt_dt(changed)}",
         ]
         selected = self.health.selected
-        urls = _expand_remote_fetch_urls(self.data_urls)
-        if selected is not None and 0 <= selected < len(urls):
-            lines.append(f"上次采用的远程来源 {_mirror_name(selected, urls[selected])}")
+        labels = _remote_labels(self.data_urls)
+        if selected in labels:
+            lines.append(f"上次采用的远程来源 {labels[selected]}")
+        lines.extend(self.health.backoff.report(now_cn()))
         if self.enable_delay_fallback:
             last = self.health.last_supplement
             lines.append(
@@ -994,7 +1097,7 @@ class RadarService:
         if last and timedelta(0) <= now - last < SUPPLEMENT_COOLDOWN:
             return None
         try:
-            check = await self._upstream.check(now)
+            check = await self._check_upstream(now)
         except Exception as exc:
             logger.warning("暂时无法核对云端延迟，跳过补查：%s", type(exc).__name__)
             return None
@@ -1063,9 +1166,8 @@ class RadarService:
                 self.snapshot.link_issues(previous, existing, data)
                 self._fallback_served_at = None
                 self._save_cache(data, now)
-            except BehindDirect:
-                # Do not overwrite newer local data or advance the checked
-                # clock for the same old publisher version.
+            except PreferCache:
+                # A local result is still more complete than this publication.
                 self._remote_failed_at = None
                 if existing is not None:
                     if supplement := await self._supplement_if_delayed(existing, now):

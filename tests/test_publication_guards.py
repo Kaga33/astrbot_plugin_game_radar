@@ -1,10 +1,11 @@
 """Offline guards for publication, isolated CLI use and packaging."""
 import re
 import tomllib
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import respx
 
 from src import config
 from src import main as cli
@@ -103,6 +104,39 @@ def test_maintenance_cache_is_private_and_never_collides_with_public_outputs(loc
         data = load_history(local / name)
         assert data and data.games["guard"].codes
         assert b"unrecognized" not in (local / name).read_bytes()
+
+
+def test_source_cooldown_survives_separate_runs_without_publishing_it(local, monkeypatch):
+    state = local / ".latest_v2.json.backoff.json"
+    url = "https://www.pockettactics.com/nikke/codes?private=secret"
+
+    class Limited(_Game):
+        async def fetch_codes(self):
+            (await self.client.get(url)).raise_for_status()
+            return await super().fetch_codes()
+
+    monkeypatch.setattr(cli, "discover_adapters", lambda: [Limited])
+    assert cli.main(["--out", str(state)]) == 2
+    assert cli.main(["--readme-out", str(state)]) == 2
+    with respx.mock() as mock:
+        route = mock.get(url).respond(403)
+        assert cli.main(["--dry-run"]) == 0 and not state.exists()
+        assert cli.main([]) == 0 and route.call_count == 2
+        first = state.read_bytes()
+        assert b"Pocket Tactics" in first and b"secret" not in first
+        assert b"Pocket Tactics" not in cli.LATEST_PATH.read_bytes()
+        assert b"Pocket Tactics" not in (local / "latest_v2.json").read_bytes()
+        monkeypatch.setattr(cli, "now_cn", lambda: NOW + timedelta(minutes=20))
+        assert cli.main([]) == 0 and route.call_count == 2
+        assert state.read_bytes() == first
+        monkeypatch.setattr(cli, "now_cn", lambda: NOW + timedelta(minutes=40))
+        route.respond(200)
+        assert cli.main(["--dry-run"]) == 0 and state.read_bytes() == first
+        assert cli.main([]) == 0 and b"Pocket Tactics" not in state.read_bytes()
+        assert route.call_count == 4
+        state.write_bytes(b'{"unknown":"keep"}')
+        route.respond(429)
+        assert cli.main([]) == 0 and state.read_bytes() == b'{"unknown":"keep"}'
 
 
 @pytest.mark.parametrize("url", ["file:///tmp/x", "data:test", "https://a:b@host/t", "http://["])
