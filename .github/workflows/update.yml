@@ -60,10 +60,9 @@ jobs:
           key: radar-maintenance-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-maintenance-v1-
 
-      # Keep only fixed site labels and retry clocks in the runner cache.
-      # A fresh key also records recovery when all sites have resumed.
-      - name: Remember source backoff between runs
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      - name: Restore source backoff
+        id: backoff
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/.latest_v2.json.backoff.json
           key: radar-backoff-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -108,3 +107,14 @@ jobs:
         with:
           path: data/.latest_v2.json.maintenance.json
           key: radar-maintenance-v1-${{ hashFiles('data/.latest_v2.json.maintenance.json') }}
+
+      # A clean first run has no file. A later recovery writes an empty state,
+      # which must supersede the previous failure even on repeated recoveries.
+      - name: Save changed source backoff
+        if: >-
+          hashFiles('data/.latest_v2.json.backoff.json') != '' &&
+          !endsWith(steps.backoff.outputs.cache-matched-key, hashFiles('data/.latest_v2.json.backoff.json'))
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/.latest_v2.json.backoff.json
+          key: radar-backoff-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ hashFiles('data/.latest_v2.json.backoff.json') }}
