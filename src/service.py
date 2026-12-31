@@ -65,6 +65,7 @@ from .snapshots import (
     source_key,
 )
 from .source_audit import source_summary
+from .source_health import SourceHealth
 from .upstream import UpstreamProbe
 
 DEFAULT_DATA_URL = (
@@ -169,6 +170,17 @@ def _public_project(urls: Sequence[str]) -> bool:
     return bool(urls) and all(
         "?" not in url and "#" not in url and _is_project_snapshot(url) for url in urls
     )
+
+
+def _mirror_name(index: int, url: str) -> str:
+    if _is_project_snapshot(url):
+        host = "jsDelivr" if url.startswith("https://cdn.jsdelivr.net/") else "Raw"
+    else:
+        host = f"候选 {index + 1}"
+    try:
+        return f"{host} {KIND_LABELS[snapshot_kind(url)]}"
+    except ValueError:
+        return host
 
 
 def _parse_data_urls(raw: str) -> list[str]:
@@ -512,6 +524,8 @@ class RadarService:
         self.fetch_mode = fetch_mode
         self.data_url = data_url.strip() or DEFAULT_DATA_URL
         self.data_urls = _parse_data_urls(self.data_url)
+        self.health_path = self.data_dir / "source_health.json"
+        self.health = SourceHealth.load(self.health_path, source_key("\n".join(self.data_urls)))
         # A newly configured feed must never serve the previous publisher's fresh
         # cache. Older installs without any metadata still get a read-only fallback.
         sources = {_snapshot_key(url) for url in _expand_remote_fetch_urls(self.data_urls)}
@@ -719,6 +733,12 @@ class RadarService:
                 break
 
         issues = [f"候选 {i + 1} ({reason})" for i, reason in sorted(errors.items())]
+        for i in errors:
+            self.health.record(f"remote/{i}", now, success=False)
+        for i, (candidate, _) in candidates.items():
+            self.health.record(
+                f"remote/{i}", now, success=True, published=candidate.generated_at,
+            )
         if not candidates:
             self.sync_errors = issues
             if behind:
@@ -731,6 +751,7 @@ class RadarService:
             candidates[i][0].generated_at, candidates[i][1].kind == "full", -i,
         ))
         remote_data, meta = candidates[winner]
+        self.health.selected = winner
         meta.issues = issues
         self._remote_failed_at = None
         self._use_shipped_rules = meta.project
@@ -755,6 +776,14 @@ class RadarService:
             results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
             for gid, res in results:
                 scraped[gid] = res
+                self.health.record(
+                    f"{gid}/codes", now, success=res.codes is not None,
+                    partial=bool(res.code_issues),
+                )
+                self.health.record(
+                    f"{gid}/maintenance", now, success=res.maintenance is not None,
+                    partial=bool(res.maintenance_issues),
+                )
             if self.global_watch:
                 for instance in instances:
                     if isinstance(instance, ArknightsAdapter):
@@ -803,8 +832,13 @@ class RadarService:
     async def get_data(self, *, force_refresh: bool = False) -> tuple[RadarData, str]:
         """Fetch RadarData with caching, mode fallback, and status refresh."""
         async with self._lock:
-            data, source = await self._read_data(force_refresh=force_refresh)
-            return self._present(data, source), source
+            try:
+                data, source = await self._read_data(force_refresh=force_refresh)
+                return self._present(data, source), source
+            finally:
+                # A failed collection must not advance the cache's successful
+                # sync time, but it still counts towards consecutive failures.
+                self.health.save(self.health_path)
 
     def _cached_data(self) -> RadarData | None:
         if self._memory_data is not None:
@@ -872,6 +906,16 @@ class RadarService:
             return "当前为直连或自建数据源，未查询项目的 GitHub 更新任务。"
         return (await self._upstream.check(now_cn())).report()
 
+    def source_report(self) -> str:
+        labels = {
+            f"remote/{i}": _mirror_name(i, url)
+            for i, url in enumerate(_expand_remote_fetch_urls(self.data_urls))
+        }
+        for cls in discover_adapters():
+            labels[f"{cls.game_id}/codes"] = f"{cls.display_name} 兑换码"
+            labels[f"{cls.game_id}/maintenance"] = f"{cls.display_name} 维护"
+        return self.health.report(labels)
+
     def diagnostics(self, *, upstream: str = "") -> list[str]:
         """Safe to show in a group. No configured URLs, exception bodies or session IDs."""
         meta = self.snapshot
@@ -882,6 +926,10 @@ class RadarService:
             f"最近成功同步 {_fmt_dt(self.get_last_checked_at())}",
             f"内容变更 {_fmt_dt(changed)}",
         ]
+        selected = self.health.selected
+        urls = _expand_remote_fetch_urls(self.data_urls)
+        if selected is not None and 0 <= selected < len(urls):
+            lines.append(f"上次采用的远程来源 {_mirror_name(selected, urls[selected])}")
         if meta.kind == "legacy":
             lines.append(meta.notice)
         if (data := self._cached_data()) and (summary := source_summary(data, now_cn())):

@@ -1349,8 +1349,11 @@ class GameRadarPlugin(Star):
             if not await _is_admin(event):
                 yield event.plain_result("权限不足，仅管理员可执行 /radar doctor。")
                 return
+            if rest.lower() in {"来源", "sources"}:
+                yield event.plain_result(self.service.source_report())
+                return
             if rest.lower() not in {"", "云端", "upstream"}:
-                yield event.plain_result("用法为 /radar doctor 或 /radar doctor 云端。")
+                yield event.plain_result("用法为 /radar doctor [来源|云端]。")
                 return
             upstream = await self.service.upstream_report() if rest else ""
             push = f"开启 · 每 {self.push_interval_minutes} 分钟" if self.enable_push else "关闭"

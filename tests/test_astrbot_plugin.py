@@ -451,6 +451,7 @@ def test_astrbot_mode_uses_astrbot_api_logger_across_all_modules(
     for mod_suffix in [
         "src.logger",
         "src.service",
+        "src.source_health",
         "src.merger",
         "src.http_client",
         "src.llm_parser",
