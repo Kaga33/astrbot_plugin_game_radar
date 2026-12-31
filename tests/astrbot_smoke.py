@@ -242,6 +242,12 @@ async def verify(root, api, plugin, adapter, handlers):
         )
 
     await plugin.service.get_data(force_refresh=True)
+    checks = api.requests
+    assert "权限不足" in await command("radar doctor 来源")
+    report = await command("radar doctor 来源", admin=True)
+    assert "候选 1 完整快照" in report and "100%" in report and api.url not in report
+    assert "暂无该游戏的直采记录" in await command("radar 诊断 来源 星铁", admin=True)
+    assert api.requests == checks and (plugin.data_dir / "source_health.json").is_file()
     for gid in (GOOD, BAD):
         assert "已为当前会话订阅" in await command("radar sub 绝区零国服", group=gid)
     failed = next(k for k in plugin.subscriptions.targets if k.endswith(f":{BAD}"))
