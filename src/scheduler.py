@@ -64,17 +64,22 @@ def _events(
 
 def _missing_inventory(view: RadarData, key: str) -> bool:
     """An incomplete feed can delay a retry, but an explicit withdrawal cancels it."""
-    if view._snapshot_notice and not key.isascii():
-        return True
     parts = key.split(":", 4)
-    if not view._code_gaps or len(parts) != 5:
+    if len(parts) != 5:
         return False
     _, gid, region, code, _ = parts
     server = "cn" if region == "cn" else "global"
+    legacy_gap = bool(view._snapshot_notice) and not code.isascii()
+    if not legacy_gap and (gid, server) not in view._code_gaps:
+        return False
     game = view.games.get(gid)
-    return bool(game and (gid, server) in view._code_gaps and not any(
+    if game is None:
+        return legacy_gap
+    # A supplement may explicitly close or replace a particular Chinese
+    # issue, even though other missing codes are still unconfirmed.
+    return not any(
         row.code == code and item_region(row) == region for row in game.codes
-    ))
+    )
 
 
 def _retry_jobs(

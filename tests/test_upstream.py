@@ -83,6 +83,47 @@ async def test_rate_limit_cooldown_and_recovery(status):
         assert (await probe.check(NOW + 60 * MIN)).available and route.call_count == 2
 
 
+def run_ago(minutes, *, event="schedule", state="success"):
+    stamp = (NOW - minutes * MIN).isoformat()
+    busy = state in ("in_progress", "queued")
+    return {
+        **SUCCESS, "created_at": stamp, "run_started_at": stamp, "updated_at": stamp,
+        "event": event, "status": state if busy else "completed",
+        "conclusion": None if busy else state,
+    }
+
+
+@pytest.mark.parametrize("runs,late", [
+    ([run_ago(91)], True),
+    ([run_ago(89)], False),
+    ([run_ago(100, state="failure"), run_ago(10, state="failure")], True),
+    ([run_ago(20, state="failure")], False),
+    ([run_ago(240), run_ago(5, state="in_progress")], False),
+    ([run_ago(240), run_ago(60, state="queued")], True),
+    ([run_ago(240), run_ago(2, event="workflow_dispatch")], False),
+    ([run_ago(240), run_ago(2, state="failure")], True),
+])
+async def test_only_confirmed_delays_allow_supplementary_collection(runs, late):
+    with respx.mock() as mock:
+        endpoint(mock).respond(json={"workflow_runs": runs})
+        check = await UpstreamProbe().check(NOW)
+        assert check.available and check.delayed == late
+        assert ("长时间未成功" in check.report()) == late
+
+
+async def test_intervals_exclude_manual_runs_and_use_their_actual_trigger_times():
+    rows = [
+        run_ago(381), run_ago(3, event="workflow_dispatch"), run_ago(644),
+        run_ago(9, state="failure"),
+    ]
+    with respx.mock() as mock:
+        endpoint(mock).respond(json={"workflow_runs": rows})
+        result = await UpstreamProbe().check(NOW)
+        assert "定时触发间隔 263～372 分钟" in result.report()
+        assert "定时" in result.report() and "手动" in result.report()
+        assert not result.delayed
+
+
 async def test_custom_and_direct_modes_send_no_cloud_requests(tmp_path):
     with respx.mock() as mock:
         for svc in (

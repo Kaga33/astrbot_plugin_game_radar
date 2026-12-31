@@ -509,6 +509,7 @@ class GameRadarPlugin(Star):
             fetch_mode=fetch_mode,
             data_url=data_url,
             cache_ttl_minutes=cache_ttl,
+            enable_delay_fallback=_config_enabled(self.config.get("enable_delay_fallback")),
             llm_parser=llm_parser,
             bundled_latest_path=bundled_latest,
         )
@@ -1349,8 +1350,16 @@ class GameRadarPlugin(Star):
             if not await _is_admin(event):
                 yield event.plain_result("权限不足，仅管理员可执行 /radar doctor。")
                 return
+            tokens = rest.split(None, 1)
+            if tokens and tokens[0].lower() in {"来源", "sources"}:
+                try:
+                    report = self.service.source_report(tokens[1] if len(tokens) > 1 else "")
+                except ValueError:
+                    report = "未识别的游戏。用法为 /radar doctor 来源 [游戏]。"
+                yield event.plain_result(report)
+                return
             if rest.lower() not in {"", "云端", "upstream"}:
-                yield event.plain_result("用法为 /radar doctor 或 /radar doctor 云端。")
+                yield event.plain_result("用法为 /radar doctor [来源|云端]。")
                 return
             upstream = await self.service.upstream_report() if rest else ""
             push = f"开启 · 每 {self.push_interval_minutes} 分钟" if self.enable_push else "关闭"

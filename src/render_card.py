@@ -1798,7 +1798,7 @@ def build_help_card_html(
         <div class="sw-cmd-title">管理与帮助</div>
         <div class="sw-cmd-items">
           <div class="sw-cmd-item">
-            <code class="cmd-code">/radar doctor [云端] · /radar refresh</code>
+            <code class="cmd-code">/radar doctor [来源|云端] · /radar refresh</code>
             <span class="sw-cmd-desc">管理员查同步和补发，加“云端”查更新任务，refresh 刷新</span>
           </div>
           <div class="sw-cmd-item">
@@ -2261,7 +2261,7 @@ def build_codes_card_html(
         if server in SUBREGIONS:
             empty_text = f"暂未收录可确认适用于{REGION_NAMES[server]}的兑换码"
         elif _get_field(radar_data, "_snapshot_notice", ""):
-            empty_text = "当前仅有兼容数据，中文码暂无法确认"
+            empty_text = "暂未收录，中文码仍待核实"
         elif gap:
             empty_text = "暂无法确认是否有可用兑换码"
         body_html = (
@@ -2851,6 +2851,7 @@ def build_help_text(
         "• /radar subs [dark|light|text] — 查看当前会话订阅看板（带 text 输出纯文本）",
         "• /radar 推送设置 — 选择内容、免打扰时段、日报与临期提醒",
         "• /radar doctor — 查看快照、异常来源和本会话投递情况（管理员）",
+        "• /radar doctor 来源 — 查看本地的镜像和直采成功率、连续失败次数（管理员）",
         "• /radar doctor 云端 — 额外核对项目最近的 GitHub 更新任务（管理员）",
         "• /radar refresh — 强制立即刷新数据（管理员）",
         "• /radar help [dark|light|text] — 显示帮助卡片（支持切换深/浅色，带 text 输出纯文本）",

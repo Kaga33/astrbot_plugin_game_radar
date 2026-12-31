@@ -100,7 +100,9 @@ async def test_bad_200_does_not_replace_good_cache(tmp_path, monkeypatch, damage
 
 async def test_legacy_warning_survives_reload_without_reinserting_codes(tmp_path, monkeypatch):
     legacy = snapshot("", minutes=120)
-    request = AsyncMock(side_effect=[snapshot(), TimeoutError(), TimeoutError(), legacy])
+    request = AsyncMock(side_effect=[
+        snapshot(), TimeoutError(), TimeoutError(), legacy, TimeoutError(),
+    ])
     monkeypatch.setattr("src.service.request_json", request)
     svc = service(tmp_path)
     first, _ = await svc.get_data()
@@ -109,8 +111,10 @@ async def test_legacy_warning_survives_reload_without_reinserting_codes(tmp_path
     full = svc.full_path.read_bytes()
     fallback, source = await svc.get_data(force_refresh=True)
     assert source == "remote" and svc.snapshot.kind == "legacy"
+    # A two-hour-old legacy response also checks the other compatible mirror.
+    assert request.await_count == 5 and "cdn.jsdelivr.net" in request.await_args.args[2]
     restored, source = await service(tmp_path).get_data()
-    assert source == "cache" and request.await_count == 4
+    assert source == "cache" and request.await_count == 5
     for data in (fallback, restored):
         assert not data.games["nikke"].codes
         assert data.content_time == NOW - timedelta(minutes=120)
