@@ -131,3 +131,53 @@ async def test_no_extra_requests_to_restricted_host(tmp_path, monkeypatch, statu
     view, _ = await RadarService(tmp_path, fetch_mode="remote").get_data()
     assert view.content_time == NOW - timedelta(minutes=100)
     assert [a.args[2] for a in fetch.await_args_list] == [FULL, MIRROR, CDN]
+
+
+@pytest.mark.parametrize("mode", ["remote", "auto"])
+@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize("full,legacy", [(FULL, RAW), (MIRROR, CDN)])
+async def test_denied_full_path_still_allows_required_legacy_fallback(
+    tmp_path, monkeypatch, mode, status, full, legacy,
+):
+    failure = httpx.HTTPStatusError(
+        "unavailable", request=httpx.Request("GET", full), response=httpx.Response(status),
+    )
+    feeds = dict.fromkeys([FULL, MIRROR, RAW, CDN], TimeoutError())
+    feeds.update({full: failure, legacy: sample(10)})
+    fetch = routes(monkeypatch, feeds)
+    svc = RadarService(tmp_path, fetch_mode=mode)
+    svc._fetch_direct = AsyncMock(side_effect=AssertionError("unexpected direct collection"))
+    view, source = await svc.get_data()
+    assert source == "remote" and svc.snapshot.kind == "legacy"
+    assert [c.code for c in code_list(view, NOW)] == ["NEWITEM1"]
+    assert [a.args[2] for a in fetch.await_args_list] == (
+        [FULL, MIRROR, RAW] if legacy == RAW else [FULL, MIRROR, RAW, CDN]
+    )
+    svc._fetch_direct.assert_not_awaited()
+
+
+async def test_rate_limit_also_skips_required_fallback_on_same_host(tmp_path, monkeypatch):
+    failure = httpx.HTTPStatusError(
+        "limited", request=httpx.Request("GET", FULL), response=httpx.Response(429),
+    )
+    fetch = routes(monkeypatch, {FULL: failure, MIRROR: TimeoutError(), CDN: sample(10)})
+    view, source = await RadarService(tmp_path, fetch_mode="remote").get_data()
+    assert source == "remote" and [c.code for c in code_list(view, NOW)] == ["NEWITEM1"]
+    assert [a.args[2] for a in fetch.await_args_list] == [FULL, MIRROR, CDN]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_403_does_not_skip_an_explicit_sibling_path(tmp_path, monkeypatch, legacy):
+    alt = RAW.replace("/data/", "/refs/heads/data/")
+    alt_full = derive_v2_data_url(alt)
+    denied = RAW if legacy else FULL
+    failure = httpx.HTTPStatusError(
+        "denied", request=httpx.Request("GET", denied), response=httpx.Response(403),
+    )
+    feeds = {FULL: TimeoutError(), alt_full: TimeoutError()} if legacy else {}
+    feeds.update({denied: failure, alt if legacy else alt_full: sample(10)})
+    fetch = routes(monkeypatch, feeds)
+    svc = RadarService(tmp_path, data_url=f"{RAW},{alt}", fetch_mode="remote")
+    view, source = await svc.get_data()
+    assert source == "remote" and [c.code for c in code_list(view, NOW)] == ["NEWITEM1"]
+    assert [a.args[2] for a in fetch.await_args_list] == list(feeds)

@@ -683,15 +683,20 @@ class RadarService:
         adapters = discover_adapters()
         known_games = {adapter.game_id for adapter in adapters}
         errors: dict[int, str] = {}
-        restricted: set[str] = set()
+        rate_limited: set[str] = set()
+        skip_comparison: set[str] = set()
         behind = False
         candidates: dict[int, tuple[RadarData, SnapshotMeta]] = {}
 
         async def read(index: int, *, compare: bool = False) -> None:
             nonlocal behind
             url = candidate_urls[index]
-            if project_only and urlsplit(url).netloc in restricted:
-                return
+            if project_only:
+                host = urlsplit(url).netloc
+                # A 403 can be path-specific. Keep normal fallback to other
+                # candidates, but skip optional comparisons on that host.
+                if host in rate_limited or (compare and host in skip_comparison):
+                    return
             try:
                 async with asyncio.timeout(MIRROR_BUDGET if compare else None):
                     raw = await request_json(
@@ -711,8 +716,10 @@ class RadarService:
                 if isinstance(exc, httpx.HTTPStatusError):
                     status = exc.response.status_code
                     reason = f"HTTP {status}"
-                    if status in (403, 429):
-                        restricted.add(urlsplit(url).netloc)
+                    if project_only and status == 429:
+                        rate_limited.add(host)
+                    elif project_only and status == 403:
+                        skip_comparison.add(host)
                 elif isinstance(exc, SnapshotRejected):
                     reason = str(exc)
                     behind |= isinstance(exc, BehindDirect)
@@ -818,6 +825,9 @@ class RadarService:
                 changed_at = now
         self.snapshot = SnapshotMeta(
             checked_at=now, published_at=data.generated_at, kind="direct",
+            legacy_origin=(
+                history is not None and self.fetch_mode == "auto" and self.snapshot.has_legacy_gap
+            ),
             issues=direct_issues(scraped, data),
             code_gaps=direct_code_gaps(scraped),
             maintenance_history=observations,
@@ -877,8 +887,9 @@ class RadarService:
         meta = self.snapshot
         if source != "bundled":
             data = meta.with_issue_keys(data)
-        if source != "bundled" and meta.kind == "direct" and meta.code_gaps:
+        if source != "bundled" and meta.kind == "direct" and (meta.code_gaps or meta.legacy_origin):
             data = data.model_copy()
+            data._snapshot_notice = meta.notice
             data._code_gaps = {
                 (gid, server): data.games[gid].name
                 for gid, server in meta.code_gaps if gid in data.games
@@ -941,7 +952,7 @@ class RadarService:
                 f"云端延迟补查 {last:%m-%d %H:%M} · {self.health.supplement_result}"
                 if last else "云端延迟补查已开启，尚未触发"
             )
-        if meta.kind == "legacy":
+        if meta.has_legacy_gap:
             lines.append(meta.notice)
         if (data := self._cached_data()) and (summary := source_summary(data, now_cn())):
             lines.append(summary)
@@ -1242,7 +1253,7 @@ def format_codes_message(
             return f"【{scope}】暂未收录可确认适用于{REGION_NAMES[server]}的兑换码。"
         if data._snapshot_notice:
             scope = targets[0][1].name if game_id else "全部游戏"
-            return f"【{scope}】{data._snapshot_notice}。目前仅可查询已收录的英文数字码。"
+            return f"【{scope}】{notice.rstrip('。')}。"
         if notice:
             return f"{notice}暂无法确认是否有可用兑换码。"
         srv_suffix = f"（{REGION_NAMES[server]}）" if server is not None else ""
@@ -1445,7 +1456,7 @@ def build_codes_forward_bundle(
             f"共 {total_codes} 个{code_label}（按游戏分组，组内按奖励价值排序，点击复制 👇）"
         )
 
-    if notice := data._snapshot_notice or gap:
+    if notice := data.code_notice(game_id, server):
         intro += f"\n{notice}"
     pure_nodes = _build_pure_code_nodes(games_with_codes, max_nodes=max_pure_nodes)
     overview_node = _build_text_overview_node(

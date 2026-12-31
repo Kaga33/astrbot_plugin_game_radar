@@ -129,6 +129,9 @@ class SnapshotMeta(BaseModel):
     full_at: OptionalCNDateTime = None
     direct_changed_at: OptionalCNDateTime = None
     kind: SnapshotKind = "unknown"
+    # Direct collection can add individual codes without recovering the
+    # Chinese entries omitted from its legacy history.
+    legacy_origin: bool = False
     project: bool = False
     source: str = ""
     digest: str = ""
@@ -142,6 +145,10 @@ class SnapshotMeta(BaseModel):
     code_gaps: list[tuple[str, ServerRegion]] = Field(default_factory=list)
     issue_windows: dict[str, tuple[CNDateTime, OptionalCNDateTime]] = Field(default_factory=dict)
     maintenance_history: MaintenanceHistory = Field(default_factory=MaintenanceHistory)
+
+    @property
+    def has_legacy_gap(self) -> bool:
+        return self.kind == "legacy" or (self.kind == "direct" and self.legacy_origin)
 
     def link_issues(
         self, previous: SnapshotMeta, history: RadarData | None, current: RadarData,
@@ -158,7 +165,7 @@ class SnapshotMeta(BaseModel):
         gaps = tuple(f"{gid}/{server}/" for gid, server in self.code_gaps)
         self.issue_windows = {
             k: v for k, v in windows.items()
-            if (self.kind == "legacy" and "/cjk/" in k) or k.startswith(gaps)
+            if (self.has_legacy_gap and "/cjk/" in k) or k.startswith(gaps)
         }
         for game in current.games.values():
             for row in game.codes:
@@ -212,7 +219,7 @@ class SnapshotMeta(BaseModel):
 
     def previous_full(self, path: Path) -> RadarData | None:
         """Historical lookup only. Never merge missing records into an active snapshot."""
-        if self.kind != "legacy" or not self.full_at or not self.full_digest:
+        if not self.has_legacy_gap or not self.full_at or not self.full_digest:
             return None
         try:
             raw = path.read_bytes()
@@ -296,7 +303,11 @@ class SnapshotMeta(BaseModel):
 
     @property
     def notice(self) -> str:
-        if self.kind != "legacy":
+        if not self.has_legacy_gap:
             return ""
         ref = self.full_at.strftime("%m-%d %H:%M") if self.full_at else ""
-        return "兼容数据，中文码暂无法确认" + (f"（上次完整快照 {ref}）" if ref else "")
+        label = (
+            "兼容快照已直采补查，中文码可能不全"
+            if self.kind == "direct" else "兼容数据，中文码暂无法确认"
+        )
+        return label + (f"（上次完整快照 {ref}）" if ref else "")

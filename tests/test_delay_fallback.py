@@ -8,11 +8,12 @@ import pytest
 from test_astrbot_plugin import _install_astrbot_stubs, _load_plugin_as_package
 
 from src import scheduler
+from src.adapters.nte import NTE_PRYDWEN_CODES_URL, NTEAdapter
 from src.briefing import code_list
 from src.config import CN_TZ
-from src.merger import ScrapeResult
-from src.models import GameData, RadarData, RedeemCode
-from src.service import DEFAULT_DATA_URL, RadarService, SubscriptionStore
+from src.merger import ScrapeResult, run_adapter
+from src.models import GameData, RadarData, RedeemCode, filter_legacy_compatible_data
+from src.service import DEFAULT_DATA_URL, RadarService, SubscriptionStore, format_codes_message
 from src.upstream import WorkflowCheck
 
 NOW = datetime(2026, 12, 31, 16, tzinfo=CN_TZ)
@@ -144,6 +145,164 @@ async def test_full_failure_keeps_usable_remote_and_persistent_cooldown(tmp_path
     assert (await restored.get_data(force_refresh=True))[1] == "remote"
     restored._fetch_direct.assert_not_awaited()
     restored._upstream.check.assert_not_awaited()
+
+
+def legacy_only(tmp_path, monkeypatch, full, *, enabled=True):
+    legacy = filter_legacy_compatible_data(full).model_dump(mode="json")
+
+    async def read(client, method, url, **kwargs):
+        if url.endswith("/latest_v2.json"):
+            raise TimeoutError()
+        return legacy
+
+    monkeypatch.setattr("src.service.request_json", read)
+    svc = RadarService(tmp_path, enable_delay_fallback=enabled)
+    svc._upstream.check = AsyncMock(return_value=LATE)
+    return svc
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_legacy_baseline_survives_partial_supplement_and_restart(
+    tmp_path, monkeypatch, enabled,
+):
+    full = RadarData.model_validate(remote())
+    full.games["zzz"].codes.append(code("早已收录", NOW - 240 * MIN))
+    svc = legacy_only(tmp_path, monkeypatch, full, enabled=enabled)
+
+    async def partial(adapter):
+        rows = None if adapter.game_id == "zzz" else []
+        return adapter.game_id, ScrapeResult(codes=rows, maintenance=[])
+
+    monkeypatch.setattr("src.service.run_adapter", partial)
+    store = SubscriptionStore(tmp_path, clock=lambda: NOW)
+    store.subscribe_targets("group", {"zzz": ["cn"]})
+    first, source = await svc.get_data()
+    assert source == ("direct" if enabled else "remote")
+    assert not scheduler.plan(store, first, NOW)
+    restarted = RadarService(tmp_path, enable_delay_fallback=enabled)
+    cached, source = await restarted.get_data()
+    assert source == "cache" and "中文码" in format_codes_message(cached, "zzz")
+    assert "早已收录" not in format_codes_message(cached, "zzz")
+    assert set(cached.model_dump()) == {"games", "schema_version", "generated_at"}
+    assert "legacy_origin" not in svc.cache_path.read_text(encoding="utf-8")
+    assert SubscriptionStore(tmp_path).legacy_baseline_at == NOW
+
+    later = NOW + 30 * MIN
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    request = AsyncMock(return_value=full.model_dump(mode="json"))
+    monkeypatch.setattr("src.service.request_json", request)
+    recovered, _ = await restarted.get_data(force_refresh=True)
+    store = SubscriptionStore(tmp_path, clock=lambda: later)
+    assert not recovered._snapshot_notice and not scheduler.plan(store, recovered, later)
+    full.generated_at = later
+    fresh = code("新发中文码", later)
+    reissued = code("早已收录", later).model_copy(update={
+        "source_url": "https://example.invalid/official",
+        "tags": [f"官方重发 {later:%Y-%m-%d %H:%M:%S}"],
+    })
+    full.games["zzz"].codes[-1] = reissued
+    full.games["zzz"].codes.append(fresh)
+    request.return_value = full.model_dump(mode="json")
+    updated, _ = await restarted.get_data(force_refresh=True)
+    job, = scheduler.plan(store, updated, later)
+    assert set(job.keys) == {scheduler.event_key(row, "codes") for row in (fresh, reissued)}
+
+
+async def test_supplement_can_confirm_or_close_individual_chinese_codes(tmp_path, monkeypatch):
+    full = RadarData.model_validate(remote())
+    before = NOW - 5 * MIN
+    store = SubscriptionStore(tmp_path, clock=lambda: before)
+    store.subscribe_targets("group", {"zzz": ["cn"]})
+    assert not scheduler.plan(store, full, before)
+    old = code("上期中文码", NOW - 180 * MIN)
+    full.games["zzz"].codes.append(old)
+    job, = scheduler.plan(store, full, before)
+    scheduler.finish(store, job, before, refused=True)
+    closed = old.model_copy(update={"status": "expired", "expire_at": NOW - MIN})
+    active = code("本期中文码")
+
+    async def collect(adapter):
+        rows = [closed, active] if adapter.game_id == "zzz" else []
+        return adapter.game_id, ScrapeResult(codes=rows, maintenance=[])
+
+    monkeypatch.setattr("src.service.run_adapter", collect)
+    svc = legacy_only(tmp_path, monkeypatch, full)
+    view, _ = await svc.get_data()
+    assert view._snapshot_notice and not view._code_gaps
+    assert "本期中文码" in format_codes_message(view, "zzz")
+    assert "上期中文码" not in format_codes_message(view, "zzz")
+    new, = scheduler.plan(store, view, NOW)
+    assert new.keys == (scheduler.event_key(active, "codes"),)
+    assert not store.delivery["group"].pending
+    assert not scheduler.plan(SubscriptionStore(tmp_path), svc.cached_view(), NOW)
+
+
+@pytest.mark.parametrize("topic", ["codes", "expiry"])
+async def test_legacy_supplement_with_only_global_evidence_keeps_cn_retry(
+    tmp_path, monkeypatch, topic,
+):
+    stamp = NOW - 180 * MIN
+    cn = code("国服中文码", stamp).model_copy(update={"game_id": "nte"})
+    other = code("GLOBAL01", stamp).model_copy(update={
+        "game_id": "nte", "server": "global", "source_url": NTE_PRYDWEN_CODES_URL,
+    })
+    full = RadarData(generated_at=stamp, games={"nte": GameData(name="异环", codes=[other, cn])})
+    before = NOW - 5 * MIN
+    store = SubscriptionStore(tmp_path, clock=lambda: before)
+    store.subscribe_targets("group", {"nte": ["cn"]})
+    baseline = full if topic == "expiry" else filter_legacy_compatible_data(full)
+    assert not scheduler.plan(store, baseline, before)
+    if topic == "expiry":
+        store.configure("group", "临期 1天", before)
+    monkeypatch.setattr("src.service.now_cn", lambda: before)
+    monkeypatch.setattr("src.service.request_json", AsyncMock(return_value=full.model_dump()))
+    initial, _ = await RadarService(tmp_path).get_data()
+    job, = scheduler.plan(store, initial, before)
+    assert job.topic == topic
+    scheduler.finish(store, job, before, refused=True)
+
+    async def official(self, server):
+        if server == "cn":
+            raise TimeoutError()
+        return [], False
+
+    async def _fetch_ali213_cn_codes(self, **kwargs):
+        raise TimeoutError()
+
+    async def partial(adapter):
+        if isinstance(adapter, NTEAdapter):
+            return await run_adapter(adapter)
+        return adapter.game_id, ScrapeResult(codes=[], maintenance=[])
+
+    listing = AsyncMock(return_value=([other], set()))
+    monkeypatch.setattr(NTEAdapter, "_fetch_prydwen_codes", listing)
+    monkeypatch.setattr(NTEAdapter, "_fetch_official_codes", official)
+    monkeypatch.setattr(NTEAdapter, "_fetch_ali213_cn_codes", _fetch_ali213_cn_codes)
+    monkeypatch.setattr(NTEAdapter, "fetch_maintenance", AsyncMock(return_value=[]))
+    monkeypatch.setattr("src.service.run_adapter", partial)
+    monkeypatch.setattr("src.service.now_cn", lambda: NOW)
+    svc = legacy_only(tmp_path, monkeypatch, full)
+    missing, source = await svc.get_data(force_refresh=True)
+    assert source == "direct" and not scheduler.plan(store, missing, NOW)
+    assert [row.code for row in code_list(missing, NOW)] == [other.code]
+    assert set(store.delivery["group"].pending) == set(job.keys)
+    assert svc.previous_full().games["nte"].codes
+
+    # Preserve the original local issue key even when the recovered publisher
+    # gives the same active issue a slightly different first-seen timestamp.
+    later = NOW + 30 * MIN
+    monkeypatch.setattr("src.service.now_cn", lambda: later)
+    full.generated_at = later
+    full.games["nte"].codes[1] = cn.model_copy(update={
+        "first_seen_at": stamp + MIN, "updated_at": stamp + MIN,
+    })
+    monkeypatch.setattr("src.service.request_json", AsyncMock(return_value=full.model_dump()))
+    recovered, _ = await RadarService(tmp_path, enable_delay_fallback=True).get_data()
+    store = SubscriptionStore(tmp_path, clock=lambda: later)
+    retry, = scheduler.plan(store, recovered, later)
+    assert retry.keys == job.keys and retry.attempt == 1
+    scheduler.finish(store, retry, later)
+    assert not scheduler.plan(SubscriptionStore(tmp_path), recovered, later)
 
 
 async def test_cancellation_preserves_a_valid_cache_without_a_second_crawl(tmp_path):

@@ -179,7 +179,8 @@ class RadarData(StrictModel):
     _published_at: datetime | None = PrivateAttr(default=None)
 
     def code_notice(self, game_id: str | None = None, server: str | None = None) -> str:
-        return self._snapshot_notice or code_gap_notice(self, game_id, server)
+        gap = code_gap_notice(self, game_id, server)
+        return "。".join(part for part in (self._snapshot_notice, gap) if part)
 
     @property
     def content_time(self) -> datetime:

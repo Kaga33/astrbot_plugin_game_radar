@@ -2261,7 +2261,7 @@ def build_codes_card_html(
         if server in SUBREGIONS:
             empty_text = f"暂未收录可确认适用于{REGION_NAMES[server]}的兑换码"
         elif _get_field(radar_data, "_snapshot_notice", ""):
-            empty_text = "当前仅有兼容数据，中文码暂无法确认"
+            empty_text = "暂未收录，中文码仍待核实"
         elif gap:
             empty_text = "暂无法确认是否有可用兑换码"
         body_html = (
