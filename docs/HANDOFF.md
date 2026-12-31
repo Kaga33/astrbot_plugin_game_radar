@@ -2,6 +2,14 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.4.4 镜像选择、延迟补查与来源诊断（候选） · 2026-12-31（北京时间）
+
+- 只读核对 [Update Radar](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/workflows/update.yml) 截至[手动更新 #107](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52911430724) 的 8 次运行。相邻定时触发的 5 个间隔为 262 至 461 分钟。手动成功计入最近成功时间。项目定时配置和公开快照格式不变。
+- 用 56 组历史双快照离线验证 275 种镜像组合，选中快照的兑换码与维护记录均符合预期。重放 11:53 和 13:51 的快照时，v0.4.3 可能停在 52 条。新版本可从另一镜像选到 53 条。14:09 至 14:10 分别实读 GitHub Raw 与 jsDelivr 完整版，均与 [4a3dee9](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/4a3dee9dac0ead5319ac87ed04382ea962279e59) 一致。所有可达镜像都过旧时，单靠比对仍无法取得新内容。
+- 固定时钟在 07:01，离线回放截至[定时更新 #104](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52808536257) 的运行记录和 165 次公开请求的响应。默认关闭补查时有 52 条，开启后补到 53 条，仅为绝区零国服产生一次模拟提醒。重启及切回 #107 后均未重复。补查只适用于默认公开源的自动模式，会额外直采全部游戏，每小时最多一轮，不调用大模型。
+- 线上只读试抓覆盖 10 款游戏。星铁与绝区零的 Gachage 国服清单仍因核实日期过旧跳过，Nikke.gg 新闻返回 403。管理员可用 `/radar doctor 来源 星铁` 查看本机直采清单，远程快照无法提供云端各站的检查记录。
+- Python 3.11、3.12 和 3.11 最低依赖组合各通过 1,259 项测试。Ruff、`uv lock --check` 和深浅色帮助卡布局检查通过。AstrBot 3.5.20 与 4.30.5 的全新安装、从 v0.4.3 升级、同版覆盖及推送恢复共 10 个场景通过。使用本地 OneBot 模拟接口，未向真实会话发消息，未登录游戏或试兑。候选版未发布。
+
 ## v0.4.3 国服前瞻兑换码 · 2026-12-31（北京时间）
 
 [PR #4](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/4) 于 13:19 合并至 [28a86a5](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/28a86a564118befc5be25a1d0cc76836a8bc0772)。[版本提交 75cb6a0](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/75cb6a07c477da822603f4a69d43e7793ab0e914) 仅整理[更新记录](CHANGELOG.md)，通过 [CI #58](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52911426857) 后打附注标签 `v0.4.3`，13:52:52 发布为 [GitHub 最新稳定版](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.4.3)。远端标签对象 `0945eb7` 指向 `75cb6a0`，提交正文、标签说明和 Release 正文均与更新记录一致。发布后单独提交交接，标签保持原位。
