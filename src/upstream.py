@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 import httpx
 
@@ -16,6 +17,8 @@ RUNS_URL = (
     "/actions/workflows/update.yml/runs"
 )
 _EVENTS = {"schedule": "定时", "workflow_dispatch": "手动"}
+DELAY_AFTER = timedelta(minutes=90)
+_ACTIVE_GRACE = timedelta(minutes=10)
 _STATES = {
     "queued": "排队中", "waiting": "等待中", "pending": "等待中",
     "requested": "已请求", "in_progress": "运行中",
@@ -33,6 +36,7 @@ class WorkflowCheck:
     lines: tuple[str, ...]
     available: bool = True
     ttl: timedelta = timedelta(minutes=10)
+    delayed: bool = False
 
     def report(self) -> str:
         return "\n".join((
@@ -56,6 +60,8 @@ def _summarize(payload: object, now: datetime) -> WorkflowCheck:
         raise ValueError
     recent = []
     successes = []
+    scheduled = set()
+    busy = False
     for row in runs[:8]:
         if (
             not isinstance(row, dict) or row.get("head_branch") != "main"
@@ -67,23 +73,43 @@ def _summarize(payload: object, now: datetime) -> WorkflowCheck:
         end = _stamp(row.get("updated_at"), now)
         if end < start:
             raise ValueError
+        if row["event"] == "schedule":
+            created = _stamp(row.get("created_at") or row.get("run_started_at"), now)
+            if created > start:
+                raise ValueError
+            scheduled.add(created)
         if row.get("status") == "completed":
             state = _RESULTS[row["conclusion"]]
             if row["conclusion"] == "success":
                 successes.append(end)
         else:
             state = _STATES[row["status"]]
+            busy |= now - start <= _ACTIVE_GRACE
         recent.append((start, _EVENTS[row["event"]], state))
     stamp, event, state = max(recent, key=lambda r: r[0])
     success = (
         f"最近成功结束 {max(successes):%m-%d %H:%M}"
         if successes else f"最近 {len(recent)} 次中没有成功记录"
     )
-    return WorkflowCheck(now, (
+    lines = [
         f"最近一轮 {stamp:%m-%d %H:%M} · {event} · {state}",
         success,
-        "任务成功仍可能有部分来源失败。内容未变时快照时间保持不变。",
-    ))
+    ]
+    times = sorted(scheduled)
+    if len(times) > 1:
+        intervals = [int((b - a).total_seconds() // 60) for a, b in pairwise(times)]
+        lines.append(
+            f"定时触发间隔 {min(intervals)}～{max(intervals)} 分钟"
+            f"（最近 {len(intervals)} 段，不含手动任务）"
+        )
+    # A successful manual run also refreshes the data. When no successes
+    # are visible, require at least the same span of observed history.
+    reference = max(successes) if successes else min(r[0] for r in recent)
+    delayed = not busy and now - reference >= DELAY_AFTER
+    if delayed:
+        lines.append("云端长时间未成功，最近 90 分钟未见成功记录。")
+    lines.append("任务成功仍可能有部分来源失败。内容未变时快照时间保持不变。")
+    return WorkflowCheck(now, tuple(lines), delayed=delayed)
 
 
 class UpstreamProbe:
