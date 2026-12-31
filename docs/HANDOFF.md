@@ -2,9 +2,21 @@
 
 先读[项目规范](../AGENTS.md)，再核对本页和[数据源与证据](DATA_SOURCES.md)。另见[使用说明](../README.md)、[贡献指南](../CONTRIBUTING.md)和[更新记录](CHANGELOG.md)。[早期计划](../PLAN.md)保留历史方案。
 
+## v0.4.4 正式发布 · 2026-12-31（北京时间）
+
+- [PR #5](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/5) 已合入。[PR #6](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/6) 补充 GitHub API 和指定提交的镜像、海外备源与跨轮退避。[PR #7](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/7) 修正没有退避文件时的 Actions 保存警告。工作流计划频率、公开 JSON 格式和运行依赖不变。见[读取与退避规则](DATA_SOURCES.md#插件选取快照与判断云端延迟)。
+- [正式版 v0.4.4](https://github.com/Kaga33/astrbot_plugin_game_radar/releases/tag/v0.4.4) 的附注标签指向 [2e66501](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/2e66501689b064fa5acc85550b81f40c8c83aadc)。已比对版本提交、[更新记录](CHANGELOG.md)、标签和 Release 正文。从 Release 重新下载的 `astrbot_plugin_game_radar.zip` 为 966,907 字节，SHA-256 为 `6272cbe00fb3ec0ec3598b20a2f2e8b6ed442481b76be72f8d6b2c988ef54afa`，包内文件与通过宿主测试的版本逐项一致。后续文档提交不移动标签。
+- [PR #6 CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52930230110)、[PR #7 CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52931099099) 和[版本提交 CI](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52931282892) 均通过。最终 Ubuntu Python 3.11、3.12 各通过 1,415 项。Windows 通过 1,414 项，符号链接因权限跳过 1 项。Ruff、依赖锁、差异检查和 PR #5 的 6 项独立回归通过。
+- 本机 Python 3.12 下，AstrBot 3.5.20 和 4.30.5 分别通过全新安装、从 v0.4.3 升级及同版覆盖。升级后两组测试订阅和会话设置保留，同版覆盖时旧推送任务停止。使用本机 OneBot 模拟端点。3.x 覆盖安装后建议完整重启宿主。
+- 16:13 至 16:14 用 [4a3dee9](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/4a3dee9dac0ead5319ac87ed04382ea962279e59) 的快照副本执行 `--dry-run`，十款游戏共 53 条有效码，副本与看板哈希未变。HoYoLAB、Nexon、Pocket Tactics 返回 403，部分来源超时或核实日期过旧。单独实读三款国际服游戏内版本维护公告，蓝档英文公告与清单交叉核对出一条有效国际服码。均未试兑。
+- 16:11 至 16:15，分别模拟常规路径及特定备源失败，实读 GitHub API 与按提交号访问的 jsDelivr 完整、兼容文件。两轮合计覆盖四条路径，均有成功回读，53 条有效码及期限与 4a3dee9 一致。个别请求仍会超时。首次联调发现连续超时会挤占指定提交的核对时间，已调整为先核对两条完整路径、总计最多 6 秒。修正后五种网络组合均成功取得可用快照。
+- [手动更新 #108](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52930684200) 使用 [0eae259](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/0eae2591a4672aa806142a073b38aac231932e78)，两份快照和看板未变，未产生数据提交。首次运行没有退避记录，保存动作提示文件不存在。
+- [手动更新 #109](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52931298803) 使用正式提交 2e66501，16:29 成功结束。没有退避文件，保存步骤正常跳过。两次任务均未启用模型，`data` 仍指向 4a3dee9。两份 JSON 均有十款游戏、53 条有效码和 34 条维护记录。兼容版符合旧版字符集，内容与完整版过滤结果相同，重新从完整版生成的看板与远端逐字节一致。16:29 插件空缓存回读 GitHub Raw 完整版，码值、区服、期限和维护窗口均一致。GitHub API 文件读取超时，分支引用与指定提交的完整快照仍可读。
+- **限制**　#109 有米游社、星铁及绝区零国服公告连接超时，部分国服清单日期过旧，战双国服官网也有缺口。妮姬的期限冲突按现有规则校正。跨轮退避、恢复和跳过计数已做离线回归。线上两轮均未触发受限站点的非空退避缓存，尚未验证该缓存的云端恢复或下一次定时调度。未向真实群聊发消息、登录游戏或试兑。
+
 ## PR #5 合并前复审 · 2026-12-31（北京时间）
 
-复核[候选提交 271fcb8](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/271fcb8965f5d04206e4ef120f05e7666c79ca85)时，独立用例中有 3 项失败。以下为[PR #5](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/5)的修复与复测。v0.4.4 仍为候选版本，未打标签或发布。
+复核[候选提交 271fcb8](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/271fcb8965f5d04206e4ef120f05e7666c79ca85)时，独立用例中有 3 项失败。以下为[PR #5](https://github.com/Kaga33/astrbot_plugin_game_radar/pull/5)的修复与复测，已随 [cb3a20f](https://github.com/Kaga33/astrbot_plugin_game_radar/commit/cb3a20f98fa0e1d9e95bfaaaf14eb41098d11d6f) 合入。
 
 - 修复单个完整版文件返回 403 后跳过同站兼容版的问题。正常回退仍检查其余候选，已有可用快照后停止对该站的额外探测。429 仍按主机退避。已覆盖 Raw、jsDelivr、同主机两个显式路径、纯远程和自动模式。
 - 修复兼容版补查后误推旧中文码及丢失补发的问题。首次订阅后恢复完整版，旧码不提醒，新码与官方重发正常提醒。模拟异环仅国际服可读，国服两处来源超时，新码及临期任务分别在恢复后补发一次。重启后不重复，补查确认过期时取消对应补发。见[本机记录约定](DATA_SOURCES.md#插件选取快照与判断云端延迟)。
@@ -12,13 +24,13 @@
 - 15:33 以 [data 的 4a3dee9](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/4a3dee9dac0ead5319ac87ed04382ea962279e59) 两份快照副本执行只读采集。10 款游戏按区服计有 53 条有效码。副本哈希未变。星铁、绝区零的 Gachage 国服清单因日期问题跳过，HoYoLAB、Nexon、Pocket Tactics 返回 403，方舟国际服转载源超时。未启用大模型。
 - 15:35 插件从空缓存实读完整版，53 条有效码及期限与上述提交一致。模拟两个完整版不可用时，Raw 兼容版连接或读取超时，jsDelivr 兼容版仍为 11:53 的 52 条，少绝区零国服一条。恢复完整版后从 jsDelivr 读到 53 条，绝区零国服只产生一次模拟提醒，重启后未重发。未向真实会话发消息、登录游戏、试兑或更新线上快照。
 
-## v0.4.4 镜像选择、延迟补查与来源诊断（候选） · 2026-12-31（北京时间）
+## v0.4.4 候选阶段的镜像与补查验证 · 2026-12-31（北京时间）
 
 - 只读核对 [Update Radar](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/workflows/update.yml) 截至[手动更新 #107](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52911430724) 的 8 次运行。相邻定时触发的 5 个间隔为 262 至 461 分钟。手动成功计入最近成功时间。项目定时配置和公开快照格式不变。
 - 用 56 组历史双快照离线验证 275 种镜像组合，选中快照的兑换码与维护记录均符合预期。重放 11:53 和 13:51 的快照时，v0.4.3 可能停在 52 条。新版本可从另一镜像选到 53 条。14:09 至 14:10 分别实读 GitHub Raw 与 jsDelivr 完整版，均与 [4a3dee9](https://github.com/Kaga33/astrbot_plugin_game_radar/tree/4a3dee9dac0ead5319ac87ed04382ea962279e59) 一致。所有可达镜像都过旧时，单靠比对仍无法取得新内容。
 - 固定时钟在 07:01，离线回放截至[定时更新 #104](https://github.com/Kaga33/astrbot_plugin_game_radar/actions/runs/52808536257) 的运行记录和 165 次公开请求的响应。默认关闭补查时有 52 条，开启后补到 53 条，仅为绝区零国服产生一次模拟提醒。重启及切回 #107 后均未重复。补查只适用于默认公开源的自动模式，会额外直采全部游戏，每小时最多一轮，不调用大模型。
 - 线上只读试抓覆盖 10 款游戏。星铁与绝区零的 Gachage 国服清单仍因核实日期过旧跳过，Nikke.gg 新闻返回 403。管理员可用 `/radar doctor 来源 星铁` 查看本机直采清单，远程快照无法提供云端各站的检查记录。
-- Python 3.11、3.12 和 3.11 最低依赖组合各通过 1,259 项测试。Ruff、`uv lock --check` 和深浅色帮助卡布局检查通过。AstrBot 3.5.20 与 4.30.5 的全新安装、从 v0.4.3 升级、同版覆盖及推送恢复共 10 个场景通过。使用本地 OneBot 模拟接口，未向真实会话发消息，未登录游戏或试兑。候选版未发布。
+- Python 3.11、3.12 和 3.11 最低依赖组合各通过 1,259 项测试。Ruff、`uv lock --check` 和深浅色帮助卡布局检查通过。AstrBot 3.5.20 与 4.30.5 的全新安装、从 v0.4.3 升级、同版覆盖及推送恢复共 10 个场景通过。使用本地 OneBot 模拟接口，未向真实会话发消息，未登录游戏或试兑。
 
 ## v0.4.3 国服前瞻兑换码 · 2026-12-31（北京时间）
 
