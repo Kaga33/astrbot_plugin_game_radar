@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from ..models import RedeemCode
-from . import _hsr_preview
+from . import _hsr_preview, _miyolive
 from .hoyoverse_base import BaseHoyoverseAdapter
 
 
@@ -39,20 +40,38 @@ class HSRAdapter(BaseHoyoverseAdapter):
     livestream_default_title = "星穹铁道前瞻特别节目"
 
     @classmethod
+    def preview_version(cls, row: RedeemCode) -> str | None:
+        if (
+            row.server == "cn" and row.game_id == cls.game_id
+            and (row.source_url in cls.dated_fallback_sources or cls.is_primary_preview(row))
+        ):
+            return _miyolive.program_version(row.source_title)
+        return None
+
+    @classmethod
     def is_community_preview(cls, row: RedeemCode, deadline: datetime) -> bool:
-        return (
-            row.server == "cn" and row.expire_at == deadline
-            and row.source_url in cls.dated_fallback_sources
+        if row.server != "cn" or row.expire_at != deadline:
+            return False
+        # An older Gachage copy must not add a fourth code to a corrected batch.
+        # Preserve independent rewards and gifts with a different deadline.
+        return row.source_url in cls.dated_fallback_sources or (
+            row.source_url == cls.cn_codes_url and _hsr_preview.is_preview_code(row.code)
+            and bool(re.search(r"星琼\s*[×*xX]?\s*100(?!\d)|(?<!\d)100\s*星琼", row.rewards))
         )
 
     @classmethod
     def keep_primary_deadline(cls, previous: RedeemCode, incoming: RedeemCode) -> bool:
         # A matching pair of mirrors cannot prove a new issue or extend a known one.
         if incoming.source_url in cls.dated_fallback_sources:
+            if previous.source_url == incoming.source_url:
+                return (
+                    cls.preview_version(previous) != cls.preview_version(incoming)
+                    or previous.expire_at != incoming.expire_at
+                )
             return (
-                previous.source_url != incoming.source_url
-                or previous.expire_at != incoming.expire_at
-                or previous.status != "active"
+                previous.source_url != cls.cn_codes_url or previous.status != "active"
+                or previous.expire_at is None or incoming.expire_at is None
+                or previous.expire_at < incoming.expire_at
             )
         if previous.source_url == _hsr_preview.SOURCE and incoming.source_url == cls.cn_codes_url:
             return True

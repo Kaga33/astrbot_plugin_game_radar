@@ -21,6 +21,17 @@ class Disagreement(ValueError):
     """A conflicting batch must not reappear from a cached community result."""
 
 
+def is_preview_code(raw: str) -> bool:
+    """Known mainland batches use 12 alphanumerics or a Chinese phrase."""
+    code = raw.upper()
+    return (
+        bool(re.fullmatch(r"[A-Za-z0-9]{12}|[\u4e00-\u9fff]{4,12}", raw))
+        and (not raw.isascii() or any(ch.isdigit() for ch in raw))
+        and is_revealed(code) and not is_single_use_code_line(code)
+        and not re.search(r"兑换码|领取|限量|抽奖|专属|私信|邀请码", code)
+    )
+
+
 def _group(rows: list[tuple[str, str, str]], stamp: str) -> list[str]:
     """Only the complete CN batch for the publisher's exact cutoff can qualify."""
     result = []
@@ -32,13 +43,7 @@ def _group(rows: list[tuple[str, str, str]], stamp: str) -> list[str]:
         if region != "cn" or expiry != stamp:
             excluded.add(code)
             continue
-        # 4.7 used Chinese phrases. Both feeds also contain overseas codes.
-        if (
-            not re.fullmatch(r"[A-Za-z0-9]{12}|[\u4e00-\u9fff]{4,12}", raw)
-            or raw.isascii() and not any(ch.isdigit() for ch in raw)
-            or not is_revealed(code) or is_single_use_code_line(code)
-            or re.search(r"兑换码|领取|限量|抽奖|专属|私信|邀请码", code)
-        ):
+        if not is_preview_code(raw):
             raise Disagreement("星铁前瞻码格式或适用范围待核对")
         result.append(code)
     if result and (len(result) != 3 or len(set(result)) != 3 or excluded.intersection(result)):
@@ -70,13 +75,24 @@ def _copilot(data: object, stamp: str) -> list[str]:
     return _group(rows, stamp)
 
 
-async def preview(client: httpx.AsyncClient, now: datetime, deadline: datetime) -> list[str]:
+async def preview(
+    client: httpx.AsyncClient, now: datetime, deadline: datetime, *,
+    other_deadlines: set[str] | None = None,
+) -> list[str]:
     if not now < deadline <= now + timedelta(days=4):
         return []
     stamp = deadline.astimezone(CN_TZ).isoformat()
     # Do not query the same host again after a failure, block or stale first list.
-    first = _march(await request_json(client, "GET", MARCH, max_retries=0), stamp)
+    rows = await request_json(client, "GET", MARCH, max_retries=0)
+    first = _march(rows, stamp)
     if not first:
+        # A stale feed may list unrelated batches. Only the merger knows if any
+        # of these mainland codes actually belong to the cached program.
+        if other_deadlines is not None:
+            other_deadlines.update(
+                row["code"].upper() for row in rows
+                if row["server"] == "cn" and row["expires_at"] and is_preview_code(row["code"])
+            )
         return []
     second = _copilot(await request_json(client, "GET", COPILOT, max_retries=0), stamp)
     if set(first) != set(second):

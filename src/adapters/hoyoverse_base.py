@@ -31,7 +31,7 @@ from ._web_utils import (
     request_text,
     strip_style_script_html,
 )
-from .base import BaseGameAdapter
+from .base import BaseGameAdapter, PreviewCutoff
 
 if TYPE_CHECKING:
     from ..llm_parser import LLMParser
@@ -271,7 +271,7 @@ def _repeats_truncated_recap(original: dict, detail: dict) -> bool:
     codes = {code for code, _, _ in _miyolive.recap_codes(body)}
     return any(
         token.start() < len(short) < token.end() and token[0].upper() in codes
-        for token in re.finditer(r"[A-Za-z0-9]+", full)
+        for token in re.finditer(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", full)
     )
 
 
@@ -782,9 +782,12 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
                 for dates in deadlines.values() for d in dates
             )
         )
-        if not self._program_blocked and (
-            not deadlines or self.game_id == "hsr" and not recaps or needs_link
-        ):
+        # An image recap can reveal only one code. Still check for a fuller
+        # publisher summary before settling on that partial list.
+        needs_summary = self.game_id == "hsr" and not any(
+            "版本前瞻节目速览" in article.title for article in recaps
+        )
+        if not self._program_blocked and (not deadlines or needs_summary or needs_link):
             try:
                 fetched = await _miyolive.recaps(
                     self.client, self.miyoushe_gids, self.miyoushe_official_uid,
@@ -819,6 +822,8 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             self.note_issue("cn/前瞻期限不一")
             return [], None
         deadline = next(iter(dates), None)
+        if self.game_id == "hsr" and deadline and deadline <= self.now + timedelta(days=4):
+            self.preview_cutoff = PreviewCutoff(version, deadline)
         # A partial website or live response cannot replace the rest of a recap.
         # Keep explicit expired rows too, so a later community date cannot revive
         # them. The aggregate reward in the heading says nothing about each code.
@@ -879,14 +884,22 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
             # A community row cannot override a missing reveal or mismatched event.
             live = await self._live_codes(key, version, deadline=deadline)
             return live, deadline
-        if self.game_id == "hsr" and search_available and not self._program_blocked:
+        if self.preview_cutoff and search_available and not self._program_blocked:
             try:
-                batch = await _hsr_preview.preview(self.client, self.now, deadline)
-                fallback = await self.build_codes_from_text(
-                    title=f"星铁 {version} 前瞻 · 三月七助手与 StarRailCopilot（社区）",
-                    text="", source_url=_hsr_preview.SOURCE, server="cn", channel="前瞻直播",
-                    structured_codes=[(code, "", deadline) for code in batch],
+                batch = await _hsr_preview.preview(
+                    self.client, self.now, deadline,
+                    other_deadlines=self.preview_cutoff.other_deadlines,
                 )
+                # These feeds have no reward text to send to the language model.
+                fallback = [
+                    RedeemCode(
+                        game_id=self.game_id, code=code, server="cn", channel="前瞻直播",
+                        source_title=f"星铁 {version} 前瞻 · 三月七助手与 StarRailCopilot（社区）",
+                        source_url=_hsr_preview.SOURCE, expire_at=deadline,
+                        first_seen_at=self.now, updated_at=self.now,
+                    )
+                    for code in batch
+                ]
                 # Reserve this one cutoff only when both lists confirmed a full batch.
                 return fallback, deadline if fallback else None
             except Exception as exc:
@@ -1208,7 +1221,14 @@ class BaseHoyoverseAdapter(BaseGameAdapter):
         if self.cn_codes_url:
             try:
                 additional = await self._cn_community_codes()
+                cutoff = self.preview_cutoff
                 for item in additional:
+                    if (
+                        cutoff and item.code in cutoff.other_deadlines
+                        and self.is_community_preview(item, cutoff.deadline)
+                    ):
+                        self.note_issue("cn/星铁前瞻清单")
+                        continue
                     # A partial reveal confirms only the individual codes already
                     # in codes_by_key. Gachage also cites BWIKI for this event.
                     if (

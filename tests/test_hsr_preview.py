@@ -3,6 +3,7 @@
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -27,32 +28,40 @@ EMPTY = {"retcode": 0, "data": {"list": []}}
 CMS = "https://act-api-takumi-static.mihoyo.com/content_v2_user/app/1963de8dc19e461c/getContentList"
 
 
-def _lists(tokens):
+def _lists(tokens, cutoff=END):
+    stamp = cutoff.isoformat()
     march = [
-        {"server": "cn", "code": code.lower(), "expires_at": STAMP} for code in tokens
+        {"server": "cn", "code": code.lower(), "expires_at": stamp} for code in tokens
     ] + [
         {"server": "cn", "code": "LONGTERM", "expires_at": "2099-12-31T23:59:59+08:00"},
         {"server": "global", "code": "OVERSEAS1001", "expires_at": STAMP},
     ]
     copilot = {"codes": {
-        "CN": {code: {"expires_at": STAMP} for code in reversed(tokens)},
+        "CN": {code: {"expires_at": stamp} for code in reversed(tokens)},
         "OVERSEA": {"OVERSEAS1001": {"expires_at": STAMP}},
     }}
     return march, copilot
 
 
-def _routes(router, tokens):
-    for url in (CMS, hoyo.MIYOUSHE_USER_POST_URL, hoyo.MIYOUSHE_NEWS_URL, hoyo.HOYOLAB_NEWS_URL):
-        router.get(url).respond(200, json=EMPTY)
-    sample = json.loads((Path(__file__).parent / "fixtures/hoyo_cn_program.json").read_text())
+def _publisher(router, cutoff=END):
+    path = Path(__file__).parent / "fixtures/hoyo_cn_program.json"
+    sample = json.loads(path.read_text(encoding="utf-8"))
     recap = sample["hsr"]
     recap["post"].update(
         subject="4.8版本「示例」前瞻特别节目回顾长图",
-        structured_content=json.dumps([{"insert": "兑换码将于2026年12月14日00:00失效。"}]),
+        structured_content=json.dumps([{
+            "insert": f"兑换码将于{cutoff:%Y年%m月%d日 %H:%M:%S}失效。",
+        }]),
     )
     router.get(live.SEARCH, params={"keyword": "版本前瞻节目速览"}).respond(
         200, json={"retcode": 0, "data": {"posts": [recap]}},
     )
+
+
+def _routes(router, tokens):
+    for url in (CMS, hoyo.MIYOUSHE_USER_POST_URL, hoyo.MIYOUSHE_NEWS_URL, hoyo.HOYOLAB_NEWS_URL):
+        router.get(url).respond(200, json=EMPTY)
+    _publisher(router)
     router.get(live.SEARCH, params={"keyword": "前瞻讨论"}).respond(
         200, json={"retcode": 0, "data": {"posts": []}},
     )
@@ -65,11 +74,14 @@ def _routes(router, tokens):
 
 @pytest.mark.parametrize("tokens", [ASCII, CHINESE])
 async def test_same_cn_batch_uses_the_official_cutoff_and_only_notifies_once(tokens, tmp_path):
+    model = AsyncMock()
+    model.parse.return_value = None
     with respx.mock(assert_all_called=False) as router:
         menu, march, copilot = _routes(router, tokens)
         router.route().respond(403)
         async with httpx.AsyncClient() as client:
-            _, result = await run_adapter(HSRAdapter(client, None, NOW))
+            _, result = await run_adapter(HSRAdapter(client, model, NOW))
+    model.parse.assert_not_awaited()
     assert menu.call_count == 2 and march.call_count == copilot.call_count == 1
     assert not result.authoritative_code_scopes and not result.listed_codes
     assert not result.official_issues and result.official_preview_deadline == END
@@ -111,6 +123,158 @@ async def test_same_cutoff_correction_replaces_only_the_old_community_batch():
             _, second = await run_adapter(HSRAdapter(client, None, now))
     current = merge(old, {"hsr": second}, ManualOverride(), [HSRAdapter], now)
     assert {row.code for row in code_list(current, now)} == {*replacement, "OTHER001"}
+
+
+async def _snapshot(client, at=NOW):
+    gid, result = await run_adapter(HSRAdapter(client, None, at))
+    data = merge(None, {gid: result}, ManualOverride(), [HSRAdapter], at)
+    return RadarData.model_validate_json(data.model_dump_json())
+
+
+@pytest.mark.parametrize("cached", ["cold", "pair", "gachage"])
+async def test_correction_wins_over_old_gachage_slot_and_is_stable(cached, tmp_path):
+    new = (ASCII[0], "SAMPLEHSR222", ASCII[2])
+    path = Path(__file__).parent / "fixtures/gachage_regions.html"
+    page = path.read_text(encoding="utf-8").replace("2026-12-19", "2026-12-10")
+    page = page.replace("CNUNTIL", ASCII[1]).replace("2026-12-20T05:00:00Z", STAMP)
+    page = page.replace("星琼×50", "星琼×100")
+    controls = [
+        (ASCII[0], "星琼×100", STAMP),
+        ("OTHERHSR1001", "星琼×1000", STAMP),
+        ("OTHERHSR1002", "信用点×100", STAMP),
+        ("OTHERHSR1003", "星琼×100", (END - timedelta(seconds=1)).isoformat()),
+    ]
+    extra = "".join(
+        f'<div class="card code-row" data-code-row="{name}" data-expires="{cutoff}">'
+        f'<div class="rewards">{reward}</div></div>' for name, reward, cutoff in controls
+    )
+    page = page.replace("</section>", extra + "</section>", 1)
+    with respx.mock(assert_all_called=False) as router:
+        _, march, copilot = _routes(router, ASCII)
+        gacha = router.get(HSRAdapter.cn_codes_url).respond(403)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            if cached == "gachage":
+                march.respond(503)
+                gacha.respond(200, text=page)
+            old = None if cached == "cold" else await _snapshot(client)
+            if old:
+                assert ASCII[1] in {c.code for c in code_list(old, NOW)}
+            first, second = _lists(new)
+            march.respond(200, json=first)
+            copilot.respond(200, json=second)
+            gacha.respond(200, text=page)
+            now = NOW + timedelta(minutes=1)
+            gid, result = await run_adapter(HSRAdapter(client, None, now))
+            march.respond(503)
+            _, outage = await run_adapter(HSRAdapter(client, None, now))
+            # An old, removed slot changing its date is not a conflict with the new three.
+            march.respond(200, json=_lists([ASCII[1]], NOW)[0])
+            _, stale = await run_adapter(HSRAdapter(client, None, now))
+
+    expected = {*new, "CN2026", *(k for k, _, _ in controls)}
+    assert (ASCII[1], "cn", HSRAdapter.cn_codes_url) in result.listed_codes
+    current = merge(old, {gid: result}, ManualOverride(), [HSRAdapter], now)
+    assert {row.code for row in code_list(current, now)} == expected
+    assert merge(current, {gid: result}, ManualOverride(), [HSRAdapter], now) == current
+    store = SubscriptionStore(tmp_path, clock=lambda: now)
+    store.subscribe_targets("room", {"hsr": ["cn"]})
+    store.compute_push_notifications(old or RadarData(generated_at=NOW, games={}))
+    sent = store.compute_push_notifications(current)["room"]
+    assert new[1] in sent and ASCII[1] not in sent
+    assert not store.compute_push_notifications(current)
+    for response in (outage, stale):
+        current = RadarData.model_validate_json(current.model_dump_json())
+        updated = merge(current, {gid: response}, ManualOverride(), [HSRAdapter], now)
+        assert {c.code for c in code_list(updated, now)} == expected
+        assert not store.compute_push_notifications(updated)
+        assert merge(updated, {gid: response}, ManualOverride(), [HSRAdapter], now) == updated
+        current = updated
+
+
+@pytest.mark.parametrize("state", ["both", "offline", "at_cutoff", "after_cutoff"])
+async def test_corrected_publisher_deadline_shortens_cached_preview(state):
+    earlier = END - timedelta(days=1)
+    now = NOW + timedelta(minutes=5)
+    if state in {"at_cutoff", "after_cutoff"}:
+        now = earlier + timedelta(seconds=int(state == "after_cutoff"))
+    with respx.mock(assert_all_called=False) as router:
+        _, march, copilot = _routes(router, ASCII)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            old = await _snapshot(client)
+            sample = old.games["hsr"].codes[0]
+            old.games["hsr"].codes.extend([
+                sample.model_copy(update={"server": "global"}),
+                sample.model_copy(update={"code": "OTHERVERSION", "source_title": "星铁 4.7 前瞻"}),
+            ])
+            _publisher(router, earlier)
+            first, second = _lists(ASCII, earlier)
+            if state == "offline":
+                march.respond(503)
+            else:
+                march.respond(200, json=first)
+            copilot.respond(200, json=second)
+            gid, result = await run_adapter(HSRAdapter(client, None, now))
+    merged = merge(old, {gid: result}, ManualOverride(), [HSRAdapter], now)
+    batch = [c for c in merged.games[gid].codes if c.server == "cn" and c.code in ASCII]
+    assert len(batch) == 3
+    assert all(c.first_seen_at == NOW and c.expire_at == earlier for c in batch)
+    assert all(c.expire_at == END for c in merged.games[gid].codes if c not in batch)
+    assert merge(merged, {gid: result}, ManualOverride(), [HSRAdapter], now) == merged
+    for snapshot in (merged, filter_legacy_compatible_data(merged)):
+        for offset in ((-1, 0, 1) if now < earlier else (1,)):
+            at = earlier + timedelta(seconds=offset)
+            reread = RadarData.model_validate_json(snapshot.model_dump_json())
+            data = merge(reread, {}, ManualOverride(), [HSRAdapter], at)
+            current = {c.code for c in code_list(data, at) if c.server == "cn"}
+            assert current & set(ASCII) == (set(ASCII) if offset < 0 else set())
+
+
+@pytest.mark.parametrize("source", [
+    "march", "copilot", "unrelated", "empty", "offline", "publisher_only",
+])
+async def test_whole_batch_redated_by_one_feed_is_not_a_transport_failure(source, tmp_path):
+    with respx.mock(assert_all_called=False) as router:
+        _, march, copilot = _routes(router, ASCII)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            old = await _snapshot(client)
+            now = NOW + timedelta(minutes=1)
+            first, second = _lists(ASCII, NOW)
+            if source == "march":
+                march.respond(200, json=first)
+            elif source == "copilot":
+                copilot.respond(200, json=second)
+            elif source == "unrelated":
+                march.respond(200, json=_lists(CHINESE, NOW)[0])
+            elif source == "empty":
+                march.respond(200, json=[])
+            elif source == "publisher_only":
+                _publisher(router, END - timedelta(days=1))
+            else:
+                march.respond(503)
+            gid, result = await run_adapter(HSRAdapter(client, None, now))
+            assert copilot.call_count == 1 + int(source == "copilot")
+            cutoff = END - timedelta(days=1) if source == "publisher_only" else END
+            first, second = _lists(ASCII, cutoff)
+            march.respond(200, json=first)
+            copilot.respond(200, json=second)
+            _, restored = await run_adapter(HSRAdapter(client, None, now))
+    merged = merge(old, {gid: result}, ManualOverride(), [HSRAdapter], now)
+    expected = set() if source in {"march", "copilot", "publisher_only"} else set(ASCII)
+    assert {c.code for c in code_list(merged, now)} == expected
+    assert merge(merged, {gid: result}, ManualOverride(), [HSRAdapter], now) == merged
+    store = SubscriptionStore(tmp_path, clock=lambda: now)
+    store.subscribe_targets("room", {gid: ["cn"]})
+    assert not store.compute_push_notifications(old)
+    assert not store.compute_push_notifications(merged)
+    reread = RadarData.model_validate_json(merged.model_dump_json())
+    assert merge(reread, {}, ManualOverride(), [HSRAdapter], now) == merged
+    again = merge(reread, {gid: restored}, ManualOverride(), [HSRAdapter], now)
+    assert {c.code for c in code_list(again, now)} == set(ASCII)
+    assert all(c.first_seen_at == NOW and c.expire_at == cutoff for c in again.games[gid].codes)
+    assert not store.compute_push_notifications(again)
 
 
 @pytest.mark.parametrize("case", [

@@ -25,7 +25,9 @@ TOOLS = "https://bbs-api.miyoushe.com/misc/wapi/getUniversalNavigators"
 INDEX = "https://api-takumi.mihoyo.com/event/miyolive/index"
 REFRESH = "https://api-takumi-static.mihoyo.com/event/miyolive/refreshCode"
 WEB = "https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id={act_id}"
-_LINK = re.compile(r'https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?[^"<>\\\s]+')
+_LINK = re.compile(
+    r'https://webstatic\.mihoyo\.com/bbs/event/live/index\.html\?[^"<>\\\s，。！？、；「」【】（）]+'
+)
 _BIZ = {"hsr": "hkrpg", "zzz": "nap", "genshin": "hk4e"}
 _NAMES = {"hsr": r"星穹铁道|星铁|崩铁", "zzz": "绝区零", "genshin": "原神"}
 _VERSION = re.compile(r"(?<![\d.])(\d+\.\d+)(?![\d.])")
@@ -35,6 +37,11 @@ _PLACEHOLDER = re.compile(
     r"未公布|暂未|未开放|未开启|未开始|敬请|敬待|暂无|待(?:直播)?(?:公布|揭晓)|"
     r"已(?:失效|过期|结束|领完)|^(?:待定中?|兑换码[一二三123]?|(?:\d{4}年)?\d{1,2}月\d{1,2}日|"
     r"PENDING|COMING(?:SOON)?|WAITING|UNRELEASED|TBD\d*|X{5,})$"
+)
+_RECAP_INSTRUCTION = re.compile(
+    r"请|领取|兑换|获取|登录|点击|查看|前往|图片|下图|长图|视频|详情|入口|"
+    r"奖励|有效期|截止|失效|公布|揭晓|稍后|待定|待补|敬候|未发放|未解锁|"
+    r"游戏内|直播间|活动页|专属|邀请码"
 )
 _SHOWTIME = re.compile(
     r"前瞻特别节目\s*,?\s*将于\s*(?:北京时间\s*)?(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日"
@@ -125,10 +132,28 @@ def recap_codes(body: str) -> list[tuple[str, str, None]]:
     )
     if not label:
         return []
+    lines = text[label.end():].strip().splitlines()
+    # Unquoted Chinese phrases also look like ordinary prose. Only a Star Rail
+    # reward heading with a bounded list ending at the redemption notice qualifies.
+    phrase_list = "星琼" in label[0] and any(
+        re.match(r"^[*※\s]*(?:本次|本期)?兑换码(?:将于|有效期|兑换期限)", line)
+        for line in lines[1:4]
+    )
     found: dict[str, None] = {}
-    for line in text[label.end():].strip().splitlines()[:3]:
+    for line in lines[:3]:
         code = line.strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{6,20}", code) or not is_revealed(code):
+        if not re.fullmatch(r"[A-Z0-9]{6,20}", code):
+            if code.startswith("「") and code.endswith("」"):
+                code = code[1:-1]
+            elif not phrase_list:
+                break
+            if (
+                not re.fullmatch(r"[\u4e00-\u9fff]{4,12}", code)
+                or _RECAP_INSTRUCTION.search(code) or _LIMITED.search(code)
+                or is_single_use_code_line(code)
+            ):
+                break
+        if not is_revealed(code):
             break
         found[code] = None
     return [(code, "", None) for code in found]
@@ -176,7 +201,9 @@ def structured_body(post: dict) -> str:
 
 
 def is_recap(title: str) -> bool:
-    return ("版本前瞻节目速览" in title or "情报总览" in title) and bool(program_version(title))
+    return (
+        "版本前瞻节目速览" in title or "情报总览" in title or title.endswith("前瞻特别节目回顾长图")
+    ) and bool(program_version(title))
 
 
 class _ArticleLinks(HTMLParser):
@@ -202,7 +229,9 @@ class _ArticleLinks(HTMLParser):
             self.urls.extend(_LINK.findall(data))
 
 
-def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset[str]:
+def post_activities(
+    post: dict, game: str, *, legacy: bool = False, require_biz: bool = False,
+) -> frozenset[str]:
     """Keep every verified link. Two conflicting IDs must never look like no link."""
     raw = str(post.get("content") or "").strip()
     if "<" in raw and "webstatic.mihoyo.com" in raw:
@@ -218,9 +247,9 @@ def post_activities(post: dict, game: str, *, legacy: bool = False) -> frozenset
             urls.append(attr["link"])
         if isinstance(op.get("insert"), str):
             urls.extend(_LINK.findall(op["insert"]))
-    keys = {key for url in urls if (key := _link_id(url, game))}
+    keys = {key for url in urls if (key := _link_id(url, game, require_biz=require_biz))}
     # Only the original feed supports a bare event field or an older alphanumeric ID.
-    if legacy:
+    if legacy and not require_biz:
         if match := re.fullmatch(r"act_id=([A-Za-z0-9]{1,40})", raw):
             keys.add(match[1])
         for url in urls:
@@ -358,12 +387,7 @@ async def hsr_discussion(
     for post, _ in posts:
         if "前瞻讨论" not in post["subject"] or program_version(post["subject"]) != version:
             continue
-        for op in _ops(post):
-            attr = op.get("attributes")
-            if isinstance(attr, dict) and (key := _link_id(
-                attr.get("link"), "hsr", require_biz=True,
-            )):
-                keys.add(key)
+        keys.update(post_activities(post, "hsr", require_biz=True))
     if len(keys) > 1:
         raise ConflictingEvents("前瞻讨论入口不一致")
     return next(iter(keys), None)

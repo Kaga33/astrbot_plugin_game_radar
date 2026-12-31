@@ -9,7 +9,7 @@ import httpx
 import pytest
 import respx
 
-from src.adapters import _bwiki, _miyolive
+from src.adapters import _bwiki, _hsr_preview, _miyolive
 from src.adapters import hoyoverse_base as hoyo
 from src.adapters.hsr import HSRAdapter
 from src.adapters.zzz import ZZZAdapter
@@ -125,6 +125,75 @@ async def test_search_recovers_full_official_recap_when_detail_restricted(sample
     )
 
 
+@pytest.mark.parametrize("source", ["search", "publisher"])
+@pytest.mark.parametrize(("title", "token"), [
+    ("4.8版本「示例」前瞻特别节目回顾长图", "SAMPLEHSR100"),
+    ("4.8版本「示例」前瞻特别节目回顾长图", "示例列车一"),
+    ("4.8版本前瞻节目速览", "示例列车一"),
+])
+async def test_partial_publisher_body_prevents_community_fill(sample, source, title, token):
+    row = sample["hsr"]
+    row["post"].update(
+        subject=title, content="前瞻兑换码：SAMPLEHS",
+        structured_content=json.dumps([
+            {"insert": f"本次前瞻特别节目兑换码（星琼*100）：\n{token}\n"},
+            {"insert": "*兑换码将于2026年12月14日 00:00:00失效。"},
+        ]),
+    )
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, *([row] if source == "publisher" else []))
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"retcode": 1034})
+        router.get(_miyolive.SEARCH).respond(
+            200, json=_search(row) if source == "search" else _search(),
+        )
+        community = router.get(_hsr_preview.MARCH).respond(200, json=[])
+        router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            gid, result = await run_adapter(HSRAdapter(client, None, HSR_NOW))
+    assert not community.calls and result.official_preview_deadline == HSR_END
+    (code,) = result.codes
+    assert (code.code, code.expire_at, code.rewards) == (token, HSR_END, "")
+    assert code.source_url == "https://www.miyoushe.com/sr/article/10010"
+    data = merge(None, {gid: result}, ManualOverride(), [HSRAdapter], HSR_NOW)
+    assert build_codes_forward_bundle(data, gid, server="cn").pure_codes_text == token
+    legacy = filter_legacy_compatible_data(data)
+    assert [c.code for c in legacy.games[gid].codes] == ([token] if token.isascii() else [])
+
+
+def test_recap_chinese_phrases_require_explicit_evidence():
+    heading = "本次前瞻特别节目兑换码（星琼*300）：\n"
+    deadline = "\n*兑换码将于2026年12月14日 00:00:00失效。"
+    assert not _miyolive.recap_codes("兑换码：\n更多精彩内容" + deadline)
+    assert not _miyolive.recap_codes(heading + "示例列车")
+    assert _miyolive.recap_codes("兑换码：「示例列车一」") == [("示例列车一", "", None)]
+    for text in ("稍后公布", "敬请期待", "请查看下图", "一人一码", "前往游戏内", "奖励详情"):
+        assert not _miyolive.recap_codes(heading + text + deadline)
+    body = heading + "示例列车一\n示例列车二\n待直播公布" + deadline
+    assert [row[0] for row in _miyolive.recap_codes(body)] == ["示例列车一", "示例列车二"]
+
+
+async def test_long_image_excerpt_cannot_borrow_a_code_from_another_post(sample):
+    row = sample["hsr"]
+    row["post"].update(
+        subject="4.8版本「示例」前瞻特别节目回顾长图",
+        content="本次前瞻特别节目兑换码（星琼*300）：\nSAMPLEHS", structured_content="[]",
+    )
+    dated = deepcopy(row)
+    dated["post"].update(
+        post_id="10011", content="", structured_content=json.dumps([{
+            "insert": "兑换码将于2026年12月14日 00:00:00失效。",
+        }]),
+    )
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router, row)
+        router.get(hoyo.MIYOUSHE_POST_FULL_URL).respond(200, json={"data": {"post": row}})
+        router.get(_miyolive.SEARCH).respond(200, json=_search(row, dated))
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            assert not await HSRAdapter(client, None, HSR_NOW).fetch_codes()
+
+
 @pytest.mark.parametrize("source", ["publisher", "search"])
 async def test_recap_cutoff_beats_later_community_date_on_cold_and_warm_reads(sample, source):
     code = "SAMPLEHSR101"
@@ -229,7 +298,9 @@ async def test_late_first_recap_expires_undated_live_history(sample):
     assert not build_codes_forward_bundle(updated, gid, server="cn")
 
 
-@pytest.mark.parametrize("source", ["website", "live", "short_recap", "website_and_live"])
+@pytest.mark.parametrize("source", [
+    "website", "live", "short_recap", "image_recap", "website_and_live",
+])
 async def test_complete_publisher_recap_fills_other_partial_official_results(sample, source):
     primary = deepcopy(sample["hsr"])
     with respx.mock(assert_all_called=False) as router:
@@ -243,13 +314,18 @@ async def test_complete_publisher_recap_fills_other_partial_official_results(sam
             router.get(_miyolive.REFRESH).respond(200, json={"retcode": 0, "data": {
                 "code_list": [{"title": "星琼×100", "code": "SAMPLEHSR101"}],
             }})
-        if source == "short_recap":
+        if source in {"short_recap", "image_recap"}:
             primary["post"].update(
                 post_id="10011", structured_content=json.dumps([{
                     "insert": "前瞻兑换码：SAMPLEHSR101\n兑换码将于12月14日 00:00:00失效。",
                 }]),
             )
-            _main_sources(router, primary, sample["hsr"])
+            if source == "image_recap":
+                primary["post"]["subject"] = "4.8版本「示例」前瞻特别节目回顾长图"
+                _main_sources(router, primary)
+                router.get(_miyolive.SEARCH).respond(200, json=_search(sample["hsr"]))
+            else:
+                _main_sources(router, primary, sample["hsr"])
         else:
             _main_sources(router, primary)
         if "website" in source:
@@ -841,6 +917,64 @@ def test_a_raffle_or_private_prize_cannot_supply_a_public_expiry():
             "https://www.miyoushe.com/sr/article/11", HSR_NOW,
         )
         assert not hoyo._program_deadlines([article])
+
+
+@pytest.mark.parametrize("location", ["content", "sentence", "html", "insert", "conflict"])
+async def test_discussion_links_stop_unrevealed_community_batch(sample, location):
+    row = sample["hsr"]
+    row["post"].update(
+        content="", structured_content=json.dumps([{
+            "insert": "本次节目兑换码将于2026年12月14日00:00失效。",
+        }]),
+    )
+    club = deepcopy(row)
+    link = _miyolive.WEB.format(act_id=KEY) + "&game_biz=hkrpg"
+    club["user"]["uid"] = "80823548"
+    club["post"].update(
+        uid="80823548", post_id="444", subject="4.8版本前瞻讨论活动开启",
+        content="" if location == "insert" else link,
+        structured_content=json.dumps([{"insert": link}]) if location == "insert" else "[]",
+    )
+    if location == "sentence":
+        club["post"]["content"] = f"前瞻入口：{link}。"
+    if location == "html":
+        club["post"]["content"] = f'<a href="{link}"><img alt="直播"/></a>'
+    if location == "conflict":
+        _add_live_link(club, "ea202601010000000002", "hkrpg")
+    with respx.mock(assert_all_called=False) as router:
+        _main_sources(router)
+        router.get(_miyolive.SEARCH, params={"keyword": "版本前瞻节目速览"}).respond(
+            200, json=_search(row),
+        )
+        router.get(_miyolive.SEARCH, params={"keyword": "前瞻讨论"}).respond(
+            200, json=_search(club),
+        )
+        menu = router.post(_miyolive.TOOLS).respond(200, json=EMPTY)
+        index = router.get(_miyolive.INDEX).respond(200, json={"retcode": 0, "data": {
+            "game": "hkrpg", "live": {
+                "title": "星铁4.8前瞻", "start": "2026-12-11 19:30:00", "code_ver": "v48",
+            },
+        }})
+        refresh = router.get(_miyolive.REFRESH).respond(
+            200, json={"retcode": 0, "data": {"code_list": []}},
+        )
+        community = router.get(_hsr_preview.MARCH).respond(200, json=[])
+        router.route().respond(403)
+        async with httpx.AsyncClient() as client:
+            _, result = await run_adapter(HSRAdapter(client, None, HSR_NOW))
+    assert not menu.calls and not community.calls and result.codes == []
+    assert result.official_preview_deadline == HSR_END
+    assert index.call_count == refresh.call_count == int(location != "conflict")
+    assert ("cn/米游社前瞻讨论" in result.code_issues) == (location == "conflict")
+
+
+def test_discussion_links_keep_strict_game_identity():
+    url = _miyolive.WEB.format(act_id=KEY)
+    for suffix in ("", "&game_biz=nap", "&game_biz=hkrpg&game_biz=hkrpg"):
+        post = {"content": url + suffix, "structured_content": json.dumps([{
+            "insert": url + suffix, "attributes": {"link": url + suffix},
+        }])}
+        assert not _miyolive.post_activities(post, "hsr", require_biz=True)
 
 
 @pytest.mark.parametrize("headline", ["4.8版本前瞻节目速览", "4.8版本「示例」前瞻特别节目回顾长图"])

@@ -4,7 +4,7 @@ import re
 import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import ClassVar, Literal
 
@@ -117,6 +117,16 @@ class MaintenanceWithdrawal:
         return row
 
 
+@dataclass
+class PreviewCutoff:
+    """A publisher's deadline, even when no rewards could be collected this run."""
+
+    version: str
+    deadline: datetime
+    # A mirror can explicitly redate cached codes without listing any at this cutoff.
+    other_deadlines: set[str] = field(default_factory=set)
+
+
 class BaseGameAdapter(ABC):
     """Base class for game-specific adapters."""
 
@@ -140,6 +150,11 @@ class BaseGameAdapter(ABC):
     def is_primary_preview(cls, row: RedeemCode) -> bool:
         """Whether a first-party record reserves this preview's redemption window."""
         return False
+
+    @classmethod
+    def preview_version(cls, row: RedeemCode) -> str | None:
+        """Identify a program that accepts version-specific deadline corrections."""
+        return None
 
     @classmethod
     def is_community_preview(cls, row: RedeemCode, deadline: datetime) -> bool:
@@ -166,6 +181,7 @@ class BaseGameAdapter(ABC):
         self.hold_undated_keys: set[tuple[str, ServerRegion]] = set()
         self.corroborated_keys: set[tuple[str, ServerRegion]] = set()
         self.official_preview_deadline: datetime | None = None
+        self.preview_cutoff: PreviewCutoff | None = None
         self.cancelled_posts: dict[str, MaintenanceWithdrawal] = {}
         self.source_issues: set[str] = set()
 
@@ -183,6 +199,7 @@ class BaseGameAdapter(ABC):
         self.hold_undated_keys.clear()
         self.corroborated_keys.clear()
         self.official_preview_deadline = None
+        self.preview_cutoff = None
 
     def cross_check_listing(
         self, source: str, server: ServerRegion, active: Iterable[str], expired: set[str],
