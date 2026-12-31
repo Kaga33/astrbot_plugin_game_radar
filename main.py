@@ -509,6 +509,7 @@ class GameRadarPlugin(Star):
             fetch_mode=fetch_mode,
             data_url=data_url,
             cache_ttl_minutes=cache_ttl,
+            enable_delay_fallback=_config_enabled(self.config.get("enable_delay_fallback")),
             llm_parser=llm_parser,
             bundled_latest_path=bundled_latest,
         )

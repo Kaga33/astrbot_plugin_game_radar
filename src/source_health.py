@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -46,6 +47,8 @@ class SourceHealth(BaseModel):
     feed: str
     stats: dict[str, SourceStats] = Field(default_factory=dict)
     selected: int | None = None
+    last_supplement: OptionalCNDateTime = None
+    supplement_result: Literal["未完成", "已完成", "失败"] = "未完成"
     _dirty: bool = PrivateAttr(default=False)
 
     @classmethod
@@ -66,6 +69,11 @@ class SourceHealth(BaseModel):
             self._dirty = False
         except OSError:
             logger.warning("来源统计未能保存，本次同步结果仍可使用。")
+
+    def supplement(self, now: datetime, result: Literal["未完成", "已完成", "失败"]) -> None:
+        self.last_supplement = now
+        self.supplement_result = result
+        self._dirty = True
 
     def record(
         self, key: str, now: datetime, *, success: bool, partial: bool = False,

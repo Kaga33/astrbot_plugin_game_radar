@@ -66,7 +66,7 @@ from .snapshots import (
 )
 from .source_audit import source_summary
 from .source_health import SourceHealth
-from .upstream import UpstreamProbe
+from .upstream import DELAY_AFTER, UpstreamProbe
 
 DEFAULT_DATA_URL = (
     "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
@@ -89,6 +89,7 @@ LEGACY_DATA_URL_MAP: dict[str, str] = {
 REMOTE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 MIRROR_COMPARE_AGE = timedelta(minutes=90)
 MIRROR_BUDGET = 1.5
+SUPPLEMENT_COOLDOWN = timedelta(hours=1)
 REMOTE_FAIL_COOLDOWN = timedelta(minutes=10)
 FALLBACK_FAIL_COOLDOWN = timedelta(minutes=2)
 PUSH_KEY_RETENTION = timedelta(days=60)
@@ -507,6 +508,7 @@ class RadarService:
         fetch_mode: Literal["auto", "direct", "remote"] = "auto",
         data_url: str = DEFAULT_DATA_URL,
         cache_ttl_minutes: int = 15,
+        enable_delay_fallback: bool = False,
         llm_parser: LLMParser | None = None,
         bundled_latest_path: Path | None = None,
     ) -> None:
@@ -524,6 +526,9 @@ class RadarService:
         self.fetch_mode = fetch_mode
         self.data_url = data_url.strip() or DEFAULT_DATA_URL
         self.data_urls = _parse_data_urls(self.data_url)
+        self.enable_delay_fallback = (
+            enable_delay_fallback and fetch_mode == "auto" and _public_project(self.data_urls)
+        )
         self.health_path = self.data_dir / "source_health.json"
         self.health = SourceHealth.load(self.health_path, source_key("\n".join(self.data_urls)))
         # A newly configured feed must never serve the previous publisher's fresh
@@ -766,12 +771,15 @@ class RadarService:
         self.snapshot = meta
         return data
 
-    async def _fetch_direct(self, history: RadarData | None, now: datetime) -> RadarData:
+    async def _fetch_direct(
+        self, history: RadarData | None, now: datetime, *, supplemental: bool = False,
+    ) -> RadarData:
         adapters = discover_adapters()
         scraped: dict[str, ScrapeResult] = {}
 
         async with build_client() as client:
-            instances = [cls(client=client, llm=self.llm_parser, now=now) for cls in adapters]
+            llm = None if supplemental else self.llm_parser
+            instances = [cls(client=client, llm=llm, now=now) for cls in adapters]
             prepare_collection(instances)
             results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
             for gid, res in results:
@@ -902,7 +910,7 @@ class RadarService:
         return data
 
     async def upstream_report(self) -> str:
-        if self.fetch_mode == "direct" or not all(map(_is_project_snapshot, self.data_urls)):
+        if self.fetch_mode == "direct" or not _public_project(self.data_urls):
             return "当前为直连或自建数据源，未查询项目的 GitHub 更新任务。"
         return (await self._upstream.check(now_cn())).report()
 
@@ -930,6 +938,12 @@ class RadarService:
         urls = _expand_remote_fetch_urls(self.data_urls)
         if selected is not None and 0 <= selected < len(urls):
             lines.append(f"上次采用的远程来源 {_mirror_name(selected, urls[selected])}")
+        if self.enable_delay_fallback:
+            last = self.health.last_supplement
+            lines.append(
+                f"云端延迟补查 {last:%m-%d %H:%M} · {self.health.supplement_result}"
+                if last else "云端延迟补查已开启，尚未触发"
+            )
         if meta.kind == "legacy":
             lines.append(meta.notice)
         if (data := self._cached_data()) and (summary := source_summary(data, now_cn())):
@@ -957,6 +971,42 @@ class RadarService:
             lines.append(f"候选或来源异常 {len(issues)} 项")
             lines.extend(issues[:6])
         return lines
+
+    async def _supplement_if_delayed(
+        self, history: RadarData, now: datetime,
+    ) -> RadarData | None:
+        """A slow publisher clock alone is not evidence that collection stopped."""
+        if not self.enable_delay_fallback or not _public_project(self.data_urls):
+            return None
+        previous = self.snapshot
+        published = max(previous.versions.values(), default=now)
+        if now - published < DELAY_AFTER:
+            return None
+        last = self.health.last_supplement
+        if last and timedelta(0) <= now - last < SUPPLEMENT_COOLDOWN:
+            return None
+        try:
+            check = await self._upstream.check(now)
+        except Exception as exc:
+            logger.warning("暂时无法核对云端延迟，跳过补查：%s", type(exc).__name__)
+            return None
+        if not check.available or not check.delayed:
+            return None
+        # Reserve before the first network request. Reloading the plugin or
+        # forcing a refresh must not cause another crawl in the same hour.
+        self.health.supplement(now, "未完成")
+        self.health.save(self.health_path)
+        try:
+            data = await self._fetch_direct(history, now, supplemental=True)
+        except Exception as exc:
+            self.health.supplement(now, "失败")
+            logger.warning("云端延迟补查失败，保留原数据：%s", type(exc).__name__)
+            return None
+        self.health.supplement(now, "已完成")
+        self.snapshot.link_issues(previous, history, data)
+        self._fallback_served_at = None
+        self._save_cache(data, now)
+        return data
 
     async def _read_data(self, *, force_refresh: bool) -> tuple[RadarData, str]:
         now = now_cn()
@@ -1005,18 +1055,23 @@ class RadarService:
                 self.snapshot.link_issues(previous, existing, data)
                 self._fallback_served_at = None
                 self._save_cache(data, now)
-                return data, "remote"
             except BehindDirect:
-                # We reached a valid publisher. Do not start another full crawl
-                # or claim the previously verified direct cache was just synced.
+                # Do not overwrite newer local data or advance the checked
+                # clock for the same old publisher version.
                 self._remote_failed_at = None
                 if existing is not None:
+                    if supplement := await self._supplement_if_delayed(existing, now):
+                        return supplement, "direct"
                     self._fallback_served_at = now
                     return refresh(existing), "stale"
             except Exception as exc:
                 last_exc = exc
                 self._remote_failed_at = now
                 logger.warning("远程拉取最新快照失败：%s", format_http_error(exc))
+            else:
+                if supplement := await self._supplement_if_delayed(data, now):
+                    return supplement, "direct"
+                return data, "remote"
 
         if self.fetch_mode in {"direct", "auto"}:
             try:

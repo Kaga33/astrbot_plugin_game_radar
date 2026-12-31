@@ -6,7 +6,7 @@
     "default": "auto"
   },
   "data_url": {
-    "description": "填写远程 latest.json 地址，插件先尝试同目录的 latest_v2.json。可用逗号分隔多个候选，默认仓库还会尝试 jsDelivr 镜像",
+    "description": "填写远程 latest.json 地址，插件先尝试同目录的 latest_v2.json。默认仓库内容超过 90 分钟未变时，限时比对其余镜像。自建源可用逗号分隔多个候选",
     "type": "string",
     "default": "https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json"
   },
@@ -14,6 +14,11 @@
     "description": "本地查询缓存有效期（分钟），0 表示每次指令都实时刷新",
     "type": "int",
     "default": 15
+  },
+  "enable_delay_fallback": {
+    "description": "仅默认数据源的 auto 模式可用。远程内容超过 90 分钟未变时核对 GitHub 公开任务记录，确认延迟后每小时最多额外直采一轮全部游戏。补查不调用大模型，会增加网络请求",
+    "type": "bool",
+    "default": false
   },
   "enable_push": {
     "description": "是否开启后台定时检查并向已订阅会话主动推送新兑换码与维护状态变化",
