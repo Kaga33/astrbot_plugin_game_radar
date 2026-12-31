@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2026-12-31 11:53:14 +0800`（东八区）
+> 最后更新：`2026-12-31 13:51:15 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -204,6 +204,7 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
+| `SAIXILIYA0113` | 国服 (cn) · 前瞻直播 | 菲林\*300 资深调查员记录\*2 音擎能源模块\*3 丁尼\*30000 | 2027-01-01 23:59 | [《绝区零》3.5版本前瞻特别节目](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612281150098986) |
 | `WITHCECILIA` | 国际服 (global) | Polychrome ×300, Denny ×30,000, Senior Investigator Log ×2, W-Engine Energy Module ×3 | 2027-01-01 23:59 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `RETURN2ZZZ` | 国际服 (global) [在架] | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZZZ34SUNBRINGER` | 国际服 (global) [在架] | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
