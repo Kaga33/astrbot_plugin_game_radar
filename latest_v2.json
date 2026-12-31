@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T13:51:15+08:00",
+  "generated_at": "2026-12-31T20:05:18+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -2580,14 +2580,14 @@
           "game_id": "nikke",
           "server": "global",
           "version": null,
-          "title": "Update on December 31",
+          "title": "December 31 Patch Notes Summary",
           "start_time": "2026-12-31T10:00:00+08:00",
           "end_time": "2026-12-31T17:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
-          "status": "ongoing",
-          "source_url": "https://nikke-en.com/newsdetail.html?content_id=ea2f0c6fa36baa4266a9b74a17d3aeb97417",
-          "updated_at": "2026-12-30T04:32:06+08:00"
+          "status": "completed",
+          "source_url": "https://nikke.gg/december-31-patch-notes-summary/",
+          "updated_at": "2026-12-31T20:05:18+08:00"
         },
         {
           "game_id": "nikke",
