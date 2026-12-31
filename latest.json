@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T20:05:18+08:00",
+  "generated_at": "2027-01-01T04:00:07+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -138,9 +138,9 @@
           "source_title": "Christmas Celebration Special Coupon Notice!",
           "source_url": "https://forum.nexon.com/bluearchive-en/board_view?board=3028&thread=3609682",
           "expire_at": "2026-12-31T22:59:00+08:00",
-          "status": "active",
+          "status": "expired",
           "first_seen_at": "2026-12-25T09:12:32+08:00",
-          "updated_at": "2026-12-25T09:12:32+08:00"
+          "updated_at": "2027-01-01T04:00:07+08:00"
         },
         {
           "code": "5YEARSWITHSENSEI",
@@ -2522,6 +2522,20 @@
     "nte": {
       "name": "异环",
       "codes": [
+        {
+          "code": "MIRTH",
+          "game_id": "nte",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "Annulith ×50, Fons ×20,000, Senior Hunter Guide ×3",
+          "source_title": "Prydwen NTE Codes",
+          "source_url": "https://www.prydwen.gg/neverness-to-everness/codes",
+          "expire_at": "2027-01-31T00:00:00+08:00",
+          "status": "active",
+          "first_seen_at": "2027-01-01T04:00:07+08:00",
+          "updated_at": "2027-01-01T04:00:07+08:00"
+        },
         {
           "code": "WINTERGIFTNTE",
           "game_id": "nte",
