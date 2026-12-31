@@ -784,14 +784,7 @@ class RadarService:
             results = await asyncio.gather(*(run_adapter(inst) for inst in instances))
             for gid, res in results:
                 scraped[gid] = res
-                self.health.record(
-                    f"{gid}/codes", now, success=res.codes is not None,
-                    partial=bool(res.code_issues),
-                )
-                self.health.record(
-                    f"{gid}/maintenance", now, success=res.maintenance is not None,
-                    partial=bool(res.maintenance_issues),
-                )
+                self.health.direct(gid, res, now)
             if self.global_watch:
                 for instance in instances:
                     if isinstance(instance, ArknightsAdapter):
@@ -914,15 +907,19 @@ class RadarService:
             return "当前为直连或自建数据源，未查询项目的 GitHub 更新任务。"
         return (await self._upstream.check(now_cn())).report()
 
-    def source_report(self) -> str:
-        labels = {
-            f"remote/{i}": _mirror_name(i, url)
-            for i, url in enumerate(_expand_remote_fetch_urls(self.data_urls))
-        }
-        for cls in discover_adapters():
+    def source_report(self, query: str = "") -> str:
+        adapters = discover_adapters()
+        game_id = resolve_game_id(query, adapters)
+        labels = {}
+        if not game_id:
+            for i, url in enumerate(_expand_remote_fetch_urls(self.data_urls)):
+                labels[f"remote/{i}"] = _mirror_name(i, url)
+        for cls in adapters:
+            if game_id and game_id != cls.game_id:
+                continue
             labels[f"{cls.game_id}/codes"] = f"{cls.display_name} 兑换码"
             labels[f"{cls.game_id}/maintenance"] = f"{cls.display_name} 维护"
-        return self.health.report(labels)
+        return self.health.report(labels, game=game_id)
 
     def diagnostics(self, *, upstream: str = "") -> list[str]:
         """Safe to show in a group. No configured URLs, exception bodies or session IDs."""

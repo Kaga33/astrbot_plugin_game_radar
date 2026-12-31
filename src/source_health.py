@@ -5,14 +5,28 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, PrivateAttr
 
 from .config import atomic_write_text
 from .logger import logger
+from .merger import ScrapeResult
 from .models import OptionalCNDateTime
 
 _STATUS = {"+": "正常", "~": "部分", "-": "失败"}
+_INVENTORIES = {
+    # Match a verified inventory or an explicit failure. A comparison,
+    # a skipped fallback or a display link alone cannot signal success.
+    "Gachage 国服": ("gachage.win", "cn", {"cn/Gachage"}),
+    "Prydwen 国际服": ("www.prydwen.gg", "global", {"global/Prydwen", "prydwen_codes"}),
+    "Pocket Tactics 国际服": (
+        "www.pockettactics.com", "global", {"global/PocketTactics", "pockettactics_codes"},
+    ),
+    "NTEBuild 国际服": ("www.ntebuild.com", "global", {"ntebuild_codes"}),
+    "Nikke.gg 国际服": ("nikke.gg", "global", {"global/Nikke.gg-codes"}),
+    "Hayasa": ("nikke.hayasa.link", None, {"cn+global/Hayasa"}),
+}
 
 
 class SourceStats(BaseModel):
@@ -90,14 +104,42 @@ class SourceHealth(BaseModel):
             stats.published = published
         self._dirty = True
 
-    def report(self, labels: dict[str, str]) -> str:
+    def direct(self, gid: str, result: ScrapeResult, now: datetime) -> None:
+        self.record(
+            f"{gid}/codes", now, success=result.codes is not None,
+            partial=bool(result.code_issues),
+        )
+        self.record(
+            f"{gid}/maintenance", now, success=result.maintenance is not None,
+            partial=bool(result.maintenance_issues),
+        )
+        checked = set()
+        for url, server in result.authoritative_code_scopes or ():
+            try:
+                checked.add((urlsplit(url).hostname, server))
+            except ValueError:
+                continue
+        for name, (host, region, failures) in _INVENTORIES.items():
+            success = any(h == host and (not region or region == s) for h, s in checked)
+            failed = not failures.isdisjoint(result.code_issues)
+            if success or failed:
+                self.record(f"{gid}/{name}", now, success=success, partial=failed)
+
+    def report(self, labels: dict[str, str], *, game: str | None = None) -> str:
         lines = ["来源健康 · 北京时间 · 各取最近 20 次实际检查"]
+        if game:
+            labels.update({f"{game}/{name}": name for name in _INVENTORIES})
         # Only render known labels, including when the local file has been edited.
         for key, name in labels.items():
             if stats := self.stats.get(key):
                 lines.append(f"{name} · {stats.summary()}")
         if len(lines) == 1:
-            lines.append("暂无检查记录。下次同步后再查。")
+            lines.append(
+                "暂无该游戏的直采记录，远程快照不含各站检查结果。"
+                if game else "暂无检查记录。下次同步后再查。"
+            )
         else:
             lines.append("成功按快照通过校验或直采无异常计算。部分成功单列，缓存命中不计。")
+            if not game:
+                lines.append("用 /radar doctor 来源 星铁 查看单款游戏的直采清单。")
         return "\n".join(lines)

@@ -1350,8 +1350,13 @@ class GameRadarPlugin(Star):
             if not await _is_admin(event):
                 yield event.plain_result("权限不足，仅管理员可执行 /radar doctor。")
                 return
-            if rest.lower() in {"来源", "sources"}:
-                yield event.plain_result(self.service.source_report())
+            tokens = rest.split(None, 1)
+            if tokens and tokens[0].lower() in {"来源", "sources"}:
+                try:
+                    report = self.service.source_report(tokens[1] if len(tokens) > 1 else "")
+                except ValueError:
+                    report = "未识别的游戏。用法为 /radar doctor 来源 [游戏]。"
+                yield event.plain_result(report)
                 return
             if rest.lower() not in {"", "云端", "upstream"}:
                 yield event.plain_result("用法为 /radar doctor [来源|云端]。")

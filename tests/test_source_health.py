@@ -75,6 +75,9 @@ async def test_direct_breakdown_does_not_confuse_partial_with_failure(tmp_path, 
             if adapter.game_id == "zzz":
                 result.code_issues = ("cn/Gachage",)
                 result.maintenance = None
+                result.authoritative_code_scopes = frozenset({
+                    ("https://www.prydwen.gg/zenless/codes", "global"),
+                })
         return adapter.game_id, result
 
     monkeypatch.setattr("src.service.run_adapter", fake)
@@ -83,9 +86,30 @@ async def test_direct_breakdown_does_not_confuse_partial_with_failure(tmp_path, 
     text = svc.source_report()
     assert "绝区零 兑换码 · 部分" in text and "绝区零 维护 · 失败" in text
     assert "原神 维护 · 正常" in text and "部分 1" in text
+    detail = svc.source_report("绝区零")
+    assert "Gachage 国服 · 失败" in detail and "Prydwen 国际服 · 正常" in detail
+    assert "原神" not in detail and "Pocket Tactics" not in detail
     unavailable = True
     assert (await svc.get_data(force_refresh=True))[1] == "stale"
     assert "连续失败 2" in RadarService(tmp_path, fetch_mode="direct").source_report()
+    assert "连续失败 2" not in svc.source_report("zzz").split("Gachage 国服")[1]
+
+
+def test_inventory_evidence_is_scoped_and_deduplicated():
+    log = SourceHealth(feed="local")
+    log.direct("nikke", ScrapeResult(
+        codes=[], maintenance=[], code_issues=("global/Nikke.gg-news", "global/Gachage"),
+        authoritative_code_scopes=frozenset({
+            ("https://nikke.hayasa.link/#/announcement", "global"),
+            ("https://nikke.hayasa.link/cdk-list.json", "cn"),
+            ("https://www.prydwen.gg/example", "cn"),
+            ("https://untrusted.invalid/private?key=secret", "global"),
+        }),
+    ), NOW)
+    report = log.report({}, game="nikke")
+    assert "Hayasa · 正常" in report and "1/1" in report
+    for name in ["secret", "private", "Nikke.gg", "Gachage", "Prydwen"]:
+        assert name not in report + log.model_dump_json()
 
 
 async def test_statistics_write_problem_cannot_block_an_update(tmp_path, monkeypatch):
@@ -113,4 +137,7 @@ async def test_administrator_only_source_report_is_offline(tmp_path, monkeypatch
         assert "权限不足" in await query("doctor 来源", False)
         assert "暂无检查记录" in await query("doctor 来源")
         assert "来源健康" in await query("诊断 sources")
+        assert "暂无该游戏的直采记录" in await query("doctor 来源 星铁")
+        assert "权限不足" in await query("诊断 来源 zzz", False)
+        assert "用法" in await query("doctor 来源 测试不存在")
         assert not router.calls and not plugin.service.health_path.exists()
