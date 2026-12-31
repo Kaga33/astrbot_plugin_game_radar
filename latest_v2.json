@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T02:02:17+08:00",
+  "generated_at": "2026-12-31T11:53:14+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -2585,7 +2585,7 @@
           "end_time": "2026-12-31T17:00:00+08:00",
           "end_time_estimated": false,
           "compensation": "",
-          "status": "upcoming",
+          "status": "ongoing",
           "source_url": "https://nikke-en.com/newsdetail.html?content_id=ea2f0c6fa36baa4266a9b74a17d3aeb97417",
           "updated_at": "2026-12-30T04:32:06+08:00"
         },
