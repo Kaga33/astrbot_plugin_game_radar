@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2027-01-01 16:35:29 +0800`（东八区）
+> 最后更新：`2027-01-02 00:55:46 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -35,6 +35,7 @@
 
 | 版本 | 公告标题 | 开始时间 (+08:00) | 结束时间 (+08:00) | 状态 | 补偿说明 |
 | --- | --- | --- | --- | --- | --- |
+| - | [国际服] [1/5(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3615187) | 2027-01-05 10:00 | 2027-01-05 13:00 | 🟡 即将开始 | Pyroxene x360 |
 | - | [国际服] [\[日服\] 定期メンテナンス中](https://prod-noticeindex.bluearchiveyostar.com/prod/index.json) | 2026-12-23 10:00 | 2026-12-23 20:00 | 🟢 已完成 | - |
 | - | [国际服] [(Updated on 12/22) 12/22(Tue) Maintenance Notice](https://forum.nexon.com/bluearchive-en/board_view?board=3217&thread=3606183) | 2026-12-22 10:00 | 2026-12-22 13:30 | 🟢 已完成 | Pyroxene x480 |
 | - | [国服] [12月17日维护更新说明](https://bluearchive-cn.com/news/2048) | 2026-12-17 14:00 | 2026-12-17 18:00 | 🟢 已完成 | 青辉石×480 |
@@ -141,7 +142,7 @@
 | `COUNTERS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Burst Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `MATIS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Skill Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `DOROTHY2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Growth Set: 24H ×1 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
-| `REBORNINTOLIGHT` | 国际服 (global) | - | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
+| `REBORNINTOLIGHT` | 国际服 (global) [期限待核实、在架] | Recruit Voucher ×1 | 来源不一致 | [Prydwen 与 GameKee（期限不一致）](https://www.prydwen.gg/nikke/codes) |
 
 ### 异环 (`nte`)
 
@@ -202,8 +203,6 @@
 
 | 兑换码 | 服务器 | 奖励内容 | 过期时间 (+08:00) | 来源 |
 | --- | --- | --- | --- | --- |
-| `SAIXILIYA0113` | 国服 (cn) · 前瞻直播 | 菲林\*300 资深调查员记录\*2 音擎能源模块\*3 丁尼\*30000 | 2027-01-01 23:59 | [《绝区零》3.5版本前瞻特别节目](https://webstatic.mihoyo.com/bbs/event/live/index.html?act_id=ea202612281150098986) |
-| `WITHCECILIA` | 国际服 (global) | Polychrome ×300, Denny ×30,000, Senior Investigator Log ×2, W-Engine Energy Module ×3 | 2027-01-01 23:59 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `RETURN2ZZZ` | 国际服 (global) [在架] | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZZZ34SUNBRINGER` | 国际服 (global) [在架] | Polychrome ×60, Denny ×6,666 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
 | `ZENLESSGIFT` | 国际服 (global) [在架] | Polychrome ×50, Official Investigator Log ×2, W-Engine Power Supply ×3, Bangboo Algorithm Module ×1 | 未公布 | [Prydwen 绝区零 Codes](https://www.prydwen.gg/zenless/codes) |
