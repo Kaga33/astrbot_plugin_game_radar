@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2027-01-01 04:00:07 +0800`（东八区）
+> 最后更新：`2027-01-01 16:35:29 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -24,7 +24,6 @@
 | - | [国服] [\[明日方舟\]12月17日18:00闪断更新公告](https://ak.hypergryph.com/news/6238) | 2026-12-17 18:00 | 2026-12-17 18:10 | 🟢 已完成 | 合成玉\*200 |
 | - | [国际服] [国际服停服维护（官号公告转载）](https://arknights-global-news.tumblr.com/post/835531549698097152) | 2026-12-10 23:00 | 2026-12-10 23:10 | 🟢 已完成 | - |
 | - | [国服] [\[明日方舟\]12月09日16:00闪断更新公告](https://ak.hypergryph.com/news/5194) | 2026-12-09 16:00 | 2026-12-09 16:10 | 🟢 已完成 | 合成玉\*200 |
-| - | [国服] [\[明日方舟\]12月02日06:00版本更新停机维护公告](https://ak.hypergryph.com/news/6239) | 2026-12-02 06:00 | 2026-12-02 12:00 | 🟢 已完成 | 至纯源石\*5 |
 
 #### 有效兑换码
 
@@ -142,6 +141,7 @@
 | `COUNTERS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Burst Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `MATIS2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Skill Manual Box ×2 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
 | `DOROTHY2027GIFT` | 国际服 (global) · 前瞻直播 | Advanced Recruit Voucher ×2, Growth Set: 24H ×1 | 2027-01-27 22:59 | [NIKKE · 2027 新年特别直播（官方兑换期限）](https://game.naver.com/lounge/nikke/board/detail/8632673) |
+| `REBORNINTOLIGHT` | 国际服 (global) | - | 2027-01-27 23:59 | [GameKee · 分服福利（社区）](https://v3.gamekee.com/nikke/tools/welfare) |
 
 ### 异环 (`nte`)
 
@@ -151,7 +151,6 @@
 | --- | --- | --- | --- | --- | --- |
 | 1.6 | [国际服] [1.6版本「绯愿的终幕曲」更新公告](https://nte.perfectworld.com/cn/article/news/gamenews/20261221/265732.html) | 2026-12-23 06:00 | 2026-12-23 11:00 | 🟢 已完成 | 环石\*300 |
 | 1.6 | [国服] [《异环》延迟开服公告](https://yh.wanmei.com/news/gamebroad/20261217/265659.html) | 2026-12-17 06:00 | 未公布 | 🟠 延期，开服时间未确认 | 环石\*300，每延迟1小时将追加环石\*100 |
-| - | [国际服] [12月2日停服维护公告](https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html) | 2026-12-02 06:00 | 2026-12-02 11:00 | 🟢 已完成 | 环石\*300 |
 
 #### 有效兑换码
 

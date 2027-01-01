@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2027-01-01T04:00:07+08:00",
+  "generated_at": "2027-01-01T16:35:29+08:00",
   "games": {
     "arknights": {
       "name": "明日方舟",
@@ -108,19 +108,6 @@
           "compensation": "合成玉*200",
           "status": "completed",
           "source_url": "https://ak.hypergryph.com/news/5194",
-          "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "game_id": "arknights",
-          "server": "cn",
-          "version": null,
-          "title": "[明日方舟]12月02日06:00版本更新停机维护公告",
-          "start_time": "2026-12-02T06:00:00+08:00",
-          "end_time": "2026-12-02T12:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "至纯源石*5",
-          "status": "completed",
-          "source_url": "https://ak.hypergryph.com/news/6239",
           "updated_at": "2026-12-20T19:06:17+08:00"
         }
       ]
@@ -1069,6 +1056,20 @@
     "nikke": {
       "name": "胜利女神：妮姬",
       "codes": [
+        {
+          "code": "REBORNINTOLIGHT",
+          "game_id": "nikke",
+          "server": "global",
+          "channel": "",
+          "tags": [],
+          "rewards": "",
+          "source_title": "GameKee · 分服福利（社区）",
+          "source_url": "https://v3.gamekee.com/nikke/tools/welfare",
+          "expire_at": "2027-01-27T23:59:00+08:00",
+          "status": "active",
+          "first_seen_at": "2027-01-01T16:35:29+08:00",
+          "updated_at": "2027-01-01T16:35:29+08:00"
+        },
         {
           "code": "COUNTERS2027GIFT",
           "game_id": "nikke",
@@ -2677,19 +2678,6 @@
           "status": "completed",
           "source_url": "https://yh.wanmei.com/news/gamebroad/20261217/265659.html",
           "updated_at": "2026-12-20T19:06:17+08:00"
-        },
-        {
-          "game_id": "nte",
-          "server": "global",
-          "version": null,
-          "title": "12月2日停服维护公告",
-          "start_time": "2026-12-02T06:00:00+08:00",
-          "end_time": "2026-12-02T11:00:00+08:00",
-          "end_time_estimated": false,
-          "compensation": "环石*300",
-          "status": "completed",
-          "source_url": "https://nte.perfectworld.com/cn/article/news/gamebroad/20261130/265296.html",
-          "updated_at": "2026-12-08T01:52:04+08:00"
         }
       ]
     },
