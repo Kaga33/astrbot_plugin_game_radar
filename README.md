@@ -8,7 +8,7 @@
 - 兼容快照 [GitHub Raw](https://raw.githubusercontent.com/Kaga33/astrbot_plugin_game_radar/data/latest.json) · [jsDelivr](https://cdn.jsdelivr.net/gh/Kaga33/astrbot_plugin_game_radar@data/latest.json)
 
 ---
-> 最后更新：`2027-01-02 00:55:46 +0800`（东八区）
+> 最后更新：`2027-01-02 18:07:28 +0800`（东八区）
 
 ### 明日方舟 (`arknights`)
 
@@ -131,7 +131,6 @@
 | --- | --- | --- | --- | --- | --- |
 | - | [国际服] [December 31 Patch Notes Summary](https://nikke.gg/december-31-patch-notes-summary/) | 2026-12-31 10:00 | 2026-12-31 17:00 | 🟢 已完成 | - |
 | - | [国服] [《胜利女神：新的希望》12月30日活动更新公告](https://www.taptap.cn/moment/886647238078498492) | 2026-12-29 23:59 | 2026-12-30 07:00 | 🟢 已完成 | - |
-| - | [国际服] [December 3 Patch Notes](https://nikke.gg/december-3-patch-notes/) | 2026-12-03 10:00 | 2026-12-03 17:00 | 🟢 已完成 | - |
 
 #### 有效兑换码
 
